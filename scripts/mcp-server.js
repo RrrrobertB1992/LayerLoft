@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * GyroidVault Native Model Context Protocol (MCP) Stdio Server
+ * LayerLoft Native Model Context Protocol (MCP) Stdio Server
  * 
  * Usage in Claude Desktop / Cursor / Antigravity config:
  * {
  *   "mcpServers": {
- *     "gyroidvault": {
+ *     "layerloft": {
  *       "command": "node",
- *       "args": ["<path-to-gyroidvault>/scripts/mcp-server.js"]
+ *       "args": ["<path-to-layerloft>/scripts/mcp-server.js"]
  *     }
  *   }
  * }
@@ -46,11 +46,11 @@ async function main() {
     }
   });
 
-  process.stderr.write('[GyroidVault MCP] Stdio server initialized and listening on stdin\n');
+  process.stderr.write('[LayerLoft MCP] Stdio server initialized and listening on stdin\n');
 }
 
 main().catch(err => {
-  process.stderr.write(`[GyroidVault MCP] Fatal error: ${err.message}\n`);
+  process.stderr.write(`[LayerLoft MCP] Fatal error: ${err.message}\n`);
   process.exit(1);
 });
 

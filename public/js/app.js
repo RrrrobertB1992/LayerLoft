@@ -87,7 +87,7 @@ const App = {
     }
     
     if (this.publicConfig.require_login_to_view && !this.currentUser) {
-      document.getElementById('app').innerHTML = '<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg-color)"><h1 style="margin-bottom:20px">GyroidVault</h1><button class="btn btn-primary btn-lg" onclick="App.showLogin()">Login to Access GyroidVault</button></div>';
+      document.getElementById('app').innerHTML = '<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg-color)"><h1 style="margin-bottom:20px">LayerLoft</h1><button class="btn btn-primary btn-lg" onclick="App.showLogin()">Login to Access LayerLoft</button></div>';
       this.showLogin();
       return;
     }
@@ -205,9 +205,9 @@ const App = {
     try {
       const res = await API.getReleaseNotes().catch(() => ({ notes: [] }));
       this.cachedReleaseNotes = res.notes || [];
-      this.openModal('Welcome to GyroidVault v2.5', UI.whatsNewModal('2.5.0', this.cachedReleaseNotes), 'modal-lg');
+      this.openModal('Welcome to LayerLoft v2.5', UI.whatsNewModal('2.5.0', this.cachedReleaseNotes), 'modal-lg');
     } catch (e) {
-      this.openModal('Welcome to GyroidVault v2.5', UI.whatsNewModal('2.5.0', []), 'modal-lg');
+      this.openModal('Welcome to LayerLoft v2.5', UI.whatsNewModal('2.5.0', []), 'modal-lg');
     }
   },
 
@@ -662,7 +662,7 @@ const App = {
   closeModal() {
     const title = document.getElementById('modal-title')?.textContent || '';
     const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    if (!isLocalhost && (title.includes('GyroidVault 2.0') || title.includes('GyroidVault v2'))) {
+    if (!isLocalhost && (title.includes('LayerLoft 2.0') || title.includes('LayerLoft v2'))) {
       localStorage.setItem('gv_last_seen_version', '2.0.0');
     }
     document.getElementById('modal-overlay').classList.remove('active');
@@ -1882,7 +1882,7 @@ const App = {
             <div class="panel-header"><div class="panel-title">API & Integrations</div></div>
             <div class="panel-body">
               <div class="form-group" style="margin-bottom:0">
-                <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 20px; line-height: 1.5;">Generate an API key to allow external tools (like OrcaSlicer post-processing scripts) to securely interact with your GyroidVault account. Keep this key secret.</p>
+                <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 20px; line-height: 1.5;">Generate an API key to allow external tools (like OrcaSlicer post-processing scripts) to securely interact with your LayerLoft account. Keep this key secret.</p>
                 <div id="api-key-result" style="display:none; margin-bottom:15px; background:rgba(16,185,129,0.1); padding:12px; border-radius:var(--radius-sm); border:1px solid var(--success); color:var(--success); word-break:break-all; font-family:monospace; font-size:0.85rem"></div>
                 <button type="button" class="btn btn-secondary" onclick="App.generateApiKey()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
@@ -2711,7 +2711,7 @@ const App = {
       <div class="page-header" style="margin-bottom:20px">
         <div>
           <h1 class="page-title">Settings</h1>
-          <p class="page-subtitle">Configure and personalize your GyroidVault instance</p>
+          <p class="page-subtitle">Configure and personalize your LayerLoft instance</p>
         </div>
       </div>
 
@@ -2784,7 +2784,7 @@ const App = {
             <div class="settings-nav-group-title">System Info</div>
             <button class="settings-nav-btn" data-tab="about">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-              <span>About GyroidVault</span>
+              <span>About LayerLoft</span>
             </button>
           </div>
         </aside>

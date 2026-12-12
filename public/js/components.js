@@ -1089,7 +1089,7 @@ const UI = {
       <form id="delete-model-form" onsubmit="App.handleDeleteModel(event, ${id})">
         <div style="margin-bottom: 20px; color: var(--text-secondary)">
           Are you sure you want to delete <strong>"${safeName}"</strong>?<br>
-          This will remove the model, all its files, and print history from GyroidVault.
+          This will remove the model, all its files, and print history from LayerLoft.
         </div>
         <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
           <label class="form-checkbox" style="color: #ef4444; font-weight: 600; margin: 0">
@@ -1109,7 +1109,7 @@ const UI = {
     return `
       <form id="delete-file-form" onsubmit="App.handleDeleteFile(event, ${fileId}, ${modelId})">
         <div style="margin-bottom: 20px; color: var(--text-secondary)">
-          Are you sure you want to delete <strong>"${filename}"</strong> from GyroidVault?
+          Are you sure you want to delete <strong>"${filename}"</strong> from LayerLoft?
         </div>
         <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
           <label class="form-checkbox" style="color: #ef4444; font-weight: 600; margin: 0">
@@ -2040,7 +2040,7 @@ const UI = {
               <div style="grid-column: 1 / -1">
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Issuer Discovery URL</label>
                 <div style="display: flex; gap: 8px;">
-                  <input type="url" name="oidc_issuer_url" value="${config.oidc_issuer_url || ''}" placeholder="https://auth.example.com/application/o/gyroidvault/" class="form-input" style="flex: 1">
+                  <input type="url" name="oidc_issuer_url" value="${config.oidc_issuer_url || ''}" placeholder="https://auth.example.com/application/o/layerloft/" class="form-input" style="flex: 1">
                   <button type="button" class="btn btn-secondary btn-sm" onclick="App.testOidcDiscovery()" style="white-space: nowrap">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/></svg>
                     Test Discovery
@@ -2052,7 +2052,7 @@ const UI = {
 
               <div>
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Client ID</label>
-                <input type="text" name="oidc_client_id" value="${config.oidc_client_id || ''}" placeholder="gyroidvault-client" class="form-input" style="width: 100%">
+                <input type="text" name="oidc_client_id" value="${config.oidc_client_id || ''}" placeholder="layerloft-client" class="form-input" style="width: 100%">
               </div>
 
               <div>
@@ -2067,7 +2067,7 @@ const UI = {
 
               <div>
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Admin Group Claim (Optional)</label>
-                <input type="text" name="oidc_admin_group" value="${config.oidc_admin_group || ''}" placeholder="gyroidvault-admins" class="form-input" style="width: 100%">
+                <input type="text" name="oidc_admin_group" value="${config.oidc_admin_group || ''}" placeholder="layerloft-admins" class="form-input" style="width: 100%">
               </div>
             </div>
           </div>
@@ -2156,15 +2156,15 @@ const UI = {
     const httpUrl = `${origin}/api/mcp`;
     const claudeDesktopConfig = JSON.stringify({
       mcpServers: {
-        gyroidvault: {
+        layerloft: {
           command: "node",
-          args: ["PATH_TO_GYROIDVAULT/app/scripts/mcp-server.js"]
+          args: ["PATH_TO_LAYERLOFT/app/scripts/mcp-server.js"]
         }
       }
     }, null, 2);
     const remoteSseConfig = JSON.stringify({
       mcpServers: {
-        gyroidvault: {
+        layerloft: {
           url: sseUrl
         }
       }
@@ -2231,7 +2231,7 @@ const UI = {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent-cyan)"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
             Quick Client Setup
           </h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Add GyroidVault to your AI tool configuration files (e.g. <code>claude_desktop_config.json</code> or Cursor MCP settings).</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Add LayerLoft to your AI tool configuration files (e.g. <code>claude_desktop_config.json</code> or Cursor MCP settings).</p>
 
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
@@ -2240,7 +2240,7 @@ const UI = {
                 <button type="button" class="btn btn-secondary btn-xs" onclick="navigator.clipboard.writeText(document.getElementById('mcp-json-stdio').textContent); App.toast('Copied Stdio JSON!')">Copy JSON</button>
               </div>
               <pre id="mcp-json-stdio" style="background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; font-size: 0.75rem; color: var(--accent-cyan); overflow-x: auto; margin: 0;">${claudeDesktopConfig}</pre>
-              <span style="font-size: 0.72rem; color: var(--text-muted); margin-top: 6px; display: block;">Replace <code>PATH_TO_GYROIDVAULT</code> with your full GyroidVault project directory.</span>
+              <span style="font-size: 0.72rem; color: var(--text-muted); margin-top: 6px; display: block;">Replace <code>PATH_TO_LAYERLOFT</code> with your full LayerLoft project directory.</span>
             </div>
 
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
@@ -2340,7 +2340,7 @@ const UI = {
 
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">Sender Email (From)</label>
-              <input type="text" name="smtp_from" value="${config.smtp_from || ''}" placeholder="GyroidVault &lt;noreply@example.com&gt;" class="form-input" style="width: 100%">
+              <input type="text" name="smtp_from" value="${config.smtp_from || ''}" placeholder="LayerLoft &lt;noreply@example.com&gt;" class="form-input" style="width: 100%">
               <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Display name and sender email address visible to recipients.</span>
             </div>
           </div>
@@ -2553,21 +2553,17 @@ const UI = {
     const renderedChangelog = this.renderMarkdown(versionInfo.changelog || 'No release notes available.');
     return `
       <div class="glass-panel">
-        <div class="panel-header"><div class="panel-title">About GyroidVault</div></div>
+        <div class="panel-header"><div class="panel-title">About LayerLoft</div></div>
         <div class="panel-body">
           <div style="display:flex;gap:24px;align-items:flex-start;margin-bottom:24px;flex-wrap:wrap">
             <div style="display:flex;align-items:center;justify-content:center">
-              <img src="/img/logo-icon.png?v=35" alt="GyroidVault" style="width:84px;height:84px;object-fit:contain;filter:drop-shadow(0 6px 18px rgba(37,99,235,0.4)) drop-shadow(0 2px 6px rgba(56,189,248,0.25))">
+              <img src="/img/logo-icon.png?v=35" alt="LayerLoft" style="width:84px;height:84px;object-fit:contain;filter:drop-shadow(0 6px 18px rgba(37,99,235,0.4)) drop-shadow(0 2px 6px rgba(56,189,248,0.25))">
             </div>
             <div style="flex:1">
-              <h3 style="margin:0 0 4px 0;font-size:1.4rem;background:var(--accent-gradient);-webkit-background-clip:text;-webkit-text-fill-color:transparent">GyroidVault</h3>
+              <h3 style="margin:0 0 4px 0;font-size:1.4rem;background:var(--accent-gradient);-webkit-background-clip:text;-webkit-text-fill-color:transparent">LayerLoft</h3>
               <p style="margin:0;font-size:.9rem;color:var(--text-secondary)">Self-hosted 3D model management for enthusiasts and professionals.</p>
               <div style="margin-top:12px;display:flex;gap:12px">
-                <a href="https://gyroidvault.com" target="_blank" class="btn btn-secondary btn-xs" style="color:var(--accent-cyan);border-color:rgba(0,212,255,0.3)">
-                  <svg height="14" viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-                  Official Website
-                </a>
-                <a href="https://github.com/TeeCodeDev/GyroidVault" target="_blank" class="btn btn-secondary btn-xs">
+                <a href="https://github.com/RrrrobertB1992/LayerLoft" target="_blank" class="btn btn-secondary btn-xs">
                   <svg height="14" viewBox="0 0 16 16" width="14" style="vertical-align:middle;margin-right:6px"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
                   GitHub Repository
                 </a>
@@ -2695,12 +2691,12 @@ const UI = {
     const latestNote = releaseNotes && releaseNotes.length ? releaseNotes[0] : null;
     const changelogHtml = latestNote ? `
       <div class="markdown-body" style="font-size: 0.875rem; line-height: 1.6; max-height: 380px; overflow-y: auto; padding: 16px; background: var(--bg-primary); border-radius: 10px; border: 1px solid var(--border);">
-        <h3 style="margin-top:0;margin-bottom:12px;color:var(--accent-cyan)">${this.escapeHtml(latestNote.title || 'GyroidVault ' + version)}</h3>
+        <h3 style="margin-top:0;margin-bottom:12px;color:var(--accent-cyan)">${this.escapeHtml(latestNote.title || 'LayerLoft ' + version)}</h3>
         <div style="white-space: pre-wrap; font-family: var(--font); color: var(--text-secondary); font-size: 0.82rem;">${this.escapeHtml(latestNote.content || latestNote.rawMarkdown || '')}</div>
       </div>
     ` : `
       <div style="text-align:center;padding:28px 20px;color:var(--text-muted);font-size:0.875rem;background:var(--bg-primary);border-radius:10px;border:1px solid var(--border)">
-        Changelog details are available on <a href="https://github.com/TeeCodeDev/GyroidVault/releases" target="_blank" rel="noopener noreferrer" style="color:var(--accent-cyan);font-weight:600">GitHub Releases</a>.
+        Changelog details are available on <a href="https://github.com/RrrrobertB1992/LayerLoft/releases" target="_blank" rel="noopener noreferrer" style="color:var(--accent-cyan);font-weight:600">GitHub Releases</a>.
       </div>
     `;
 
@@ -2709,7 +2705,7 @@ const UI = {
         <!-- Hero Header with Official Logo -->
         <div style="text-align:center;padding:10px 10px 18px;position:relative">
           <div style="position:relative;margin-bottom:16px;display:inline-block">
-            <img src="/img/logo-icon.png?v=35" alt="GyroidVault" width="94" height="94" style="display:block;margin:0 auto;filter:drop-shadow(0 8px 24px rgba(37,99,235,0.4)) drop-shadow(0 2px 8px rgba(56,189,248,0.3));object-fit:contain">
+            <img src="/img/logo-icon.png?v=35" alt="LayerLoft" width="94" height="94" style="display:block;margin:0 auto;filter:drop-shadow(0 8px 24px rgba(37,99,235,0.4)) drop-shadow(0 2px 8px rgba(56,189,248,0.3));object-fit:contain">
           </div>
 
           <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px">
@@ -2720,34 +2716,14 @@ const UI = {
           </div>
 
           <h2 style="font-size:1.55rem;font-weight:800;letter-spacing:-0.02em;margin:0 0 8px;color:var(--text-primary)">
-            Welcome to GyroidVault 2.5
+            Welcome to LayerLoft 2.5
           </h2>
           <p style="color:var(--text-secondary);font-size:0.88rem;line-height:1.55;max-width:540px;margin:0 auto">
             Your self-hosted 3D vault and slicing workspace — now with unmounted storage protection, full-height 3D studio, intuitive orbit controls, and native MCP.
           </p>
         </div>
 
-        <!-- Official Website Showcase Banner -->
-        <div style="background:linear-gradient(135deg, rgba(37,99,235,0.15) 0%, rgba(124,58,237,0.12) 100%);border:1px solid rgba(96,165,250,0.35);border-radius:12px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:18px;box-shadow:0 4px 16px rgba(0,0,0,0.2)">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0">
-            <div style="width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg, #2563eb, #7c3aed);display:flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0;box-shadow:0 6px 16px rgba(37,99,235,0.4)">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-            </div>
-            <div style="min-width:0">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <span style="font-weight:700;font-size:0.92rem;color:#ffffff">Official Website is Live!</span>
-                <span style="background:rgba(16,185,129,0.2);color:#34d399;border:1px solid rgba(16,185,129,0.35);padding:1px 7px;border-radius:8px;font-size:0.62rem;font-weight:700;text-transform:uppercase">v2.5.0 Live</span>
-              </div>
-              <div style="font-size:0.8rem;color:var(--text-secondary);margin-top:2px">
-                Explore the interactive 3D Studio demo, feature overview & Docker setup at <strong style="color:var(--accent-cyan)">gyroidvault.com</strong>
-              </div>
-            </div>
-          </div>
-          <a href="https://gyroidvault.com" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="font-weight:600;white-space:nowrap;padding:7px 14px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
-            <span>Visit Website</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
-        </div>
+        
 
         <!-- Tabs Navigation -->
         <div style="display:flex;gap:8px;margin-bottom:16px;border-bottom:1px solid var(--border);padding-bottom:10px">
@@ -2810,15 +2786,14 @@ const UI = {
           <div style="background:linear-gradient(135deg, rgba(245,158,11,0.08), rgba(37,99,235,0.06));border:1px solid rgba(245,158,11,0.25);border-radius:12px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px">
             <div>
               <div style="font-weight:700;font-size:0.88rem;color:var(--text-primary);display:flex;align-items:center;gap:6px;margin-bottom:3px">
-                <span>Support GyroidVault Development</span>
+                <span>Support LayerLoft Development</span>
               </div>
               <div style="font-size:0.8rem;color:var(--text-secondary);line-height:1.4">
-                GyroidVault is 100% free and open source. Consider supporting maintenance via Ko-fi!
+                LayerLoft is 100% free and open source. Consider supporting maintenance via Ko-fi!
               </div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <a href="https://gyroidvault.com" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="font-weight:600">gyroidvault.com</a>
-              <a href="https://github.com/TeeCodeDev/GyroidVault" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="font-weight:600">GitHub</a>
+              <a href="https://github.com/RrrrobertB1992/LayerLoft" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="font-weight:600">GitHub</a>
               <a href="https://ko-fi.com/D1D51ZGUNL" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:#f59e0b;border-color:#f59e0b;color:#000;font-weight:700">Ko-fi</a>
             </div>
           </div>

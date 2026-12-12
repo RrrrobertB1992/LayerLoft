@@ -3,14 +3,14 @@ const { getFileUrl, getSlicerLinks } = require('../utils/modelHelpers');
 
 const PROTOCOL_VERSION = '2024-11-05';
 const SERVER_INFO = {
-  name: 'gyroidvault-mcp',
+  name: 'layerloft-mcp',
   version: '2.3.1'
 };
 
 const TOOLS = [
   {
     name: 'search_models',
-    description: 'Search and filter 3D models in the GyroidVault library by query, tag, category, or format.',
+    description: 'Search and filter 3D models in the LayerLoft library by query, tag, category, or format.',
     inputSchema: {
       type: 'object',
       properties: {

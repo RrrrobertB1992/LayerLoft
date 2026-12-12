@@ -1,14 +1,10 @@
-# GyroidVault
+# LayerLoft
 
-[![Version](https://img.shields.io/badge/version-2.5.0-blue.svg)](https://github.com/TeeCodeDev/GyroidVault/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-purple.svg)](LICENSE)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-cyan.svg)](https://github.com/TeeCodeDev/GyroidVault/pkgs/container/gyroidvault)
-[![Website](https://img.shields.io/badge/website-gyroidvault.com-emerald.svg)](https://gyroidvault.com)
 
-**GyroidVault** is a fast, self-hosted 3D model vault and slicing workspace built for 3D printing enthusiasts, makers, and print farm owners. Organize your STL, 3MF, STEP, and G-Code files on your own hardware, inspect multi-part assemblies in a calm 3D studio, measure exact physical dimensions in millimeters, and send slices directly to your printers.
+**LayerLoft** is a self-hosted 3D model vault and slicing workspace for 3D printing. Organize your STL, 3MF, STEP, and G-Code files on your own hardware, inspect multi-part assemblies in a 3D studio, measure exact physical dimensions in millimeters, and send slices directly to your printers.
 
-🌐 **Official Website:** [gyroidvault.com](https://gyroidvault.com)  
-📖 **Documentation & Wiki:** [GitHub Wiki](https://github.com/TeeCodeDev/GyroidVault/wiki)
+> **Based on GyroidVault.** LayerLoft is a modified fork of [GyroidVault](https://github.com/TeeCodeDev/GyroidVault) by TeeCodeDev, forked from v2.5.0 and licensed under the same AGPL-3.0 license. The original copyright notices are kept, and changes from upstream are recorded in the git history. The sections below describing features and "What's New" are inherited from GyroidVault v2.5.0.
 
 ---
 
@@ -75,7 +71,7 @@
 - **Scale Ready for 2TB+ Libraries:** Optimized SQLite indexing and throttled batch disk writes handle tens of thousands of models without UI lag or memory exhaustion.
 - **Moonraker & Klipper Integration:** Connect your 3D printers and upload sliced G-Code files straight to your printer with a single click.
 - **Power Batch Editing:** `Ctrl+Click` or `Shift+Click` to select dozens of models at once for bulk tagging, category re-assignment, or collection grouping.
-- **Folder Watching & Direct Browsing:** Point GyroidVault to your existing 3D print folders on NAS/Unraid shares. It indexes non-destructively without forcing strange directory structures.
+- **Folder Watching & Direct Browsing:** Point LayerLoft to your existing 3D print folders on NAS/Unraid shares. It indexes non-destructively without forcing strange directory structures.
 - **Duplicate File Finder:** Scans your library with SHA-256 hashes to uncover identical copies eating up drive space.
 - **Role-Based Access Control (RBAC):** Admin, Uploader, and Viewer permissions. Keep private collections safe while letting family or team members browse read-only.
 - **Expiring Public Share Links:** Generate secure, timed links to share specific models without giving access to your entire library.
@@ -83,42 +79,16 @@
 
 ---
 
-## Quick Start (Docker Compose)
+## Quick Start
 
-The recommended installation method is using Docker Compose:
-
-```yaml
-services:
-  gyroidvault:
-    image: ghcr.io/teecodedev/gyroidvault:latest
-    container_name: gyroidvault
-    ports:
-      - "3457:3000"
-    volumes:
-      - ./data:/app/data
-      - /path/to/your/3dprints:/library
-    environment:
-      - NODE_ENV=production
-      - PORT=3000
-      - LIBRARY_PATH=/library
-    restart: unless-stopped
-```
-
-1. Replace `/path/to/your/3dprints` with the directory path where your 3D files live.
-2. Start the service:
-   ```bash
-   docker compose up -d
-   ```
-3. Open your browser and go to `http://localhost:3457` (or your server IP).
-
-> 💡 **Unraid Users:** GyroidVault is available directly in the Unraid Community Applications store. Search for `GyroidVault` to install with pre-configured templates!
+LayerLoft runs directly on Node.js (18 or newer). See [Installation](#installation-without-docker) below. Docker images are not published for LayerLoft.
 
 ---
 
 ## Initial Setup
 
 ### 1. Register the Administrator
-The first user account created on a fresh GyroidVault installation is automatically promoted to **Administrator**. No invite code is required for the initial setup.
+The first user account created on a fresh LayerLoft installation is automatically promoted to **Administrator**. No invite code is required for the initial setup.
 
 ### 2. Optional: Configure SMTP Mail
 To enable password recovery and email invites:
@@ -133,14 +103,14 @@ To enable password recovery and email invites:
 
 ---
 
-## Manual Installation (Without Docker)
+## Installation (Without Docker)
 
-For running directly on bare metal or custom homelab environments:
+For running directly on bare metal or a homelab machine:
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/TeeCodeDev/GyroidVault.git
-cd GyroidVault
+git clone https://github.com/RrrrobertB1992/LayerLoft.git
+cd LayerLoft
 
 # 2. Install dependencies (Node.js 18+ required)
 npm install
@@ -165,7 +135,7 @@ npm start
 
 ## Slicer URL Handlers
 
-GyroidVault supports direct 1-click file launching into major slicers via desktop URI protocols:
+LayerLoft supports direct 1-click file launching into major slicers via desktop URI protocols:
 - **OrcaSlicer:** `orcaslicer://`
 - **Bambu Studio:** `bambustudio://` (automatic on-the-fly .3mf packaging for raw STL files)
 - **Creality Print:** `crealityprint://`
@@ -175,13 +145,11 @@ GyroidVault supports direct 1-click file launching into major slicers via deskto
 
 ## Community & Support
 
-- **Bug Reports & Feature Requests:** [GitHub Issues](https://github.com/TeeCodeDev/GyroidVault/issues)
-- **Official Documentation:** [GyroidVault Wiki](https://github.com/TeeCodeDev/GyroidVault/wiki)
-- **Website:** [gyroidvault.com](https://gyroidvault.com)
-- **Support the Project:** If you enjoy using GyroidVault, you can support ongoing maintenance via [Ko-fi](https://ko-fi.com/D1D51ZGUNL).
+- **Bug Reports & Feature Requests:** [GitHub Issues](https://github.com/RrrrobertB1992/LayerLoft/issues)
+- **Original project:** [GyroidVault](https://github.com/TeeCodeDev/GyroidVault) by TeeCodeDev
 
 ---
 
 ## License
 
-GyroidVault is open-source software licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](LICENSE) file for complete details.
+LayerLoft is open-source software licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](LICENSE) file for complete details.
