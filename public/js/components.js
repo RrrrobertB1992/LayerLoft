@@ -296,6 +296,33 @@ const UI = {
       </div>`;
   },
 
+  folderImportForm(status = null) {
+    const running = status && status.running;
+    const last = status && status.finishedAt ? status : null;
+    const lastHtml = last ? `
+        <div id="folder-import-last" style="margin-top:16px;font-size:0.85rem;color:var(--text-secondary)">
+          Last import from <code>${this.esc(last.sourcePath || '')}</code>: ${last.imported || 0} imported, ${last.duplicates || 0} already in the library${last.filesAdded ? ` (${last.filesAdded} new files added to them)` : ''}, ${last.skipped || 0} skipped, ${last.failed || 0} failed${last.cancelled ? ' (cancelled)' : ''}${last.error ? ' - ' + this.esc(last.error) : ''}.
+        </div>` : '';
+    return `
+      <form id="folder-import-form" onsubmit="App.handleFolderImport(event)">
+        <div style="margin-bottom:16px;color:var(--text-secondary)">
+          LayerLoft copies every model it finds into its own library, so the folder or USB drive can be unplugged afterwards.
+          The source folder is only read, never changed. Models that were imported before are skipped.
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="folder-import-path">Folder path on the server</label>
+          <input type="text" class="form-input" id="folder-import-path" name="path" placeholder="/media/usb/Models or E:\\Models" value="${this.esc((status && status.sourcePath) || '')}" required ${running ? 'disabled' : ''}>
+        </div>
+        <div id="folder-import-progress" style="font-size:0.9rem;color:var(--text-secondary);min-height:1.4em"></div>
+        ${lastHtml}
+        <div class="form-actions" style="margin-top:24px">
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>
+          <button type="button" class="btn btn-danger" id="folder-import-cancel" onclick="App.cancelFolderImport()" style="${running ? '' : 'display:none'}">Stop import</button>
+          <button type="submit" class="btn btn-primary" id="folder-import-start" ${running ? 'disabled' : ''}>Import</button>
+        </div>
+      </form>`;
+  },
+
   bulkDeleteForm(count) {
     return `
       <form id="bulk-delete-form" onsubmit="App.handleBulkDelete(event)">
@@ -1188,6 +1215,10 @@ const UI = {
         <button class="btn btn-secondary btn-sm" onclick="App.selectAll()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
           Select All
+        </button>
+        <button class="btn btn-secondary btn-sm" id="import-folder-btn" onclick="App.openFolderImport()" title="Copy models from a folder or USB drive into LayerLoft's own library">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><polyline points="12 11 12 17"></polyline><polyline points="9 14 12 17 15 14"></polyline></svg>
+          Import Folder
         </button>
         <button class="btn btn-primary btn-sm" id="scan-btn" onclick="App.handleScanLibrary()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>

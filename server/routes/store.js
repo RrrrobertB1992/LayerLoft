@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { get } = require('../database');
-const { authenticate, requireUploader } = require('../middleware/auth');
+const { authenticate, requireUploader, requireAdmin } = require('../middleware/auth');
 const { upload } = require('../middleware/upload');
 const store = require('../utils/store');
 
@@ -89,6 +89,29 @@ router.get('/models/:id/meta', authenticate, (req, res) => {
   } catch (e) {
     res.status(500).json({ error: 'Could not read meta.json: ' + e.message });
   }
+});
+
+// ─── Folder / USB import ─────────────────────────────────────────────────────
+// Admin only: it reads any folder the server can see. The source folder is only
+// ever read; new models are copied into the hash store.
+router.post('/import-folder', authenticate, requireAdmin, async (req, res) => {
+  const folderImport = require('../utils/folderImport');
+  try {
+    const { status } = await folderImport.startImport(req.body && req.body.path, { userId: req.user.id });
+    res.status(202).json(status);
+  } catch (e) {
+    if (e.code === 'RUNNING') return res.status(409).json({ error: e.message, status: folderImport.getImportStatus() });
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.get('/import-folder/status', authenticate, requireAdmin, (req, res) => {
+  res.json(require('../utils/folderImport').getImportStatus());
+});
+
+router.post('/import-folder/cancel', authenticate, requireAdmin, (req, res) => {
+  const folderImport = require('../utils/folderImport');
+  res.json({ cancelled: folderImport.cancelImport(), status: folderImport.getImportStatus() });
 });
 
 module.exports = router;

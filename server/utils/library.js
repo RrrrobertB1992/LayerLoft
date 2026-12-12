@@ -700,6 +700,7 @@ module.exports = {
   getFileType,
   isModelInternalSubfolder,
   groupFilesByBaseName,
+  directoryContainsModelFiles,
   MODEL_TRIGGER_EXTENSIONS,
   DOCUMENT_EXTENSIONS,
   SUPPORTED_EXTENSIONS,

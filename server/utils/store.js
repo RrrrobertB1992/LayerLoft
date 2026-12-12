@@ -446,6 +446,70 @@ function syncMetaFromDb(modelId) {
   return true;
 }
 
+/**
+ * Adds to a stored model the files of another copy of it that the store does not hold
+ * yet (compared by SHA-256), for example a G-code that sits next to the same STL on a
+ * drive. Files already there are left alone. Returns the number of files added.
+ */
+function addMissingFiles(modelId, files) {
+  return serialised(() => addMissingFilesNow(modelId, files));
+}
+
+async function addMissingFilesNow(modelId, files) {
+  const model = db.get('SELECT id, user_id, library_path, content_hash, thumbnail FROM models WHERE id = ?', [modelId]);
+  if (!model || !model.content_hash || !model.library_path) return 0;
+  const hashDir = hashDirOf(path.join(model.library_path, META_FILE));
+  if (!hashDir || !fs.existsSync(hashDir)) return 0;
+  const filesRoot = path.join(hashDir, 'files');
+
+  const have = new Set(db.all('SELECT content_hash FROM files WHERE model_id = ? AND content_hash IS NOT NULL', [modelId]).map(r => r.content_hash));
+  let added = 0;
+  let newThumb = null;
+  for (const f of files) {
+    const src = path.resolve(f.path);
+    const fileHash = await sha256File(src);
+    if (have.has(fileHash)) continue;
+
+    let rel = safeRelPath(f.relPath, f.path);
+    let n = 1;
+    while (fs.existsSync(path.join(filesRoot, rel))) {
+      const base = safeRelPath(f.relPath, f.path);
+      const ext = path.extname(base);
+      rel = `${base.slice(0, base.length - ext.length)}_${n++}${ext}`;
+    }
+    const dest = path.join(filesRoot, rel);
+    if (!dest.startsWith(filesRoot + path.sep)) continue;
+    const copiedHash = await copyAndHash(src, dest);
+    if (copiedHash !== fileHash) {
+      await fsPromises.rm(dest, { force: true });
+      throw new Error(`${src} changed while it was being copied`);
+    }
+    const stat = await fsPromises.stat(dest);
+    const type = getFileType(rel);
+    let metadata = null;
+    if (type === 'gcode') {
+      try { metadata = require('./gcode').parseGcodeMetadata(dest) || null; } catch (e) { /* no metadata */ }
+    }
+    let thumb = null;
+    if (['gcode', '3mf', 'f3d'].includes(type)) thumb = extractThumbnail(dest, path.join(hashDir, 'thumbs'));
+    if (!newThumb) newThumb = thumb || (IMAGE_EXTENSIONS.includes(extOf(rel)) ? `files/${rel}` : null);
+    db.run(
+      'INSERT INTO files (model_id, filename, original_name, file_type, file_size, metadata, library_path, thumbnail, content_hash, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [modelId, path.basename(rel), rel, type, stat.size, metadata ? JSON.stringify(metadata) : null, dest, thumb, fileHash, model.user_id || null],
+      true
+    );
+    if (type === 'zip') indexZipEntries(modelId, dest, model.user_id);
+    have.add(fileHash);
+    added++;
+  }
+  if (added) {
+    if (!model.thumbnail && newThumb) db.run('UPDATE models SET thumbnail = ? WHERE id = ?', [newThumb, modelId], true);
+    syncMetaFromDb(modelId);
+    db.saveDb();
+  }
+  return added;
+}
+
 /** Removes a model's whole hash folder. Only ever removes a folder that is really in the store. */
 function removeHashDir(hashDirPath) {
   const hashDir = hashDirOf(path.join(hashDirPath, META_FILE));
@@ -475,6 +539,7 @@ function listHashDirs() {
 }
 
 module.exports = {
+  addMissingFiles,
   META_FILE,
   storeRoot,
   hashDirFor,
