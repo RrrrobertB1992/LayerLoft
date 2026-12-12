@@ -37,7 +37,12 @@ async function syncLibraryWithDisk() {
       return;
     }
     // Only check physical files on disk; skip virtual entries inside archives (is_archive_entry = 1)
-    const files = all('SELECT id, library_path, original_name FROM files WHERE library_path IS NOT NULL AND (is_archive_entry IS NULL OR is_archive_entry = 0)');
+    // Models in the hash store are LayerLoft's own copy. A missing store file is
+    // never a reason to forget the model, so only scanned library files are checked.
+    const files = all(`SELECT f.id, f.library_path, f.original_name FROM files f
+      LEFT JOIN models m ON m.id = f.model_id
+      WHERE f.library_path IS NOT NULL AND (f.is_archive_entry IS NULL OR f.is_archive_entry = 0)
+        AND (m.content_hash IS NULL)`);
     let deletedCount = 0;
 
     for (let i = 0; i < files.length; i += SYNC_BATCH_SIZE) {
@@ -60,7 +65,7 @@ async function syncLibraryWithDisk() {
     const emptyModels = all(`
       SELECT m.id, m.name FROM models m 
       LEFT JOIN files f ON f.model_id = m.id 
-      WHERE f.id IS NULL AND m.library_path IS NOT NULL
+      WHERE f.id IS NULL AND m.library_path IS NOT NULL AND m.content_hash IS NULL
     `);
     for (const model of emptyModels) {
       const msg = `Model directory empty/missing, removing model: ${model.name}`;

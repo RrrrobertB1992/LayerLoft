@@ -4,10 +4,10 @@ const path = require('path');
 const fs = require('fs');
 
 const { get, all, run } = require('../database');
-const { LIBRARY_PATH, UPLOADS_DIR } = require('../config');
+const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate, requireUploader } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
-const { validatePathConfinement, safeUrl } = require('../middleware/security');
+const { validatePathConfinement, confineToAny, safeUrl } = require('../middleware/security');
 const { getFileUrl, getThumbUrl, deleteModelInternal, getZipEntryBuffer, getSettingBool } = require('../utils/modelHelpers');
 
 // ─── GET /api/models ──────────────────────────────────────────────────────────
@@ -332,7 +332,7 @@ router.get('/:id/download', (req, res) => {
       if (file.is_archive_entry && file.library_path && file.library_path.includes('::')) {
         const [zipPath, entryPath] = file.library_path.split('::');
         if (physicalZipPaths.has(zipPath)) continue;
-        const confinedZip = validatePathConfinement(LIBRARY_PATH, path.relative(LIBRARY_PATH, zipPath));
+        const confinedZip = confineToAny([LIBRARY_PATH, STORE_PATH], zipPath);
         if (confinedZip && fs.existsSync(confinedZip)) {
           try {
             const srcZip = new AdmZip(confinedZip);
@@ -349,7 +349,7 @@ router.get('/:id/download', (req, res) => {
 
       let filePath = null;
       if (file.library_path && fs.existsSync(file.library_path)) {
-        filePath = validatePathConfinement(LIBRARY_PATH, path.relative(LIBRARY_PATH, file.library_path));
+        filePath = confineToAny([LIBRARY_PATH, STORE_PATH], file.library_path);
       } else if (file.filename) {
         const upCandidate = path.join(UPLOADS_DIR, file.filename);
         if (fs.existsSync(upCandidate)) {
@@ -746,6 +746,13 @@ router.post('/:id/files', authenticate, upload.array('files', 20), (req, res) =>
       model.library_path = libPath;
     }
 
+    // A model in the hash store keeps its files below files/ and its thumbnails in thumbs/.
+    const inStore = Boolean(model.content_hash);
+    const destDir = inStore ? path.join(libPath, 'files') : libPath;
+    const thumbDir = inStore ? path.join(libPath, 'thumbs') : UPLOADS_DIR;
+    const thumbValue = name => (name && inStore ? `thumbs/${name}` : name);
+    if (inStore && !fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+
     for (const file of req.files) {
       // Malware Scanning / Magic Bytes validation
       try {
@@ -768,16 +775,16 @@ router.post('/:id/files', authenticate, upload.array('files', 20), (req, res) =>
       const ft = getFileType(safeOriginalName);
       
       // Move file into library folder with strict path confinement
-      let finalDest = path.join(libPath, safeOriginalName);
+      let finalDest = path.join(destDir, safeOriginalName);
       try {
         let counter = 1;
         while (fs.existsSync(finalDest)) {
           const ext = path.extname(safeOriginalName);
           const base = path.basename(safeOriginalName, ext);
-          finalDest = path.join(libPath, `${base}_${counter}${ext}`);
+          finalDest = path.join(destDir, `${base}_${counter}${ext}`);
           counter++;
         }
-        const confinedDest = validatePathConfinement(libPath, path.relative(libPath, finalDest));
+        const confinedDest = validatePathConfinement(destDir, path.relative(destDir, finalDest));
         if (!confinedDest) {
           fs.unlinkSync(file.path);
           continue;
@@ -796,33 +803,37 @@ router.post('/:id/files', authenticate, upload.array('files', 20), (req, res) =>
       if (ft === 'gcode') {
         const meta = parseGcodeMetadata(finalDest);
         if (meta) metadata = JSON.stringify(meta);
-        fileThumbnail = extractGcodeThumbnail(finalDest, UPLOADS_DIR);
+        if (inStore) fs.mkdirSync(thumbDir, { recursive: true });
+        fileThumbnail = thumbValue(extractGcodeThumbnail(finalDest, thumbDir));
         if (fileThumbnail && !model.thumbnail) {
           run('UPDATE models SET thumbnail=? WHERE id=?', [fileThumbnail, id]);
           model.thumbnail = fileThumbnail;
         }
       } else if (ft === '3mf') {
-        fileThumbnail = extract3mfThumbnail(finalDest, UPLOADS_DIR);
+        if (inStore) fs.mkdirSync(thumbDir, { recursive: true });
+        fileThumbnail = thumbValue(extract3mfThumbnail(finalDest, thumbDir));
         if (fileThumbnail && !model.thumbnail) {
           run('UPDATE models SET thumbnail=? WHERE id=?', [fileThumbnail, id]);
           model.thumbnail = fileThumbnail;
         }
       } else if (ft === 'f3d') {
-        fileThumbnail = extractF3dThumbnail(finalDest, UPLOADS_DIR);
+        if (inStore) fs.mkdirSync(thumbDir, { recursive: true });
+        fileThumbnail = thumbValue(extractF3dThumbnail(finalDest, thumbDir));
         if (fileThumbnail && !model.thumbnail) {
           run('UPDATE models SET thumbnail=? WHERE id=?', [fileThumbnail, id]);
           model.thumbnail = fileThumbnail;
         }
       } else if (ft === 'image') {
-        fileThumbnail = path.basename(finalDest);
+        fileThumbnail = inStore ? path.relative(libPath, finalDest).split(path.sep).join('/') : path.basename(finalDest);
         if (!model.thumbnail) {
           run('UPDATE models SET thumbnail=? WHERE id=?', [fileThumbnail, id]);
           model.thumbnail = fileThumbnail;
         }
       }
 
-      const r = run('INSERT INTO files (model_id,filename,original_name,file_type,file_size,metadata,library_path,thumbnail) VALUES (?,?,?,?,?,?,?,?)',
-        [id, path.basename(finalDest), file.originalname, ft, file.size, metadata, finalDest, fileThumbnail]);
+      const fileHash = inStore ? require('../utils/store').sha256FileSync(finalDest) : null;
+      const r = run('INSERT INTO files (model_id,filename,original_name,file_type,file_size,metadata,library_path,thumbnail,content_hash) VALUES (?,?,?,?,?,?,?,?,?)',
+        [id, path.basename(finalDest), inStore ? path.relative(destDir, finalDest).split(path.sep).join('/') : file.originalname, ft, file.size, metadata, finalDest, fileThumbnail, fileHash]);
       
       // If model has no preview file set, default to first STL or 3MF
       if (!model.preview_file_id && (ft === 'stl' || ft === '3mf')) {
@@ -850,11 +861,12 @@ router.post('/:id/files', authenticate, upload.array('files', 20), (req, res) =>
               if (entryFt === 'image' && !model.thumbnail) {
                 try {
                   const thumbFilename = `thumb_${Date.now()}_${path.basename(entry.entryName)}`;
-                  const outPath = path.join(UPLOADS_DIR, thumbFilename);
+                  if (inStore) fs.mkdirSync(thumbDir, { recursive: true });
+                  const outPath = path.join(thumbDir, thumbFilename);
                   fs.writeFileSync(outPath, getZipEntryBuffer(entry));
-                  entryThumb = thumbFilename;
-                  run('UPDATE models SET thumbnail=? WHERE id=?', [thumbFilename, id]);
-                  model.thumbnail = thumbFilename;
+                  entryThumb = thumbValue(thumbFilename);
+                  run('UPDATE models SET thumbnail=? WHERE id=?', [entryThumb, id]);
+                  model.thumbnail = entryThumb;
                 } catch (e) {}
               }
 
@@ -875,6 +887,7 @@ router.post('/:id/files', authenticate, upload.array('files', 20), (req, res) =>
       }
     }
     run("UPDATE models SET updated_at=datetime('now') WHERE id=?", [id]);
+    if (inStore) require('../utils/store').syncMetaFromDb(id);
     res.status(201).json(uploaded);
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to upload files' }); }
 });
@@ -888,6 +901,21 @@ router.post('/:id/thumbnail', authenticate, upload.single('thumbnail'), (req, re
     if (req.user.role !== 'admin' && model.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
     if (model.thumbnail) { const p = path.join(UPLOADS_DIR, model.thumbnail); if (fs.existsSync(p)) fs.unlinkSync(p); }
+    if (model.content_hash && model.library_path && fs.existsSync(model.library_path)) {
+      // Keep the thumbnail with the model in the hash store, so a rebuild finds it.
+      const thumbsDir = path.join(model.library_path, 'thumbs');
+      fs.mkdirSync(thumbsDir, { recursive: true });
+      const name = path.basename(req.file.filename);
+      fs.copyFileSync(req.file.path, path.join(thumbsDir, name));
+      fs.unlinkSync(req.file.path);
+      if (model.thumbnail && /^thumbs\//.test(model.thumbnail) && model.thumbnail !== `thumbs/${name}`) {
+        const old = path.join(model.library_path, model.thumbnail);
+        if (old.startsWith(thumbsDir + path.sep) && fs.existsSync(old)) fs.unlinkSync(old);
+      }
+      run("UPDATE models SET thumbnail=? WHERE id=?", [`thumbs/${name}`, id]);
+      require('../utils/store').syncMetaFromDb(id);
+      return res.json({ thumbnail: `thumbs/${name}` });
+    }
     run("UPDATE models SET thumbnail=? WHERE id=?", [req.file.filename, id]);
     res.json({ thumbnail: req.file.filename });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to upload thumbnail' }); }

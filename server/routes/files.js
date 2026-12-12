@@ -4,11 +4,11 @@ const path = require('path');
 const fs = require('fs');
 
 const { get, all, run } = require('../database');
-const { LIBRARY_PATH, UPLOADS_DIR } = require('../config');
+const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { upload, getFileType } = require('../middleware/upload');
-const { validatePathConfinement } = require('../middleware/security');
+const { validatePathConfinement, confineToAny } = require('../middleware/security');
 const { getSettingBool, getZipEntryBuffer } = require('../utils/modelHelpers');
 
 // ─── GET /api/files/:id/stream ────────────────────────────────────────────────
@@ -70,7 +70,7 @@ router.get('/:id/stream', (req, res, next) => {
       }
 
       if (file.library_path && fs.existsSync(file.library_path)) {
-        const confined = validatePathConfinement(LIBRARY_PATH, path.relative(LIBRARY_PATH, file.library_path));
+        const confined = confineToAny([LIBRARY_PATH, STORE_PATH], file.library_path);
         if (!confined) return res.status(403).json({ error: 'Access denied' });
         return res.sendFile(confined);
       }
@@ -121,7 +121,7 @@ router.get('/:id/download/:filename?', heavyLimiter, (req, res, next) => {
 
       if (file.is_archive_entry && file.library_path && file.library_path.includes('::')) {
         const [zipPath, entryPath] = file.library_path.split('::');
-        const confinedZip = validatePathConfinement(LIBRARY_PATH, path.relative(LIBRARY_PATH, zipPath));
+        const confinedZip = confineToAny([LIBRARY_PATH, STORE_PATH], zipPath);
         if (!confinedZip || !fs.existsSync(confinedZip)) return res.status(404).json({ error: 'Archive file not found' });
         const AdmZip = require('adm-zip');
         const zip = new AdmZip(confinedZip);
@@ -136,8 +136,9 @@ router.get('/:id/download/:filename?', heavyLimiter, (req, res, next) => {
       const p = file.library_path || path.join(UPLOADS_DIR, file.filename);
       if (!fs.existsSync(p)) return res.status(404).json({ error: 'File not found on disk' });
 
-      const baseDir = file.library_path ? LIBRARY_PATH : UPLOADS_DIR;
-      const confined = validatePathConfinement(baseDir, path.relative(baseDir, p));
+      const confined = file.library_path
+        ? confineToAny([LIBRARY_PATH, STORE_PATH], p)
+        : validatePathConfinement(UPLOADS_DIR, path.relative(UPLOADS_DIR, p));
       if (!confined) return res.status(403).json({ error: 'Access denied' });
 
       res.download(confined, file.original_name);
@@ -187,7 +188,7 @@ router.get('/:id/3mf/:filename?', heavyLimiter, (req, res) => {
 
       if (file.is_archive_entry && file.library_path && file.library_path.includes('::')) {
         const [zipPath, entryPath] = file.library_path.split('::');
-        const confinedZip = validatePathConfinement(LIBRARY_PATH, path.relative(LIBRARY_PATH, zipPath));
+        const confinedZip = confineToAny([LIBRARY_PATH, STORE_PATH], zipPath);
         if (!confinedZip || !fs.existsSync(confinedZip)) return res.status(404).json({ error: 'Archive file not found' });
         const AdmZip = require('adm-zip');
         const zip = new AdmZip(confinedZip);
@@ -203,8 +204,9 @@ router.get('/:id/3mf/:filename?', heavyLimiter, (req, res) => {
         const p = file.library_path || path.join(UPLOADS_DIR, file.filename);
         if (!fs.existsSync(p)) return res.status(404).json({ error: 'File not found on disk' });
 
-        const baseDir = file.library_path ? LIBRARY_PATH : UPLOADS_DIR;
-        const confined = validatePathConfinement(baseDir, path.relative(baseDir, p));
+        const confined = file.library_path
+          ? confineToAny([LIBRARY_PATH, STORE_PATH], p)
+          : validatePathConfinement(UPLOADS_DIR, path.relative(UPLOADS_DIR, p));
         if (!confined) return res.status(403).json({ error: 'Access denied' });
 
         res.setHeader('Content-Type', 'model/3mf');
@@ -239,9 +241,12 @@ router.get('/:id/3mf/:filename?', heavyLimiter, (req, res) => {
 router.delete('/:id', authenticate, (req, res) => {
   try {
     if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot delete data' });
-    const file = get('SELECT f.*, m.user_id as model_owner FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
+    const file = get('SELECT f.*, m.user_id as model_owner, m.content_hash as model_hash FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
     if (!file) return res.status(404).json({ error: 'File not found' });
     if (req.user.role !== 'admin' && file.model_owner && file.model_owner !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (file.model_hash && file.content_hash === file.model_hash && !file.is_archive_entry) {
+      return res.status(409).json({ error: 'This is the file the model is identified by in the hash store. Delete the whole model instead.' });
+    }
     
     const deleteDisk = req.query.deleteDisk === 'true';
     
@@ -255,7 +260,12 @@ router.delete('/:id', authenticate, (req, res) => {
     }
     
     run('DELETE FROM files WHERE id=?', [file.id]);
+    if (file.model_hash && file.library_path && !file.is_archive_entry) {
+      // Entries listed from inside a stored ZIP go with it.
+      run('DELETE FROM files WHERE model_id=? AND library_path LIKE ?', [file.model_id, file.library_path + '::%']);
+    }
     run("UPDATE models SET updated_at=datetime('now') WHERE id=?", [file.model_id]);
+    if (file.model_hash) require('../utils/store').syncMetaFromDb(file.model_id);
     res.json({ success: true });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to delete file' }); }
 });

@@ -1,0 +1,94 @@
+const express = require('express');
+const router = express.Router();
+const fs = require('fs');
+const path = require('path');
+
+const { get } = require('../database');
+const { authenticate, requireUploader } = require('../middleware/auth');
+const { upload } = require('../middleware/upload');
+const store = require('../utils/store');
+
+function parseList(value) {
+  if (value === undefined || value === null || value === '') return [];
+  if (Array.isArray(value)) return value.map(String);
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed.map(String);
+  } catch (e) { /* not JSON */ }
+  return String(value).split(',').map(s => s.trim()).filter(Boolean);
+}
+
+function looksExecutable(filePath) {
+  try {
+    const buffer = Buffer.alloc(4);
+    const fd = fs.openSync(filePath, 'r');
+    fs.readSync(fd, buffer, 0, 4, 0);
+    fs.closeSync(fd);
+    const hex = buffer.toString('hex').toUpperCase();
+    return hex.startsWith('4D5A') || hex.startsWith('7F454C46') || hex.startsWith('2321');
+  } catch (e) {
+    return false;
+  }
+}
+
+// ─── POST /api/store/import ───────────────────────────────────────────────────
+// Imports the uploaded files as one model into the hash store.
+// Fields: files (the files), paths (optional JSON list of relative paths, one per
+// file, to keep a folder structure), name, description, category (name), tags.
+router.post('/import', authenticate, requireUploader, upload.array('files', 200), async (req, res) => {
+  const uploaded = req.files || [];
+  try {
+    if (!uploaded.length) return res.status(400).json({ error: 'No files uploaded' });
+
+    const relPaths = parseList(req.body.paths);
+    const files = [];
+    for (let i = 0; i < uploaded.length; i++) {
+      const f = uploaded[i];
+      if (looksExecutable(f.path)) {
+        console.error(`[SECURITY] Blocked import of ${f.originalname}: executable magic bytes`);
+        continue;
+      }
+      files.push({ path: f.path, relPath: relPaths[i] || path.basename(f.originalname) });
+    }
+    if (!files.length) return res.status(400).json({ error: 'None of the uploaded files can be imported' });
+
+    const result = await store.importModel({
+      name: req.body.name,
+      files,
+      description: req.body.description || '',
+      category: req.body.category || null,
+      tags: parseList(req.body.tags),
+      userId: req.user.id,
+      source: { kind: 'upload', names: files.map(f => f.relPath) }
+    });
+
+    res.status(result.status === 'imported' ? 201 : 200).json({
+      status: result.status,
+      model_id: result.modelId,
+      hash: result.hash,
+      name: result.name
+    });
+  } catch (e) {
+    console.error('[Store] Import failed:', e);
+    res.status(400).json({ error: e.message || 'Import failed' });
+  } finally {
+    for (const f of uploaded) {
+      fs.promises.unlink(f.path).catch(() => {});
+    }
+  }
+});
+
+// ─── GET /api/store/models/:id/meta ───────────────────────────────────────────
+// The meta.json of a model in the hash store.
+router.get('/models/:id/meta', authenticate, (req, res) => {
+  try {
+    const model = get('SELECT content_hash, library_path FROM models WHERE id=?', [Number(req.params.id)]);
+    if (!model) return res.status(404).json({ error: 'Model not found' });
+    if (!model.content_hash) return res.status(404).json({ error: 'This model is not in the hash store' });
+    res.json(store.readMeta(store.hashDirFor(model.content_hash)));
+  } catch (e) {
+    res.status(500).json({ error: 'Could not read meta.json: ' + e.message });
+  }
+});
+
+module.exports = router;

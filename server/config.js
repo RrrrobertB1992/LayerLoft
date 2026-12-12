@@ -25,8 +25,15 @@ const LIBRARY_PATH = process.env.LIBRARY_PATH
   ? path.resolve(process.env.LIBRARY_PATH) 
   : path.resolve(DATA_DIR, 'library');
 
+// LayerLoft's own copy of imported models: one folder per model, named by the
+// SHA-256 of its main file (store/ab/<hash>/). Kept apart from LIBRARY_PATH so
+// the folder scanner never mistakes a hash folder for one of your own folders.
+const STORE_PATH = process.env.STORE_PATH
+  ? path.resolve(process.env.STORE_PATH)
+  : path.resolve(DATA_DIR, 'store');
+
 // Ensure essential runtime directories exist
-[DATA_DIR, UPLOADS_DIR, LIBRARY_PATH].forEach(dir => {
+[DATA_DIR, UPLOADS_DIR, LIBRARY_PATH, STORE_PATH].forEach(dir => {
   try {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
@@ -54,6 +61,7 @@ module.exports = {
   DB_PATH,
   UPLOADS_DIR,
   LIBRARY_PATH,
+  STORE_PATH,
   SYNC_BATCH_SIZE,
   SYNC_INTERVAL_MS,
   DEFAULT_SYNC_INTERVAL_HOURS

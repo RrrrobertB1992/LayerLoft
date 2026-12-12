@@ -2,6 +2,7 @@ const fs = require('fs');
 const fsPromises = fs.promises;
 const path = require('path');
 const db = require('../database');
+const { STORE_PATH } = require('../config');
 const { parseGcodeMetadata } = require('./gcode');
 const AdmZip = require('adm-zip');
 
@@ -508,6 +509,9 @@ async function scanLibrary(libraryPath) {
 
     await new Promise(setImmediate);
 
+    // Never index LayerLoft's own hash store, even when it sits inside the library folder.
+    if (path.resolve(currentPath) === path.resolve(STORE_PATH)) return;
+
     let items;
     try {
       items = await fsPromises.readdir(currentPath, { withFileTypes: true });
@@ -642,6 +646,7 @@ async function scanLibrary(libraryPath) {
     const docOnlyModels = db.all(`
       SELECT m.id FROM models m
       WHERE m.library_path IS NOT NULL
+        AND m.content_hash IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM files f
           WHERE f.model_id = m.id

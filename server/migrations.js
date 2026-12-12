@@ -93,6 +93,18 @@ const MIGRATIONS = [
       db.run('CREATE INDEX IF NOT EXISTS idx_files_thumbnail ON files(thumbnail)');
       db.run('CREATE INDEX IF NOT EXISTS idx_models_name ON models(name)');
     }
+  },
+  {
+    // Hash storage: a model imported into the store is identified by the
+    // SHA-256 of its main file, and each stored file keeps its own hash.
+    version: 2,
+    name: 'content-hash',
+    up(db) {
+      db.run('ALTER TABLE models ADD COLUMN content_hash TEXT');
+      db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_models_content_hash ON models(content_hash) WHERE content_hash IS NOT NULL');
+      db.run('ALTER TABLE files ADD COLUMN content_hash TEXT');
+      db.run('CREATE INDEX IF NOT EXISTS idx_files_content_hash ON files(content_hash)');
+    }
   }
 ];
 

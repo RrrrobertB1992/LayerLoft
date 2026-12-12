@@ -7,7 +7,7 @@ const { get, all, run } = require('../database');
 const { UPLOADS_DIR } = require('../config');
 const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
-const { getFileUrl } = require('../utils/modelHelpers');
+const { getFileUrl, getThumbUrl } = require('../utils/modelHelpers');
 
 // ─── GET /api/projects ────────────────────────────────────────────────────────
 router.get('/', authenticate, (req, res) => {
@@ -84,9 +84,12 @@ router.get('/:id', authenticate, (req, res) => {
       } else if (m.mf_file) {
         stl_url = getFileUrl({ filename: m.mf_file, library_path: m.mf_library_path });
       }
+      // Thumbnails of library and hash-store models are stored next to the model, not in uploads.
+      const thumbUrl = m.thumbnail ? getThumbUrl(m.thumbnail, m.library_path) : null;
       return {
         ...m,
-        thumbnail_url: m.thumbnail ? `/uploads/${m.thumbnail}` : null,
+        thumbnail: thumbUrl,
+        thumbnail_url: thumbUrl,
         stl_url,
         has_printed: (m.print_count || 0) > 0,
         file_types: m.file_types ? m.file_types.split(',') : []

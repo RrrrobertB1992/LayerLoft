@@ -135,6 +135,19 @@ Two scripts do the same in one command each (Node.js 18+ required):
 
 `update.sh` never touches your own commits or your `data/` folder. Uncommitted changes in tracked files are put aside with `git stash`, and the script tells you how to get them back. `start.sh` reads `PORT`, `LIBRARY_PATH` and the other settings from `.env` or the environment.
 
+### LayerLoft's own copy of your models (hash store)
+
+Models you import are copied into LayerLoft's own store, so the app never needs the original folder or drive again. Each model gets one folder named by the SHA-256 of its main file:
+
+```
+data/store/ab/<hash>/
+  files/       the model's files, with their folder structure kept
+  thumbs/      thumbnails LayerLoft made
+  meta.json    name, description, category, tags and the file list
+```
+
+Importing a file that is already in the store does not make a second copy. Set `STORE_PATH` to keep the store somewhere other than `data/store`. The store is separate from `LIBRARY_PATH`: the library scanner keeps indexing your own folders in place, and never indexes the store. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code), then by how close it is to the top of the folder, then by name.
+
 ### Database upgrades
 
 When a new version changes the database, it upgrades the file in `data/` by itself the first time it starts. Before it changes anything, it saves a copy next to it, named like `layerloft.db.before-migration-v1-to-v2.bak`. If an upgrade step fails, nothing from that step is kept and the server stops with a message instead of starting on a half-upgraded database. An older version refuses to open a database that a newer version has already upgraded, so when you try a pull request, use a separate `DATA_DIR` or keep the `.bak` copy to go back.
