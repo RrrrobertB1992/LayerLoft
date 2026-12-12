@@ -1,5 +1,5 @@
 /**
- * GyroidVault Automated Pre-Release Test Suite
+ * LayerLoft Automated Pre-Release Test Suite
  * Run via: npm test (or node tests/release-check.js)
  *
  * Covers:
@@ -487,7 +487,7 @@ async function runStaticAndUiChecks() {
 async function runE2ETests() {
   console.log('\n\x1b[1m[2/2] End-to-End API, Functional & Security Tests\x1b[0m');
 
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gyroidvault-test-'));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-test-'));
   const tmpDataDir = path.join(tmpRoot, 'data');
   const tmpLibDir = path.join(tmpRoot, 'library');
   fs.mkdirSync(tmpDataDir, { recursive: true });
@@ -1840,13 +1840,13 @@ async function runE2ETests() {
       assert(backupRes.status === 200, `Expected 200 for admin backup, got ${backupRes.status}`);
       assert(backupRes.headers.get('content-type') === 'application/zip', 'Expected application/zip content type');
       const disp = backupRes.headers.get('content-disposition') || '';
-      assert(disp.includes('attachment; filename="gyroidvault-backup-'), `Expected backup filename in Content-Disposition: ${disp}`);
+      assert(disp.includes('attachment; filename="layerloft-backup-'), `Expected backup filename in Content-Disposition: ${disp}`);
 
       // Verify ZIP archive integrity
       const zip = new AdmZip(backupRes.data);
-      const dbEntry = zip.getEntry('gyroidvault.db');
-      assert(dbEntry !== null, 'Expected gyroidvault.db inside backup ZIP archive');
-      assert(dbEntry.header.size > 0, 'Expected gyroidvault.db in backup ZIP to have non-zero size');
+      const dbEntry = zip.getEntry('layerloft.db');
+      assert(dbEntry !== null, 'Expected layerloft.db inside backup ZIP archive');
+      assert(dbEntry.header.size > 0, 'Expected layerloft.db in backup ZIP to have non-zero size');
     });
 
     await check('Configurable Default Landing Page & Module Toggles (system_settings + public-config)', async () => {
@@ -1997,7 +1997,7 @@ async function runE2ETests() {
       });
       assert(initRes.status === 200, `Expected 200 for MCP initialize, got ${initRes.status}`);
       assert(initRes.data.result.protocolVersion === '2024-11-05', 'Expected MCP protocolVersion 2024-11-05');
-      assert(initRes.data.result.serverInfo.name === 'gyroidvault-mcp', 'Expected serverInfo.name gyroidvault-mcp');
+      assert(initRes.data.result.serverInfo.name === 'layerloft-mcp', 'Expected serverInfo.name layerloft-mcp');
 
       // 2. Discover MCP tools list
       const listToolsRes = await apiReq('/api/mcp', {
@@ -2035,7 +2035,7 @@ async function runE2ETests() {
 }
 
 (async () => {
-  console.log('\x1b[1;36m═══ GyroidVault Automated Pre-Release Verification Suite ═══\x1b[0m');
+  console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
   await runStaticAndUiChecks();
   await runE2ETests();

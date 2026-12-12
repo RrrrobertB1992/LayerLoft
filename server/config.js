@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 
 /**
- * GyroidVault Centralized Configuration & Environment Validation
+ * LayerLoft Centralized Configuration & Environment Validation
  */
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
@@ -18,7 +18,7 @@ const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR) 
   : path.resolve(__dirname, '..', 'data');
 
-const DB_PATH = path.join(DATA_DIR, 'gyroidvault.db');
+const DB_PATH = path.join(DATA_DIR, 'layerloft.db');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
 const LIBRARY_PATH = process.env.LIBRARY_PATH 

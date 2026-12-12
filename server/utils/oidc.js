@@ -56,7 +56,7 @@ async function discoverOidcEndpoints(issuerUrl, skipCache = false) {
   try {
     const res = await fetch(discoveryUrl, {
       signal: controller.signal,
-      headers: { 'Accept': 'application/json', 'User-Agent': 'GyroidVault-OIDC' }
+      headers: { 'Accept': 'application/json', 'User-Agent': 'LayerLoft-OIDC' }
     });
     clearTimeout(timeoutId);
 

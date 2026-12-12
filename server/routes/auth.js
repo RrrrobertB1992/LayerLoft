@@ -287,7 +287,7 @@ router.get('/oidc/callback', authLimiter, async (req, res) => {
     const tokenHeaders = {
       'Content-Type': 'application/x-www-form-urlencoded',
       'Accept': 'application/json',
-      'User-Agent': 'GyroidVault-OIDC'
+      'User-Agent': 'LayerLoft-OIDC'
     };
 
     if (config.oidc_client_id && config.oidc_client_secret) {
@@ -317,7 +317,7 @@ router.get('/oidc/callback', authLimiter, async (req, res) => {
           headers: {
             'Authorization': 'Bearer ' + tokenData.access_token,
             'Accept': 'application/json',
-            'User-Agent': 'GyroidVault-OIDC'
+            'User-Agent': 'LayerLoft-OIDC'
           }
         });
         if (uRes.ok) {
@@ -364,7 +364,7 @@ router.get('/oidc/callback', authLimiter, async (req, res) => {
     if (!user) {
       if (!config.oidc_auto_create_user) {
         clearOidcCookies();
-        return res.redirect('/?error=sso_failed&message=' + encodeURIComponent('No matching GyroidVault account found and auto-provisioning is disabled'));
+        return res.redirect('/?error=sso_failed&message=' + encodeURIComponent('No matching LayerLoft account found and auto-provisioning is disabled'));
       }
 
       const totalUsers = get('SELECT COUNT(*) as c FROM users').c;

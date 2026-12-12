@@ -64,7 +64,7 @@ router.get('/system/backup', authenticate, (req, res) => {
 
     // 2. Add SQLite database
     if (fs.existsSync(DB_PATH)) {
-      zip.addLocalFile(DB_PATH, '', 'gyroidvault.db');
+      zip.addLocalFile(DB_PATH, '', 'layerloft.db');
     }
 
     // 3. Add uploads/thumbnails directory if it exists and has content
@@ -76,7 +76,7 @@ router.get('/system/backup', authenticate, (req, res) => {
     }
 
     const dateStr = new Date().toISOString().slice(0, 10);
-    const filename = `gyroidvault-backup-${dateStr}.zip`;
+    const filename = `layerloft-backup-${dateStr}.zip`;
     const zipBuffer = zip.toBuffer();
 
     logger.info(`[Backup] Admin user "${req.user.username}" generated backup archive (${zipBuffer.length} bytes)`);
@@ -101,10 +101,10 @@ router.post('/system/restore', authenticate, restoreUpload.single('backup'), asy
     const zip = new AdmZip(req.file.buffer);
     const entries = zip.getEntries();
     
-    // Find gyroidvault.db in the zip
-    const dbEntry = entries.find(e => !e.isDirectory && (e.entryName === 'gyroidvault.db' || e.entryName.endsWith('/gyroidvault.db')));
+    // Find layerloft.db in the zip
+    const dbEntry = entries.find(e => !e.isDirectory && (e.entryName === 'layerloft.db' || e.entryName.endsWith('/layerloft.db')));
     if (!dbEntry) {
-      return res.status(400).json({ error: 'Invalid backup: gyroidvault.db not found in ZIP archive' });
+      return res.status(400).json({ error: 'Invalid backup: layerloft.db not found in ZIP archive' });
     }
 
     const dbBuffer = dbEntry.getData();
@@ -444,8 +444,8 @@ router.get('/system/updates', async (req, res) => {
       return res.json({ ...lastUpdateCheck.data, currentVersion });
     }
 
-    const githubRes = await fetch('https://api.github.com/repos/TeeCodeDev/GyroidVault/releases/latest', {
-      headers: { 'User-Agent': 'GyroidVault-Server' }
+    const githubRes = await fetch('https://api.github.com/repos/RrrrobertB1992/LayerLoft/releases/latest', {
+      headers: { 'User-Agent': 'LayerLoft-Server' }
     });
     
     if (githubRes.ok) {
@@ -465,7 +465,7 @@ router.get('/system/updates', async (req, res) => {
         latestVersion: currentVersion,
         hasUpdate: false,
         changelog: '',
-        url: 'https://github.com/TeeCodeDev/GyroidVault'
+        url: 'https://github.com/RrrrobertB1992/LayerLoft'
       };
       res.json({ ...data, currentVersion });
     }
@@ -492,7 +492,7 @@ router.get('/system/release-notes', (req, res) => {
       
       const titleMatch = content.match(/^#\s+(.+)$/m);
       const dateMatch = content.match(/\*\*Release Date:\*\*\s*(.+)$/m);
-      const title = titleMatch ? titleMatch[1].trim() : `GyroidVault v${version}`;
+      const title = titleMatch ? titleMatch[1].trim() : `LayerLoft v${version}`;
       const releaseDate = dateMatch ? dateMatch[1].trim() : '';
 
       return { version, filename, content, title, releaseDate };

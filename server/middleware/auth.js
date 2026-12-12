@@ -5,7 +5,7 @@ const { get, run } = require('../database');
 let cachedSecret = null;
 
 function getJwtSecret() {
-  if (cachedSecret && !cachedSecret.startsWith('gyroidvault-temp-')) return cachedSecret;
+  if (cachedSecret && !cachedSecret.startsWith('layerloft-temp-')) return cachedSecret;
 
   // 1. Check process.env.JWT_SECRET
   if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
@@ -30,7 +30,7 @@ function getJwtSecret() {
   } catch (err) {
     // Database might not be ready yet during module load
     if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
-    return 'gyroidvault-temp-' + crypto.randomBytes(16).toString('hex');
+    return 'layerloft-temp-' + crypto.randomBytes(16).toString('hex');
   }
 }
 

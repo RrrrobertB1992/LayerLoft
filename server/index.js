@@ -206,7 +206,7 @@ app.use((err, req, res, next) => {
   process.on('SIGUSR2', shutdown); // Nodemon restart signal
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    logger.info('System', `GyroidVault running on http://0.0.0.0:${PORT}`);
+    logger.info('System', `LayerLoft running on http://0.0.0.0:${PORT}`);
     logger.info('System', `Active library storage path: ${LIBRARY_PATH}`);
     startBackgroundServices();
   });
@@ -215,7 +215,7 @@ app.use((err, req, res, next) => {
     if (err.code === 'EADDRINUSE') {
       logger.warn('System', `0.0.0.0:${PORT} in use, binding to 127.0.0.1:${PORT}...`);
       app.listen(PORT, '127.0.0.1', () => {
-        logger.info('System', `GyroidVault running on http://localhost:${PORT}`);
+        logger.info('System', `LayerLoft running on http://localhost:${PORT}`);
         startBackgroundServices();
       });
     } else {
