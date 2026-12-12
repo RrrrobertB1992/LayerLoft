@@ -394,6 +394,9 @@ router.put('/:id/preview-file', authenticate, (req, res) => {
     // If file has a thumbnail or is an image, update model thumbnail; if 3D, clear old snapshot so 3D preview renders
     if (file.thumbnail) {
       run('UPDATE models SET thumbnail=? WHERE id=?', [file.thumbnail, id]);
+    } else if (file.file_type === 'image' && model.content_hash && model.library_path && file.library_path && file.library_path.startsWith(model.library_path + path.sep)) {
+      // An image in the hash store is used where it is, so meta.json can point at it.
+      run('UPDATE models SET thumbnail=? WHERE id=?', [path.relative(model.library_path, file.library_path).split(path.sep).join('/'), id]);
     } else if (file.file_type === 'image') {
       let thumbName = file.filename;
       if (file.library_path && fs.existsSync(file.library_path) && !fs.existsSync(path.join(UPLOADS_DIR, thumbName))) {
@@ -410,6 +413,7 @@ router.put('/:id/preview-file', authenticate, (req, res) => {
       run('UPDATE models SET thumbnail=NULL WHERE id=?', [id]);
     }
 
+    if (model.content_hash) require('../utils/store').syncMetaFromDb(id);
     res.json({ success: true, preview_file_id: file.id });
   } catch (e) {
     console.error(e);
@@ -614,6 +618,7 @@ router.put('/:id', authenticate, (req, res) => {
         }
       }
     }
+    if (model.content_hash) require('../utils/store').syncMetaFromDb(id);
     res.json(get('SELECT * FROM models WHERE id=?', [id]));
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to update model' }); }
 });
@@ -713,6 +718,7 @@ router.post('/bulk-update', authenticate, (req, res) => {
         }
       }
     }
+    require('../utils/store').syncMetaForModels(ids);
     res.json({ success: true, count: ids.length });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed bulk update' }); }
 });

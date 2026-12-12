@@ -21,6 +21,7 @@ process.on('unhandledRejection', (reason, promise) => {
 
 // Database & Middleware
 const { initDatabase, get, saveDb } = require('./database');
+const serverLock = require('./utils/serverLock');
 const { setUploadsDir } = require('./middleware/upload');
 const { getJwtSecret } = require('./middleware/auth');
 const { apiLimiter } = require('./middleware/rateLimit');
@@ -202,12 +203,14 @@ app.use((err, req, res, next) => {
     process.exit(1);
   }
   setUploadsDir(UPLOADS_DIR);
+  serverLock.claim();
 
   // Graceful shutdown handling
   const shutdown = () => {
     logger.info('System', 'Shutting down server, saving database...');
     stopBackgroundServices();
     saveDb(true);
+    serverLock.release();
     process.exit(0);
   };
   process.on('SIGINT', shutdown);

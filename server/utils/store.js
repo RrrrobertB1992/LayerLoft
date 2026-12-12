@@ -256,6 +256,10 @@ function registerFromMeta(hashDir, { userId = null } = {}) {
     );
     if ((f.type || getFileType(rel)) === 'zip') indexZipEntries(modelId, abs, owner);
   }
+  if (meta.previewFile) {
+    const preview = db.get('SELECT id FROM files WHERE model_id = ? AND library_path = ?', [modelId, path.join(hashDir, safeRelPath(meta.previewFile))]);
+    if (preview) db.run('UPDATE models SET preview_file_id = ? WHERE id = ?', [preview.id, modelId], true);
+  }
   return { modelId, created: true, meta };
 }
 
@@ -457,7 +461,15 @@ function syncMetaFromDb(modelId) {
   try { meta.customMeta = JSON.parse(model.custom_meta || '{}'); } catch (e) { meta.customMeta = {}; }
   meta.category = model.category_name || null;
   meta.tags = db.all('SELECT t.name FROM tags t JOIN model_tags mt ON mt.tag_id = t.id WHERE mt.model_id = ? ORDER BY t.name', [modelId]).map(t => t.name);
-  meta.thumbnail = model.thumbnail && /^(files|thumbs)\//.test(model.thumbnail) ? model.thumbnail : (meta.thumbnail || null);
+  if (!model.thumbnail) meta.thumbnail = null;
+  else if (/^(files|thumbs)\//.test(model.thumbnail)) meta.thumbnail = model.thumbnail;
+  // A thumbnail kept in uploads/ can't be restored from the store, so meta.json keeps the last one it can.
+  const preview = model.preview_file_id ? db.get('SELECT library_path FROM files WHERE id = ? AND model_id = ?', [model.preview_file_id, modelId]) : null;
+  if (preview && preview.library_path && preview.library_path.startsWith(hashDir + path.sep)) {
+    meta.previewFile = path.relative(hashDir, preview.library_path).split(path.sep).join('/');
+  } else delete meta.previewFile;
+  const parent = model.parent_id ? db.get('SELECT content_hash FROM models WHERE id = ?', [model.parent_id]) : null;
+  if (parent && parent.content_hash) meta.parentHash = parent.content_hash; else delete meta.parentHash;
   meta.userId = model.user_id || null;
   meta.updatedAt = new Date().toISOString();
   writeMeta(hashDir, meta);
@@ -585,6 +597,58 @@ function removeHashDir(hashDirPath) {
   return true;
 }
 
+/** Writes meta.json again for each stored model in the list (other ids are ignored). */
+function syncMetaForModels(modelIds) {
+  let synced = 0;
+  for (const id of new Set((modelIds || []).map(Number))) {
+    const m = db.get('SELECT content_hash FROM models WHERE id = ?', [id]);
+    if (!m || !m.content_hash) continue;
+    try { if (syncMetaFromDb(id)) synced++; } catch (e) { console.warn(`[Store] Could not update meta.json of model ${id}: ${e.message}`); }
+  }
+  return synced;
+}
+
+/** Ids of the stored models in a category, or with a tag, for syncing meta.json after a change. */
+function storedModelIdsWhere(column, value) {
+  const sql = column === 'tag'
+    ? 'SELECT m.id FROM models m JOIN model_tags mt ON mt.model_id = m.id WHERE mt.tag_id = ? AND m.content_hash IS NOT NULL'
+    : 'SELECT id FROM models WHERE category_id = ? AND content_hash IS NOT NULL';
+  return db.all(sql, [value]).map(r => r.id);
+}
+
+/**
+ * Adds every model in the store that the database doesn't have, from its meta.json.
+ * Models already in the database are left as they are. Used by `npm run rebuild`.
+ */
+function restoreFromStore({ onModel = () => {} } = {}) {
+  const result = { found: 0, restored: 0, existing: 0, failed: 0, linkedVersions: 0, errors: [] };
+  const metas = [];
+  for (const dir of listHashDirs()) {
+    result.found++;
+    try {
+      const r = registerFromMeta(dir);
+      metas.push(r);
+      if (r.created) result.restored++; else result.existing++;
+      onModel({ dir, ...r });
+    } catch (e) {
+      result.failed++;
+      result.errors.push({ dir, error: e.message });
+      onModel({ dir, error: e.message });
+    }
+  }
+  // Versions point at their parent by hash, so they are linked once every model is in.
+  for (const { modelId, created, meta } of metas) {
+    if (!created || !meta.parentHash) continue;
+    const parent = db.get('SELECT id FROM models WHERE content_hash = ?', [meta.parentHash]);
+    if (parent && parent.id !== modelId) {
+      db.run('UPDATE models SET parent_id = ? WHERE id = ?', [parent.id, modelId], true);
+      result.linkedVersions++;
+    }
+  }
+  db.saveDb(true);
+  return result;
+}
+
 /** Every hash folder in the store that has a meta.json. */
 function listHashDirs() {
   const root = storeRoot();
@@ -606,6 +670,9 @@ function listHashDirs() {
 
 module.exports = {
   sortUnsorted,
+  syncMetaForModels,
+  storedModelIdsWhere,
+  restoreFromStore,
   addMissingFiles,
   META_FILE,
   storeRoot,

@@ -185,6 +185,21 @@ The **Folders** page shows the store as **LayerLoft Library**: one folder per ca
 - Moving models between the store and folders on disk, and moving or deleting single files inside a stored model, are not offered. Edit the model instead.
 - Folders on disk under `LIBRARY_PATH` work as before. LayerLoft's own data, uploads and store folders are hidden there and can't be moved, deleted or written into.
 
+### Rebuild the database from the store
+
+Every stored model's `meta.json` holds its name, description, print tips, source link, category, tags, thumbnail, preview file and file list, and LayerLoft writes it again whenever you change any of those in the app. If the database is lost or damaged, stop the server and run:
+
+```bash
+npm run rebuild
+```
+
+- With no database file, it makes a new one and adds every model in the store. With a database, it only adds the stored models the database is missing; models already in it are left as they are.
+- It reads the same `DATA_DIR` and `STORE_PATH` settings as the server (environment or `.env`), and never changes anything in the store.
+- It refuses to run while a server is running on the same data folder, because the server would overwrite the rebuilt database. The server marks this with `layerloft.pid` in the data folder. If a crash left that file behind, delete it or run `npm run rebuild -- --force`.
+- A `meta.json` that can't be read is reported by its folder, the other models are still restored, and the command ends with an error code.
+- Users, collections, print history, printers, share links and settings are only in the database, so they don't come back. After rebuilding a new database, register again (the first account becomes the admin). Restored models have no owner, which admins can see and edit.
+- Imports remember which files they copied only in the database. After a rebuild, importing the same drive again reads its files once more and counts them as already in the library, but a model you deleted before the rebuild would be imported again.
+
 ### Database upgrades
 
 When a new version changes the database, it upgrades the file in `data/` by itself the first time it starts. Before it changes anything, it saves a copy next to it, named like `layerloft.db.before-migration-v1-to-v2.bak`. If an upgrade step fails, nothing from that step is kept and the server stops with a message instead of starting on a half-upgraded database. An older version refuses to open a database that a newer version has already upgraded, so when you try a pull request, use a separate `DATA_DIR` or keep the `.bak` copy to go back.

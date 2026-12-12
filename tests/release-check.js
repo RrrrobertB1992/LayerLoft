@@ -1347,6 +1347,133 @@ async function runHashLibraryTests() {
       assert(!fs.existsSync(path.join(libDir, '@store')), 'A model created from a library folder made a folder named @store on disk');
       fs.rmSync(path.join(libDir, 'Disk Models'), { recursive: true, force: true });
     });
+
+    // ─── Rebuild from disk ───────────────────────────────────────────────
+    const rebuildScript = path.join(ROOT_DIR, 'scripts/rebuild-from-store.js');
+    const runRebuild = (...args) => {
+      try {
+        const out = execFileSync(process.execPath, [rebuildScript, ...args], {
+          cwd: ROOT_DIR, stdio: 'pipe',
+          env: { ...process.env, DATA_DIR: dataDir, LIBRARY_PATH: libDir, STORE_PATH: storeDir, NODE_ENV: 'test' }
+        });
+        return { code: 0, out: out.toString() };
+      } catch (e) {
+        return { code: e.status, out: String(e.stdout || '') + String(e.stderr || '') };
+      }
+    };
+    const snapshotModels = async () => {
+      const out = {};
+      for (const m of await listModels()) {
+        const d = (await api(`/api/models/${m.id}`)).data;
+        if (!d.content_hash) continue;
+        out[d.content_hash] = {
+          name: d.name, description: d.description || '', category: d.category_name || null,
+          tags: (d.tags || []).map(t => t.name || t).sort(), thumbnail: d.thumbnail || null,
+          printTips: d.print_tips || '', sourceUrl: d.source_url || '',
+          preview: (d.files.find(f => f.id === d.preview_file_id) || {}).original_name || null,
+          files: d.files.filter(f => !f.is_archive_entry).map(f => `${f.original_name}|${f.file_type}|${f.file_size}`).sort(),
+          archiveEntries: d.files.filter(f => f.is_archive_entry).length
+        };
+      }
+      return out;
+    };
+    const metaOf = hash => JSON.parse(fs.readFileSync(path.join(hashDir(hash), 'meta.json'), 'utf8'));
+
+    const binHash = sha256(makeStl('gf-bin', 13));
+    const binId = sortIds['Gridfinity Bin 2x3'];
+    await check('Rebuild: edits made in the app reach meta.json', async () => {
+      const put = await api(`/api/models/${binId}`, { method: 'PUT', body: { name: 'Traffic Cone XL', description: 'Edited', print_tips: '0.2 mm', source_url: 'https://example.com/cone', tags: ['NEW:road', 'NEW:orange'] } });
+      assert(put.status === 200, `Edit failed: ${put.status}`);
+      let meta = metaOf(binHash);
+      assert(meta.name === 'Traffic Cone XL' && meta.description === 'Edited' && meta.printTips === '0.2 mm' && meta.sourceUrl === 'https://example.com/cone', `meta.json not updated after edit: ${JSON.stringify(meta)}`);
+      assert(JSON.stringify(meta.tags) === '["orange","road"]', `Tags in meta.json: ${meta.tags}`);
+
+      const cats = (await api('/api/categories')).data;
+      const tools = cats.find(c => c.name === 'Tools') || (await api('/api/categories', { method: 'POST', body: { name: 'Tools' } })).data;
+      const bulk = await api('/api/models/bulk-update', { method: 'POST', body: { ids: [binId], category_id: tools.id, remove_tags: ['orange'] } });
+      assert(bulk.status === 200, `Bulk update failed: ${bulk.status}`);
+      meta = metaOf(binHash);
+      assert(meta.category === 'Tools' && JSON.stringify(meta.tags) === '["road"]', `meta.json not updated after bulk update: ${meta.category} ${meta.tags}`);
+
+      const ren = await api(`/api/categories/${tools.id}`, { method: 'PUT', body: { name: 'Road & Tools' } });
+      assert(ren.status === 200 && metaOf(binHash).category === 'Road & Tools', 'Renaming a category did not reach meta.json');
+      const roadTag = (await api('/api/tags')).data.find(t => t.name === 'road');
+      assert((await api(`/api/tags/${roadTag.id}`, { method: 'DELETE' })).status === 200, 'Tag delete failed');
+      assert(metaOf(binHash).tags.length === 0, 'Deleting a tag did not reach meta.json');
+
+      // A model with more than one file: pick its second file as the preview.
+      let multi = null;
+      for (const m of await listModels()) {
+        const d = (await api(`/api/models/${m.id}`)).data;
+        const own = d.content_hash ? d.files.filter(f => !f.is_archive_entry && f.file_type !== 'image') : [];
+        if (own.length > 1) { multi = { d, file: own.find(f => f.id !== d.preview_file_id) }; break; }
+      }
+      assert(multi, 'No stored model with two files to test the preview with');
+      assert((await api(`/api/models/${multi.d.id}/preview-file`, { method: 'PUT', body: { file_id: multi.file.id } })).status === 200, 'Setting the preview file failed');
+      const pf = metaOf(multi.d.content_hash).previewFile;
+      assert(pf && pf.endsWith(path.basename(multi.file.filename)), `previewFile not in meta.json: ${pf}`);
+    });
+
+    await check('Rebuild: refuses to run while the server is running', async () => {
+      const dbBefore = fs.readFileSync(path.join(dataDir, 'layerloft.db'));
+      const r = runRebuild();
+      assert(r.code === 1 && /is running on this data folder/.test(r.out), `Rebuild ran next to a running server: ${r.code} ${r.out}`);
+      assert(Buffer.compare(dbBefore, fs.readFileSync(path.join(dataDir, 'layerloft.db'))) === 0, 'Database changed');
+      assert(runRebuild('--nonsense').code === 2, 'An unknown option was accepted');
+    });
+
+    await check('Rebuild: after deleting the database, the rebuild restores the same model list from meta.json', async () => {
+      const before = await snapshotModels();
+      const storeBefore = snapshotTree(storeDir);
+      assert(Object.keys(before).length >= 8, `Expected the stored models from the tests above, got ${Object.keys(before).length}`);
+      await server.stop();
+      assert(!fs.existsSync(path.join(dataDir, 'layerloft.pid')), 'The server did not remove its pid file on shutdown');
+      fs.rmSync(path.join(dataDir, 'layerloft.db'));
+      const r = runRebuild();
+      assert(r.code === 0, `Rebuild failed: ${r.code} ${r.out}`);
+      const n = Object.keys(before).length;
+      assert(r.out.includes(`Found ${n} models in the store: ${n} restored, 0 already in the database, 0 failed.`), `Unexpected output: ${r.out}`);
+      assert(JSON.stringify(snapshotTree(storeDir)) === JSON.stringify(storeBefore), 'The rebuild changed the store');
+
+      server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
+      assert(server.ready, `Server did not start on the rebuilt database. Logs:\n${server.logs()}`);
+      const reg = await fetch(`${base}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'storeadmin', password: 'Password123!', email: 'store@example.com' })
+      });
+      assert(reg.status === 201 || reg.status === 200, `Register after rebuild failed: ${reg.status}`);
+      session = await loginSession(base, 'storeadmin', 'Password123!');
+      const after = await snapshotModels();
+      for (const [hash, m] of Object.entries(before)) {
+        assert(JSON.stringify(after[hash]) === JSON.stringify(m), `Model ${m.name} differs after rebuild:\nbefore ${JSON.stringify(m)}\nafter  ${JSON.stringify(after[hash])}`);
+      }
+      assert(Object.keys(after).length === n, `Rebuild made ${Object.keys(after).length} models, expected ${n}`);
+      const bin = (await listModels()).find(m => m.name === 'Traffic Cone XL');
+      const binFiles = (await api(`/api/models/${bin.id}`)).data.files.filter(f => !f.is_archive_entry);
+      for (const f of binFiles) {
+        const dl = await sessionFetch(base, session, `/api/files/${f.id}/download`, { raw: true });
+        assert(dl.status === 200 && dl.data.length === f.file_size, `${f.original_name} not served after rebuild`);
+      }
+      const top = await api('/api/browse?path=%40store');
+      assert(top.data.currentPath === '@store' && top.data.folders.some(f => f.name === 'Road & Tools' && f.itemCount === 1), `The folders view does not show the rebuilt library: ${JSON.stringify(top.data).slice(0, 400)}`);
+    });
+
+    await check('Rebuild: running it on a database that has the models adds nothing; a broken meta.json is reported and the rest restored', async () => {
+      await server.stop();
+      const again = runRebuild();
+      assert(again.code === 0 && / 0 restored, \d+ already in the database, 0 failed/.test(again.out), `Second rebuild was not a no-op: ${again.out}`);
+
+      const metaPath = path.join(hashDir(binHash), 'meta.json');
+      const good = fs.readFileSync(metaPath);
+      fs.writeFileSync(metaPath, '{ broken');
+      fs.rmSync(path.join(dataDir, 'layerloft.db'));
+      const r = runRebuild();
+      fs.writeFileSync(metaPath, good);
+      assert(r.code === 1 && /could not restore .*meta\.json|could not restore/.test(r.out) && / 1 failed\./.test(r.out), `Broken meta.json not reported: ${r.out}`);
+      assert(/\d+ restored/.test(r.out) && !/ 0 restored/.test(r.out), `The other models were not restored: ${r.out}`);
+      server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
+      assert(server.ready, 'Server did not start after the partial rebuild');
+    });
   } finally {
     await server.stop();
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
