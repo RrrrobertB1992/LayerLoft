@@ -122,6 +122,19 @@ cp .env.example .env
 npm start
 ```
 
+### Start and update scripts
+
+Two scripts do the same in one command each (Node.js 18+ required):
+
+```bash
+./start.sh            # installs dependencies when needed, then starts the server
+./update.sh           # updates this copy to the latest main
+./update.sh 25        # updates to pull request #25, to try it before it is merged
+./update.sh 25 --start  # update, then start
+```
+
+`update.sh` never touches your own commits or your `data/` folder. Uncommitted changes in tracked files are put aside with `git stash`, and the script tells you how to get them back. `start.sh` reads `PORT`, `LIBRARY_PATH` and the other settings from `.env` or the environment.
+
 ---
 
 ## Security & Privacy
