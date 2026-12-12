@@ -732,6 +732,8 @@ const App = {
     if (!this.currentUser || this.currentUser.role !== 'admin') {
       const scanBtn = document.getElementById('scan-btn');
       if (scanBtn) scanBtn.style.display = 'none';
+      const importBtn = document.getElementById('import-folder-btn');
+      if (importBtn) importBtn.style.display = 'none';
     }
 
     await this.fetchAndRenderModels(params);
@@ -2629,6 +2631,86 @@ const App = {
         console.warn('Could not poll scan status:', e);
       }
     }, 1500);
+  },
+
+  // ─── Folder / USB import ──────────────────────────────────────────────
+  folderImportTimer: null,
+
+  async openFolderImport() {
+    let status = null;
+    try { status = await API.getFolderImportStatus(); } catch (e) { /* not admin or offline */ }
+    this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(status));
+    if (status && status.running) this.monitorFolderImport();
+  },
+
+  async handleFolderImport(e) {
+    e.preventDefault();
+    const path = (new FormData(e.target).get('path') || '').toString().trim();
+    if (!path) return;
+    try {
+      await API.startFolderImport(path);
+      this.toast('Import started. The source folder is only read.');
+      this.monitorFolderImport();
+    } catch (err) {
+      if (err.status === 409) {
+        this.toast('An import is already running. Showing its progress.');
+        this.monitorFolderImport();
+      } else {
+        this.toast('Import could not start: ' + err.message, 'error');
+      }
+    }
+  },
+
+  async cancelFolderImport() {
+    try {
+      await API.cancelFolderImport();
+      this.toast('Stopping the import after the current model.');
+    } catch (err) { this.toast(err.message, 'error'); }
+  },
+
+  monitorFolderImport() {
+    if (this.folderImportTimer) return;
+    const render = (st) => {
+      const prog = document.getElementById('folder-import-progress');
+      const start = document.getElementById('folder-import-start');
+      const stop = document.getElementById('folder-import-cancel');
+      const input = document.getElementById('folder-import-path');
+      if (prog) {
+        const cur = st.current ? ` - ${UI.esc(st.current)}` : '';
+        prog.innerHTML = st.running
+          ? `Importing: ${st.foldersScanned || 0} folders scanned, ${st.imported || 0} imported, ${st.duplicates || 0} already in the library, ${st.skipped || 0} skipped${cur}`
+          : '';
+      }
+      if (start) start.disabled = !!st.running;
+      if (input) input.disabled = !!st.running;
+      if (stop) stop.style.display = st.running ? '' : 'none';
+    };
+    const poll = async () => {
+      try {
+        const st = await API.getFolderImportStatus();
+        render(st);
+        if (!st.running) {
+          clearInterval(this.folderImportTimer);
+          this.folderImportTimer = null;
+          if (st.error) {
+            this.toast('Import stopped: ' + st.error, 'error');
+          } else {
+            this.toast(`Import finished: ${st.imported || 0} imported, ${st.duplicates || 0} already in the library${st.filesAdded ? ` (${st.filesAdded} new files added to them)` : ''}, ${st.skipped || 0} skipped, ${st.failed || 0} failed.`, st.failed ? 'error' : 'success');
+          }
+          if (document.getElementById('folder-import-form')) {
+            this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(st));
+          }
+          await this.loadCache();
+          if (location.hash === '#/models' || location.hash.startsWith('#/models?')) {
+            this.fetchAndRenderModels();
+          }
+        }
+      } catch (e) {
+        console.warn('Could not poll import status:', e);
+      }
+    };
+    this.folderImportTimer = setInterval(poll, 1500);
+    poll();
   },
 
   previewFileModal(url, name, fileType = null) {

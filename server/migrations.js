@@ -105,6 +105,26 @@ const MIGRATIONS = [
       db.run('ALTER TABLE files ADD COLUMN content_hash TEXT');
       db.run('CREATE INDEX IF NOT EXISTS idx_files_content_hash ON files(content_hash)');
     }
+  },
+  {
+    // Folder import: remembers which source files were already imported, so a
+    // second scan of the same folder or drive skips them without reading them again,
+    // and a model you deleted is not brought back by the next scan.
+    version: 3,
+    name: 'import-sources',
+    up(db) {
+      db.run(`
+        CREATE TABLE import_sources (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          source_key TEXT NOT NULL UNIQUE,
+          file_size INTEGER NOT NULL,
+          file_mtime INTEGER NOT NULL,
+          content_hash TEXT NOT NULL,
+          imported_at DATETIME DEFAULT (datetime('now'))
+        )
+      `);
+      db.run('CREATE INDEX idx_import_sources_hash ON import_sources(content_hash)');
+    }
   }
 ];
 

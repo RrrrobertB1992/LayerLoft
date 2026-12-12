@@ -736,8 +736,6 @@ async function runMigrationTests() {
   });
 }
 
-// ─── 3. END-TO-END API, FUNCTIONAL & SECURITY TESTS ─────────────────────────
-
 // ─── 3. HASH LIBRARY (store, import, sorting, browse, rebuild) ───────────────
 
 // Tiny fixtures, made in code. Each STL gets its own content, so its own hash.
@@ -993,11 +991,152 @@ async function runHashLibraryTests() {
       assert(!fs.existsSync(hashDir(coneHash)), 'Hash folder is still there');
       assert(fs.existsSync(storeDir), 'The store folder itself must stay');
     });
+
+    // ─── Import from a folder or USB drive ───────────────────────────────
+    const usbDir = path.join(tmpRoot, 'usb');
+    const robotStl = makeStl('robot', 5);
+    const gearZip = makeZip({ 'gear.stl': makeStl('gear', 6), 'readme.txt': 'gear readme' });
+    const plate3mf = make3mf('Plate');
+    const usbFiles = {
+      'Toys/Robot/robot.stl': robotStl,
+      'Toys/Robot/robot.png': TINY_PNG,
+      'Toys/Robot/parts/arm.stl': makeStl('arm', 7),
+      'Kits/Box/stl files/box_lid.stl': makeStl('box-lid', 8),
+      'Kits/Box/stl files/box_base.stl': makeStl('box-base', 9),
+      'Kits/Box/instructions.txt': 'glue the lid',
+      'loose_vase.stl': makeStl('vase', 10),
+      'Archive/gear.zip': gearZip,
+      'Plates/plate.3mf': plate3mf,
+      '.Trashes/deleted.stl': makeStl('trash', 11),
+      'System Volume Information/junk.stl': makeStl('junk', 12)
+    };
+    for (const [rel, content] of Object.entries(usbFiles)) {
+      fs.mkdirSync(path.dirname(path.join(usbDir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(usbDir, rel), content);
+    }
+    const expectedNames = ['Archive', 'Box', 'Plates', 'Robot', 'loose_vase'];
+    const runFolderImport = async (sourcePath) => {
+      const start = await api('/api/store/import-folder', { method: 'POST', body: { path: sourcePath } });
+      assert(start.status === 202, `Import did not start: ${start.status} ${JSON.stringify(start.data)}`);
+      for (let i = 0; i < 100; i++) {
+        const st = await api('/api/store/import-folder/status');
+        if (!st.data.running) return st.data;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      throw new Error('Import did not finish within 10 seconds');
+    };
+    const importedIds = {};
+
+    await check('Folder import: copies every model of a source folder into hash folders and leaves the source untouched', async () => {
+      const before = snapshotTree(usbDir);
+      const countBefore = (await listModels()).length;
+      const st = await runFolderImport(usbDir);
+      assert(!st.error && st.failed === 0, `Import reported problems: ${JSON.stringify(st)}`);
+      assert(st.imported === expectedNames.length, `Expected ${expectedNames.length} imported, got ${st.imported} (${JSON.stringify(st.importedModels)})`);
+      const after = snapshotTree(usbDir);
+      assert(JSON.stringify(after) === JSON.stringify(before), 'The source folder changed during the import');
+      const models = await listModels();
+      assert(models.length === countBefore + expectedNames.length, `Expected ${countBefore + expectedNames.length} models, got ${models.length}`);
+      for (const m of st.importedModels) importedIds[m.name] = m.id;
+      assert(JSON.stringify(Object.keys(importedIds).sort()) === JSON.stringify(expectedNames), `Wrong models: ${Object.keys(importedIds).sort().join(', ')}`);
+      assert(fs.existsSync(path.join(hashDir(sha256(robotStl)), 'files/Robot/parts/arm.stl')), 'Robot subfolder file was not copied into its hash folder');
+      const robot = await api(`/api/models/${importedIds.Robot}`);
+      assert(robot.data.files.length === 3, `Robot should have 3 files, got ${robot.data.files.length}`);
+      assert(robot.data.thumbnail, 'Robot image was not used as its thumbnail');
+      const meta = JSON.parse(fs.readFileSync(path.join(hashDir(sha256(robotStl)), 'meta.json'), 'utf8'));
+      assert(meta.source && meta.source.kind === 'folder' && meta.source.folder === 'Toys' && meta.source.mainFile === 'Toys/Robot/robot.stl', `meta.json source is wrong: ${JSON.stringify(meta.source)}`);
+      const box = await api(`/api/models/${importedIds.Box}`);
+      assert(box.data.files.some(f => f.original_name === 'Box/stl files/box_lid.stl'), 'Box files inside "stl files" were not imported with the model');
+      const archive = await api(`/api/models/${importedIds.Archive}`);
+      assert(archive.data.files.some(f => f.original_name.endsWith('gear.stl')), 'ZIP entries were not listed for the imported archive');
+      assert(!models.some(m => /trash|junk|deleted/i.test(m.name)), 'Hidden or system folders were imported');
+    });
+
+    await check('Folder import: a second import of the same folder copies nothing and adds no model', async () => {
+      const countBefore = (await listModels()).length;
+      const dirsBefore = fs.readdirSync(storeDir).length;
+      const st = await runFolderImport(usbDir);
+      assert(st.imported === 0 && st.skipped === expectedNames.length, `Expected all ${expectedNames.length} skipped, got ${JSON.stringify(st)}`);
+      assert((await listModels()).length === countBefore, 'A second import added models');
+      assert(fs.readdirSync(storeDir).length === dirsBefore, 'A second import created store folders');
+    });
+
+    await check('Folder import: a copy of the same models in another folder is recognised by hash, not imported twice', async () => {
+      const copyDir = path.join(tmpRoot, 'usb-copy');
+      fs.cpSync(usbDir, copyDir, { recursive: true });
+      const countBefore = (await listModels()).length;
+      const st = await runFolderImport(copyDir);
+      assert(st.imported === 0 && st.duplicates === expectedNames.length, `Expected ${expectedNames.length} duplicates, got ${JSON.stringify(st)}`);
+      assert((await listModels()).length === countBefore, 'Copies were imported as new models');
+      fs.rmSync(copyDir, { recursive: true, force: true });
+    });
+
+    await check('Folder import: another folder with the same main file adds only the files the stored model lacks', async () => {
+      const otherDir = path.join(tmpRoot, 'usb-other');
+      const extraGcode = ';FLAVOR:Marlin\n;TIME:600\nG28\nG1 X1 Y1\n';
+      fs.mkdirSync(path.join(otherDir, 'Robot v2'), { recursive: true });
+      fs.writeFileSync(path.join(otherDir, 'Robot v2', 'robot.stl'), robotStl);
+      fs.writeFileSync(path.join(otherDir, 'Robot v2', 'robot.png'), TINY_PNG);
+      fs.writeFileSync(path.join(otherDir, 'Robot v2', 'robot_PLA.gcode'), extraGcode);
+      const before = await api(`/api/models/${importedIds.Robot}`);
+      const st = await runFolderImport(otherDir);
+      assert(st.imported === 0 && st.duplicates === 1 && st.filesAdded === 1, `Expected 1 duplicate with 1 file added, got ${JSON.stringify(st)}`);
+      const after = await api(`/api/models/${importedIds.Robot}`);
+      assert(after.data.files.length === before.data.files.length + 1, `Expected one more file, got ${before.data.files.length} -> ${after.data.files.length}`);
+      assert(fs.readFileSync(path.join(hashDir(sha256(robotStl)), 'files/Robot v2/robot_PLA.gcode'), 'utf8') === extraGcode, 'The new G-code was not copied into the hash folder');
+      const meta = JSON.parse(fs.readFileSync(path.join(hashDir(sha256(robotStl)), 'meta.json'), 'utf8'));
+      assert(meta.files.some(f => f.path === 'files/Robot v2/robot_PLA.gcode' && f.sha256 === sha256(extraGcode)), 'meta.json does not list the added G-code');
+      assert(meta.files.filter(f => f.sha256 === sha256(TINY_PNG)).length === 1, 'The identical image was copied a second time');
+      fs.rmSync(otherDir, { recursive: true, force: true });
+    });
+
+    await check('Folder import: refuses LayerLoft\'s own folders, relative paths, missing folders and anonymous callers', async () => {
+      for (const bad of [storeDir, dataDir, tmpRoot, 'relative/models', path.join(tmpRoot, 'not-there')]) {
+        const r = await api('/api/store/import-folder', { method: 'POST', body: { path: bad } });
+        assert(r.status === 400, `Expected 400 for ${bad}, got ${r.status}`);
+      }
+      const anon = await fetch(`${base}/api/store/import-folder`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: usbDir }) });
+      assert(anon.status === 401 || anon.status === 403, `Anonymous import should be refused, got ${anon.status}`);
+    });
+
+    await check('Folder import: a model deleted in the app is not imported again from the same drive', async () => {
+      const del = await api(`/api/models/${importedIds.Robot}?deleteDisk=true`, { method: 'DELETE' });
+      assert(del.status === 200, `Delete failed: ${del.status}`);
+      const later = new Date(Date.now() + 60000);
+      fs.utimesSync(path.join(usbDir, 'Toys/Robot/robot.stl'), later, later);
+      const st = await runFolderImport(usbDir);
+      assert(st.imported === 0, `Deleted model was imported again: ${JSON.stringify(st)}`);
+      assert(!fs.existsSync(hashDir(sha256(robotStl))), 'Deleted model came back into the store');
+    });
+
+    await check('Folder import: after the source folder is deleted, every imported model is still listed and served', async () => {
+      fs.rmSync(usbDir, { recursive: true, force: true });
+      await server.stop();
+      server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
+      session = await loginSession(base, 'storeadmin', 'Password123!');
+      const models = await listModels();
+      for (const name of expectedNames.filter(n => n !== 'Robot')) {
+        const m = models.find(x => x.id === importedIds[name]);
+        assert(m, `${name} is no longer listed`);
+        const detail = await api(`/api/models/${m.id}`);
+        for (const f of detail.data.files) {
+          if (f.is_archive_entry) continue;
+          const dl = await sessionFetch(base, session, `/api/files/${f.id}/download`, { raw: true });
+          assert(dl.status === 200 && dl.data.length === f.file_size, `${name}/${f.original_name} not served: ${dl.status}, ${dl.data.length} of ${f.file_size} bytes`);
+        }
+      }
+      const vase = await api(`/api/models/${importedIds.loose_vase}`);
+      const vaseFile = vase.data.files[0];
+      const body = await sessionFetch(base, session, `/api/files/${vaseFile.id}/download`, { raw: true });
+      assert(body.data.toString() === usbFiles['loose_vase.stl'], 'Served file content differs from the original');
+    });
   } finally {
     await server.stop();
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
   }
 }
+
+// ─── 4. END-TO-END API, FUNCTIONAL & SECURITY TESTS ─────────────────────────
 
 async function runE2ETests() {
   console.log('\n\x1b[1m[4/4] End-to-End API, Functional & Security Tests\x1b[0m');

@@ -148,6 +148,17 @@ data/store/ab/<hash>/
 
 Importing a file that is already in the store does not make a second copy. Set `STORE_PATH` to keep the store somewhere other than `data/store`. The store is separate from `LIBRARY_PATH`: the library scanner keeps indexing your own folders in place, and never indexes the store. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code), then by how close it is to the top of the folder, then by name.
 
+### Import from a folder or USB drive
+
+On the Models page, an admin can press **Import Folder** and give the full path of a folder the server can read, for example `/media/usb/Models` or `E:\Models`. LayerLoft walks the folder and copies each model it finds into the store, then shows progress until it is done. You can unplug the drive afterwards.
+
+- The source folder is only read. Nothing in it is created, changed, moved or deleted.
+- Models are found the same way the library scanner finds them: a folder holding model files is one model, including generic subfolders such as `stl files`, and loose files at the top of the folder become one model per file name. With the scanner set to file mode, every file name is its own model.
+- Hidden folders and drive system folders (`System Volume Information`, `$RECYCLE.BIN`, `.Trashes` and the like) are skipped.
+- A file imported before is skipped without being read again when its size and date are unchanged. A model whose main file is already in the store is counted as "already in the library" and not copied again, even from another folder or drive. Files next to it that the stored model does not have yet (compared by content, for example an extra G-code) are added to the stored model.
+- A model you deleted in LayerLoft is not imported again from the same drive. Upload it by hand if you want it back.
+- The folder may not be, or contain, LayerLoft's own data, uploads or store folders.
+
 ### Database upgrades
 
 When a new version changes the database, it upgrades the file in `data/` by itself the first time it starts. Before it changes anything, it saves a copy next to it, named like `layerloft.db.before-migration-v1-to-v2.bak`. If an upgrade step fails, nothing from that step is kept and the server stops with a message instead of starting on a half-upgraded database. An older version refuses to open a database that a newer version has already upgraded, so when you try a pull request, use a separate `DATA_DIR` or keep the `.bak` copy to go back.
