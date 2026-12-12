@@ -56,7 +56,7 @@
       <p align="center"><em>Interactive 3D Studio with Real-time Filament Swatches</em></p>
     </td>
     <td style="padding: 6px; border: none; width: 50%;">
-      <img src="screenshots/LayerLoft-Dashboard_page.png" alt="Dashboard Statistics" style="border-radius: 8px; width: 100%;">
+      <img src="screenshots/GyroidVault-Dashboard_page.png" alt="Dashboard Statistics" style="border-radius: 8px; width: 100%;">
       <p align="center"><em>Dashboard Statistics & Material Usage Tracking</em></p>
     </td>
   </tr>
