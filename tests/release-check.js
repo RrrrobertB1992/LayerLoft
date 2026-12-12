@@ -776,6 +776,41 @@ function snapshotTree(dir) {
 async function runHashLibraryTests() {
   console.log('\n\x1b[1m[3/4] Hash Library (store, import, sorting, folders, rebuild)\x1b[0m');
 
+  await check('Sorting rules: the shipped rules match names by whole words, plurals, phrases and camelCase, nearest name first', () => {
+    const sorting = require('../server/utils/sorting');
+    const compiled = sorting.compileRules(JSON.parse(fs.readFileSync(sorting.DEFAULT_RULES_PATH, 'utf8')));
+    const c = (name, mainFile, folders) => sorting.classify({ name, mainFile, folders }, compiled);
+    const cases = [
+      [c('Gridfinity 2x3 Bins'), 'Organization & Storage', ['gridfinity', 'storage']],
+      [c('Raspberry Pi 4 Case'), 'Electronics & Enclosures', ['electronics']],
+      [c('Ender3FanDuct'), '3D Printer Parts & Upgrades', ['printer-parts']],
+      [c('Articulated Dragon - print in place'), 'Toys & Fun', ['articulated', 'print-in-place', 'toy']],
+      [c('part_07', 'part_07.stl', ['Board Games', 'Catan Expansion']), 'Tabletop Games & Dice', ['tabletop']],
+      [c('Minimal Shape'), 'Unsorted', []],
+      [c('Traffic Cone', 'traffic-cone.stl', ['Road Things']), 'Unsorted', []]
+    ];
+    for (const [got, cat, tags] of cases) {
+      assert(got.category === cat, `Expected ${cat}, got ${JSON.stringify(got)}`);
+      assert(JSON.stringify(got.tags) === JSON.stringify(tags), `Expected tags ${tags.join(',')}, got ${JSON.stringify(got)}`);
+    }
+    assert(!c('Minimal Shape').matched && c('Benchy').matched, 'matched flag is wrong');
+    // The model's own name wins over its folders.
+    assert(c('Dice Tower', 'tower.stl', ['Miniatures']).category === 'Tabletop Games & Dice', 'Folder name won over the model name');
+    // A folder decides when the name says nothing.
+    assert(c('thing_v2', 'thing_v2.stl', ['Miniatures', 'Elves']).category === 'Miniatures & Figures', 'Folder name was not used');
+  });
+
+  await check('Sorting rules: a broken rule is reported with its number instead of being used', () => {
+    const sorting = require('../server/utils/sorting');
+    let msg = '';
+    try { sorting.compileRules({ rules: [{ category: 'A', keywords: ['a'] }, { category: 'B' }] }); } catch (e) { msg = e.message; }
+    assert(/Rule 2 \(B\) has no "keywords"/.test(msg), `Unexpected error: ${msg}`);
+    const custom = sorting.compileRules({ unsortedCategory: 'Inbox', rules: [{ category: 'Cones', tags: ['Road'], keywords: ['traffic cone'] }] });
+    const r = sorting.classify({ name: 'Big TrafficCones' }, custom);
+    assert(r.category === 'Cones' && r.tags[0] === 'road', `Custom rule did not match: ${JSON.stringify(r)}`);
+    assert(sorting.classify({ name: 'Shoe' }, custom).category === 'Inbox', 'Custom unsorted category not used');
+  });
+
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-store-'));
   const dataDir = path.join(tmpRoot, 'data');
   const libDir = path.join(tmpRoot, 'library');
@@ -1129,6 +1164,78 @@ async function runHashLibraryTests() {
       const vaseFile = vase.data.files[0];
       const body = await sessionFetch(base, session, `/api/files/${vaseFile.id}/download`, { raw: true });
       assert(body.data.toString() === usbFiles['loose_vase.stl'], 'Served file content differs from the original');
+    });
+
+    // ─── Automatic sorting ───────────────────────────────────────────────
+    const rulesFile = path.join(dataDir, 'sorting-rules.json');
+    const catOf = async id => (await api(`/api/models/${id}`)).data;
+    const sortSrc = path.join(tmpRoot, 'sort-source');
+    const sortIds = {};
+
+    await check('Sorting: the rules file is created in the data folder from the shipped rules', async () => {
+      const info = await api('/api/store/sorting-rules');
+      assert(info.status === 200 && info.data.path === rulesFile && !info.data.error, `Unexpected rules info: ${JSON.stringify(info.data)}`);
+      assert(fs.readFileSync(rulesFile, 'utf8') === fs.readFileSync(path.join(ROOT_DIR, 'server/sorting/default-rules.json'), 'utf8'), 'Rules file is not a copy of the shipped rules');
+    });
+
+    await check('Sorting: an import puts models into categories and tags by the rules, the rest into Unsorted', async () => {
+      const files = {
+        'Storage/Gridfinity Bin 2x3/bin.stl': makeStl('gf-bin', 13),
+        'Minis/Dragon Bust/dragon_bust.stl': makeStl('dragon', 14),
+        'Misc/Mystery Thing/thing.stl': makeStl('mystery', 15)
+      };
+      for (const [rel, content] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(sortSrc, rel)), { recursive: true });
+        fs.writeFileSync(path.join(sortSrc, rel), content);
+      }
+      const st = await runFolderImport(sortSrc);
+      assert(st.imported === 3, `Expected 3 imported, got ${JSON.stringify(st)}`);
+      for (const m of st.importedModels) sortIds[m.name] = m.id;
+      const bin = await catOf(sortIds['Gridfinity Bin 2x3']);
+      assert(bin.category_name === 'Organization & Storage', `Bin category: ${bin.category_name}`);
+      const binTags = (bin.tags || []).map(t => t.name || t).sort();
+      assert(binTags.includes('gridfinity') && binTags.includes('storage'), `Bin tags: ${binTags}`);
+      assert((await catOf(sortIds['Dragon Bust'])).category_name === 'Miniatures & Figures', 'Dragon Bust not sorted into Miniatures & Figures');
+      assert((await catOf(sortIds['Mystery Thing'])).category_name === 'Unsorted', 'Unmatched model is not in Unsorted');
+      const meta = JSON.parse(fs.readFileSync(path.join(hashDir(sha256(files['Storage/Gridfinity Bin 2x3/bin.stl'])), 'meta.json'), 'utf8'));
+      assert(meta.category === 'Organization & Storage' && meta.tags.includes('gridfinity'), `meta.json does not hold the sorting: ${JSON.stringify(meta)}`);
+      assert(meta.autoSorted && meta.autoSorted.matched && /gridfinity/i.test(meta.autoSorted.reason), `meta.json does not say why: ${JSON.stringify(meta.autoSorted)}`);
+    });
+
+    await check('Sorting: an upload with its own category keeps it and only gains tags', async () => {
+      const res = await importFiles([['gridfinity_lid.stl', makeStl('gf-lid', 16)]], { name: 'Gridfinity Lid', category: 'My Stuff' });
+      assert(res.status === 201, `Import failed: ${res.status}`);
+      const m = await catOf(res.data.model_id);
+      assert(m.category_name === 'My Stuff', `Given category was replaced: ${m.category_name}`);
+      assert((m.tags || []).map(t => t.name || t).includes('gridfinity'), 'Rule tags were not added');
+    });
+
+    await check('Sorting: after editing the rules file, "sort unsorted" moves only unsorted models', async () => {
+      const rules = JSON.parse(fs.readFileSync(rulesFile, 'utf8'));
+      rules.rules.unshift({ category: 'Mysteries', tags: ['odd'], keywords: ['mystery'] });
+      // A rule that would also match an already sorted model: it must not move it.
+      rules.rules.unshift({ category: 'Dragons', keywords: ['dragon'] });
+      fs.writeFileSync(rulesFile, JSON.stringify(rules, null, 2));
+      const r = await api('/api/store/sort-unsorted', { method: 'POST' });
+      assert(r.status === 200 && r.data.sorted >= 1, `Sort failed: ${r.status} ${JSON.stringify(r.data)}`);
+      const mystery = await catOf(sortIds['Mystery Thing']);
+      assert(mystery.category_name === 'Mysteries' && (mystery.tags || []).map(t => t.name || t).includes('odd'), `Mystery Thing not re-sorted: ${mystery.category_name}`);
+      assert((await catOf(sortIds['Dragon Bust'])).category_name === 'Miniatures & Figures', 'A sorted model was moved');
+      const meta = JSON.parse(fs.readFileSync(path.join(hashDir(sha256(makeStl('mystery', 15))), 'meta.json'), 'utf8'));
+      assert(meta.category === 'Mysteries' && meta.tags.includes('odd'), 'meta.json was not updated by the re-sort');
+    });
+
+    await check('Sorting: a broken rules file is reported and imports fall back to the shipped rules', async () => {
+      const good = fs.readFileSync(rulesFile, 'utf8');
+      fs.writeFileSync(rulesFile, '{ "rules": [ { "category": "Broken" ');
+      const info = await api('/api/store/sorting-rules');
+      assert(info.data.error && info.data.source === 'default', `Broken file not reported: ${JSON.stringify(info.data)}`);
+      const res = await importFiles([['Benchy/3DBenchy.stl', makeStl('benchy', 17)]]);
+      assert(res.status === 201, `Import failed: ${res.status}`);
+      assert((await catOf(res.data.model_id)).category_name === 'Calibration & Test Prints', 'Shipped rules were not used while the file is broken');
+      assert(fs.readFileSync(rulesFile, 'utf8').startsWith('{ "rules"'), 'The broken rules file was overwritten');
+      fs.writeFileSync(rulesFile, good);
+      fs.rmSync(sortSrc, { recursive: true, force: true });
     });
   } finally {
     await server.stop();

@@ -263,6 +263,8 @@ const API = {
   startFolderImport(path) { return this.request('/api/store/import-folder', { method: 'POST', body: JSON.stringify({ path }) }); },
   getFolderImportStatus() { return this.request('/api/store/import-folder/status'); },
   cancelFolderImport() { return this.request('/api/store/import-folder/cancel', { method: 'POST' }); },
+  getSortingRules() { return this.request('/api/store/sorting-rules'); },
+  sortUnsortedModels() { return this.request('/api/store/sort-unsorted', { method: 'POST' }); },
   getReleaseNotes() { return this.request('/api/system/release-notes'); },
   pingMcp() { return this.request('/api/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'ping' }) }); },
   getMcpTools() { return this.request('/api/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/list' }) }); }

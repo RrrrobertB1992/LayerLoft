@@ -114,4 +114,24 @@ router.post('/import-folder/cancel', authenticate, requireAdmin, (req, res) => {
   res.json({ cancelled: folderImport.cancelImport(), status: folderImport.getImportStatus() });
 });
 
+// ─── Automatic sorting ───────────────────────────────────────────────────────
+// Where the rules file is, and whether it could be read.
+router.get('/sorting-rules', authenticate, requireAdmin, (req, res) => {
+  try {
+    res.json(require('../utils/sorting').rulesInfo());
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Runs the rules again over stored models that are still unsorted.
+router.post('/sort-unsorted', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const result = await store.sortUnsorted();
+    res.json({ ...result, rules: require('../utils/sorting').rulesInfo() });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 module.exports = router;

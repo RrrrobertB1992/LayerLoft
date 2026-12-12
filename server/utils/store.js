@@ -291,7 +291,7 @@ function importModel(opts) {
   return serialised(() => importModelNow(opts));
 }
 
-async function importModelNow({ name, files, source = null, userId = null, description = '', category = null, tags = [] }) {
+async function importModelNow({ name, files, source = null, userId = null, description = '', category = null, tags = [], autoSort = true }) {
   if (!Array.isArray(files) || !files.length) throw new Error('No files to import');
   const items = files.map(f => ({ path: path.resolve(f.path), relPath: safeRelPath(f.relPath, f.path) }));
 
@@ -365,6 +365,23 @@ async function importModelNow({ name, files, source = null, userId = null, descr
       }
     }
 
+    // Automatic sorting: rules fill in the category when none was given, and add tags.
+    let autoSorted = null;
+    if (autoSort) {
+      try {
+        const sorted = require('./sorting').classify({
+          name: name || path.parse(main.relPath).name,
+          mainFile: main.relPath,
+          folders: [source && source.folder, path.posix.dirname(main.relPath) === '.' ? null : path.posix.dirname(main.relPath)]
+        });
+        autoSorted = { category: sorted.category, matched: sorted.matched, reason: sorted.reason, tags: sorted.tags };
+        if (!category) category = sorted.category;
+        tags = [...(tags || []), ...sorted.tags];
+      } catch (e) {
+        console.warn(`[Store] Automatic sorting failed for ${main.relPath}: ${e.message}`);
+      }
+    }
+
     const now = new Date().toISOString();
     const meta = {
       layerloft: META_SCHEMA,
@@ -372,13 +389,14 @@ async function importModelNow({ name, files, source = null, userId = null, descr
       name: String(name || path.parse(main.relPath).name).trim() || path.parse(main.relPath).name,
       description: description || '',
       category: category || null,
-      tags: [...new Set((tags || []).map(t => String(t).trim()).filter(Boolean))],
+      tags: [...new Set((tags || []).map(t => String(t).trim()).filter(Boolean))].sort(),
       mainFile: `files/${main.relPath}`,
       thumbnail,
       importedAt: now,
       updatedAt: now,
       userId: userId || null,
       source: source || null,
+      autoSorted,
       files: metaFiles
     };
     writeMeta(staging, meta);
@@ -510,6 +528,54 @@ async function addMissingFilesNow(modelId, files) {
   return added;
 }
 
+/**
+ * Runs the sorting rules again over stored models that are in the unsorted category
+ * (or have none), for example after the rules were edited. Models that now match a
+ * rule get its category and tags; the rest stay where they are. Models in any other
+ * category are never touched.
+ */
+function sortUnsorted() {
+  return serialised(async () => {
+    const sorting = require('./sorting');
+    const { compiled } = sorting.loadRules();
+    const unsortedId = db.get('SELECT id FROM categories WHERE name = ?', [compiled.unsortedCategory]);
+    const models = db.all(
+      `SELECT id, name, library_path FROM models WHERE content_hash IS NOT NULL AND (category_id IS NULL${unsortedId ? ' OR category_id = ?' : ''})`,
+      unsortedId ? [unsortedId.id] : []
+    );
+    const result = { checked: models.length, sorted: 0, stillUnsorted: 0, categories: {} };
+    for (const m of models) {
+      let meta = null;
+      try { meta = readMeta(m.library_path); } catch (e) { /* use the database only */ }
+      const main = meta && meta.mainFile ? meta.mainFile.replace(/^files\//, '') : null;
+      const sorted = sorting.classify({
+        name: m.name,
+        mainFile: main,
+        folders: [meta && meta.source && meta.source.folder, main && path.posix.dirname(main) !== '.' ? path.posix.dirname(main) : null]
+      }, compiled);
+      if (!sorted.matched) {
+        db.run('UPDATE models SET category_id = ? WHERE id = ? AND category_id IS NULL', [categoryIdForName(compiled.unsortedCategory), m.id], true);
+        syncMetaFromDb(m.id);
+        result.stillUnsorted++;
+        continue;
+      }
+      db.run('UPDATE models SET category_id = ?, updated_at = datetime(\'now\') WHERE id = ?', [categoryIdForName(sorted.category), m.id], true);
+      setModelTags(m.id, sorted.tags);
+      if (meta) {
+        try {
+          meta.autoSorted = { category: sorted.category, matched: true, reason: sorted.reason, tags: sorted.tags };
+          writeMeta(m.library_path, meta);
+        } catch (e) { /* syncMetaFromDb below still updates category and tags */ }
+      }
+      syncMetaFromDb(m.id);
+      result.sorted++;
+      result.categories[sorted.category] = (result.categories[sorted.category] || 0) + 1;
+    }
+    db.saveDb();
+    return result;
+  });
+}
+
 /** Removes a model's whole hash folder. Only ever removes a folder that is really in the store. */
 function removeHashDir(hashDirPath) {
   const hashDir = hashDirOf(path.join(hashDirPath, META_FILE));
@@ -539,6 +605,7 @@ function listHashDirs() {
 }
 
 module.exports = {
+  sortUnsorted,
   addMissingFiles,
   META_FILE,
   storeRoot,

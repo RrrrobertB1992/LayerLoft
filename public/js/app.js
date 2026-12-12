@@ -2635,11 +2635,15 @@ const App = {
 
   // ─── Folder / USB import ──────────────────────────────────────────────
   folderImportTimer: null,
+  sortingRules: null,
 
   async openFolderImport() {
     let status = null;
+    let rules = null;
     try { status = await API.getFolderImportStatus(); } catch (e) { /* not admin or offline */ }
-    this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(status));
+    try { rules = await API.getSortingRules(); } catch (e) { /* not admin or offline */ }
+    this.sortingRules = rules;
+    this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(status, rules));
     if (status && status.running) this.monitorFolderImport();
   },
 
@@ -2658,6 +2662,22 @@ const App = {
       } else {
         this.toast('Import could not start: ' + err.message, 'error');
       }
+    }
+  },
+
+  async sortUnsortedModels() {
+    const btn = document.getElementById('sort-unsorted-btn');
+    if (btn) btn.disabled = true;
+    try {
+      const r = await API.sortUnsortedModels();
+      this.sortingRules = r.rules || this.sortingRules;
+      this.toast(`Sorted ${r.sorted} of ${r.checked} unsorted models. ${r.stillUnsorted} still unsorted.`);
+      await this.loadCache();
+      if (location.hash === '#/models' || location.hash.startsWith('#/models?')) this.fetchAndRenderModels();
+    } catch (err) {
+      this.toast('Sorting failed: ' + err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   },
 
@@ -2684,6 +2704,8 @@ const App = {
       if (start) start.disabled = !!st.running;
       if (input) input.disabled = !!st.running;
       if (stop) stop.style.display = st.running ? '' : 'none';
+      const sortBtn = document.getElementById('sort-unsorted-btn');
+      if (sortBtn) sortBtn.disabled = !!st.running;
     };
     const poll = async () => {
       try {
@@ -2698,7 +2720,7 @@ const App = {
             this.toast(`Import finished: ${st.imported || 0} imported, ${st.duplicates || 0} already in the library${st.filesAdded ? ` (${st.filesAdded} new files added to them)` : ''}, ${st.skipped || 0} skipped, ${st.failed || 0} failed.`, st.failed ? 'error' : 'success');
           }
           if (document.getElementById('folder-import-form')) {
-            this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(st));
+            this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(st, this.sortingRules));
           }
           await this.loadCache();
           if (location.hash === '#/models' || location.hash.startsWith('#/models?')) {

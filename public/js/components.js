@@ -296,7 +296,13 @@ const UI = {
       </div>`;
   },
 
-  folderImportForm(status = null) {
+  sortingRulesInfo(rules = null) {
+    if (!rules) return 'New models are sorted into categories and tags by keyword rules.';
+    const err = rules.error ? `<div style="color:#ef4444;margin-top:4px">The rules file has a problem, so the built-in rules are used: ${this.esc(rules.error)}</div>` : '';
+    return `New models are sorted by ${rules.rules || 0} category rules and ${rules.tagRules || 0} tag rules from <code>${this.esc(rules.path || '')}</code>. Models no rule matches go to "${this.esc(rules.unsortedCategory || 'Unsorted')}". Edit that file, then sort the unsorted models again.${err}`;
+  },
+
+  folderImportForm(status = null, rules = null) {
     const running = status && status.running;
     const last = status && status.finishedAt ? status : null;
     const lastHtml = last ? `
@@ -315,6 +321,12 @@ const UI = {
         </div>
         <div id="folder-import-progress" style="font-size:0.9rem;color:var(--text-secondary);min-height:1.4em"></div>
         ${lastHtml}
+        <div id="sorting-rules-info" style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);font-size:0.85rem;color:var(--text-secondary)">
+          ${this.sortingRulesInfo(rules)}
+          <div style="margin-top:8px">
+            <button type="button" class="btn btn-secondary btn-sm" id="sort-unsorted-btn" onclick="App.sortUnsortedModels()" ${running ? 'disabled' : ''}>Sort Unsorted models</button>
+          </div>
+        </div>
         <div class="form-actions" style="margin-top:24px">
           <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>
           <button type="button" class="btn btn-danger" id="folder-import-cancel" onclick="App.cancelFolderImport()" style="${running ? '' : 'display:none'}">Stop import</button>

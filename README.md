@@ -159,6 +159,20 @@ On the Models page, an admin can press **Import Folder** and give the full path 
 - A model you deleted in LayerLoft is not imported again from the same drive. Upload it by hand if you want it back.
 - The folder may not be, or contain, LayerLoft's own data, uploads or store folders.
 
+### Automatic sorting
+
+Every model that goes into the store gets a category and tags from keyword rules, so you don't have to sort anything by hand. The rules are in `data/sorting-rules.json`, which LayerLoft creates from its built-in rules (`server/sorting/default-rules.json`) the first time it needs them. Set `SORTING_RULES_PATH` to keep the file somewhere else.
+
+- Each rule names a category, optional tags, and keywords. Tag rules add a tag when one of their keywords matches, whatever the category.
+- Keywords are matched against the model's name, its main file name and the names of the folders it came from. The nearest name decides: the model name first, then the main file, then the folders from the closest outwards. Within one name the longest matching keyword wins, and on a tie the rule higher in the file.
+- Keywords match whole words, ignoring case, and also match with an `s` or `es` added. `gridfinity` matches "Gridfinity_Bin" and "GridfinityBins", `board game` matches "Board Game" and "BoardGame", and `mini` does not match "Minimal".
+- A model no rule matches goes to the `Unsorted` category (change it with `unsortedCategory`).
+- A category given at upload is kept; the rules then only add tags.
+- After editing the file, open **Import Folder** on the Models page and press **Sort Unsorted models**. Models still in `Unsorted` are sorted with the new rules; models in any other category are left alone. The file is read again whenever it changes.
+- If the file can't be read (a JSON mistake, a rule without keywords), the dialog shows the problem and LayerLoft uses the built-in rules until you fix it. Your file is never overwritten.
+
+The built-in rules are a generic starting point for common 3D-print categories (miniatures, terrain, tabletop, storage, tools, printer parts, electronics, household, decor, toys and more). Refine them for your own collection.
+
 ### Database upgrades
 
 When a new version changes the database, it upgrades the file in `data/` by itself the first time it starts. Before it changes anything, it saves a copy next to it, named like `layerloft.db.before-migration-v1-to-v2.bak`. If an upgrade step fails, nothing from that step is kept and the server stops with a message instead of starting on a half-upgraded database. An older version refuses to open a database that a newer version has already upgraded, so when you try a pull request, use a separate `DATA_DIR` or keep the `.bak` copy to go back.
