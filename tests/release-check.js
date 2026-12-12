@@ -73,7 +73,7 @@ function getJsFiles(dir) {
 }
 
 async function runStaticAndUiChecks() {
-  console.log('\n\x1b[1m[1/2] Frontend, Buttons & Static Integrity Checks\x1b[0m');
+  console.log('\n\x1b[1m[1/3] Frontend, Buttons & Static Integrity Checks\x1b[0m');
 
   const jsFiles = [
     ...getJsFiles(path.join(ROOT_DIR, 'server')),
@@ -482,10 +482,264 @@ async function runStaticAndUiChecks() {
   });
 }
 
-// ─── 2. END-TO-END API, FUNCTIONAL & SECURITY TESTS ─────────────────────────
+// ─── Shared helpers for tests that start their own server ───────────────────
+
+/**
+ * Starts the real server in a child process with its own data and library folders.
+ * Returns { baseUrl, logs(), stop(), exited }.
+ */
+async function startTestServer({ dataDir, libDir, port, extraEnv = {} }) {
+  const proc = spawn(process.execPath, [path.join(ROOT_DIR, 'server/index.js')], {
+    cwd: ROOT_DIR,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATA_DIR: dataDir,
+      LIBRARY_PATH: libDir,
+      NODE_ENV: 'test',
+      ...extraEnv
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  let logs = '';
+  proc.stdout.on('data', d => { logs += d.toString(); });
+  proc.stderr.on('data', d => { logs += d.toString(); });
+  const exited = new Promise(resolve => proc.on('exit', code => resolve(code)));
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  const start = Date.now();
+  let ready = false;
+  let exitCode;
+  exited.then(code => { exitCode = code; });
+  while (Date.now() - start < 8000) {
+    if (exitCode !== undefined) break;
+    try {
+      const r = await fetch(`${baseUrl}/healthz`);
+      if (r.ok) { ready = true; break; }
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 150));
+  }
+
+  const stop = async () => {
+    if (exitCode === undefined) {
+      proc.kill('SIGTERM');
+      await Promise.race([exited, new Promise(r => setTimeout(r, 3000))]);
+    }
+  };
+  return { baseUrl, ready, logs: () => logs, stop, exited, get exitCode() { return exitCode; } };
+}
+
+/** Logs in and returns { cookie, csrfToken } for use with sessionFetch. */
+async function loginSession(baseUrl, username, password) {
+  const res = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status !== 200) throw new Error(`Login as ${username} failed (${res.status}): ${JSON.stringify(data)}`);
+  return { cookie: (res.headers.get('set-cookie') || '').split(';')[0], csrfToken: data.csrfToken };
+}
+
+async function sessionFetch(baseUrl, session, endpoint, { method = 'GET', body = null, raw = false } = {}) {
+  const headers = {};
+  if (session?.cookie) headers['Cookie'] = session.cookie;
+  if (session?.csrfToken && method !== 'GET') headers['X-CSRF-Token'] = session.csrfToken;
+  let payload = body;
+  if (body && !(body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(`${baseUrl}${endpoint}`, { method, headers, body: payload });
+  const data = raw ? Buffer.from(await res.arrayBuffer()) : await res.json().catch(() => ({}));
+  return { status: res.status, data, headers: res.headers };
+}
+
+// ─── 2. DATABASE MIGRATIONS ─────────────────────────────────────────────────
+
+async function runMigrationTests() {
+  console.log('\n\x1b[1m[2/3] Database Migrations\x1b[0m');
+  const initSqlJs = require('sql.js');
+  const SQL = await initSqlJs();
+  const migrationsMod = require('../server/migrations');
+  const { runMigrations, getSchemaVersion, latestVersion, tableColumns, MIGRATIONS } = migrationsMod;
+
+  // A database shaped like an old GyroidVault release, from before most of the
+  // columns that migration 1 adds existed, and before schema_migrations existed.
+  function buildLegacyDb() {
+    const db = new SQL.Database();
+    db.run(`CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT DEFAULT 'user', created_at DATETIME DEFAULT (datetime('now')))`);
+    db.run(`CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT)`);
+    db.run(`CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT DEFAULT '', thumbnail TEXT, user_id INTEGER, created_at DATETIME DEFAULT (datetime('now')))`);
+    db.run(`CREATE TABLE project_models (project_id INTEGER NOT NULL, model_id INTEGER NOT NULL, PRIMARY KEY (project_id, model_id))`);
+    db.run(`CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, color TEXT DEFAULT '#8b5cf6', created_at DATETIME DEFAULT (datetime('now')))`);
+    db.run(`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, created_at DATETIME DEFAULT (datetime('now')))`);
+    db.run(`CREATE TABLE materials (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, is_preset INTEGER DEFAULT 0, created_at DATETIME DEFAULT (datetime('now')))`);
+    db.run(`CREATE TABLE models (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT DEFAULT '', print_tips TEXT DEFAULT '', category_id INTEGER, thumbnail TEXT, created_at DATETIME DEFAULT (datetime('now')), updated_at DATETIME DEFAULT (datetime('now')))`);
+    db.run(`CREATE TABLE model_tags (model_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, PRIMARY KEY (model_id, tag_id))`);
+    db.run(`CREATE TABLE files (id INTEGER PRIMARY KEY AUTOINCREMENT, model_id INTEGER NOT NULL, filename TEXT NOT NULL, original_name TEXT NOT NULL, file_type TEXT NOT NULL, file_size INTEGER DEFAULT 0, uploaded_at DATETIME DEFAULT (datetime('now')))`);
+    db.run(`CREATE TABLE print_history (id INTEGER PRIMARY KEY AUTOINCREMENT, model_id INTEGER NOT NULL, printed_at DATETIME DEFAULT (datetime('now')), material_id INTEGER, successful INTEGER DEFAULT 1, notes TEXT DEFAULT '')`);
+
+    const bcrypt = require('bcryptjs');
+    db.run('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)', ['legacy_admin', bcrypt.hashSync('Password123!', 4), 'admin']);
+    db.run("INSERT INTO system_settings (key, value) VALUES ('seeded_defaults', 'true')");
+    db.run("INSERT INTO categories (name, color) VALUES ('Legacy Tools', '#123456')");
+    db.run("INSERT INTO tags (name) VALUES ('legacy-tag')");
+    db.run("INSERT INTO materials (name, is_preset) VALUES ('PLA', 1)");
+    db.run("INSERT INTO models (name, description, category_id) VALUES ('Legacy Wrench', 'Made before migrations', 1)");
+    db.run("INSERT INTO model_tags (model_id, tag_id) VALUES (1, 1)");
+    db.run("INSERT INTO files (model_id, filename, original_name, file_type, file_size) VALUES (1, 'wrench.stl', 'wrench.stl', 'stl', 1234)");
+    db.run("INSERT INTO print_history (model_id, material_id, successful, notes) VALUES (1, 1, 1, 'printed fine')");
+    db.run("INSERT INTO projects (name, user_id) VALUES ('Legacy Collection', 1)");
+    db.run("INSERT INTO project_models (project_id, model_id) VALUES (1, 1)");
+    return db;
+  }
+
+  function count(db, sql) {
+    return db.exec(sql)[0].values[0][0];
+  }
+
+  await check('Migrations: numbers are unique, start at 1 and have no gaps', () => {
+    const versions = MIGRATIONS.map(m => m.version).sort((a, b) => a - b);
+    versions.forEach((v, i) => assert(v === i + 1, `Expected migration ${i + 1}, found ${v}`));
+    MIGRATIONS.forEach(m => assert(typeof m.name === 'string' && m.name && typeof m.up === 'function', `Migration ${m.version} needs a name and an up() function`));
+  });
+
+  await check('Migrations: a pre-versioning database is upgraded to the latest version without losing data', () => {
+    const db = buildLegacyDb();
+    assert(getSchemaVersion(db) === 0, 'A database without schema_migrations should report version 0');
+    const result = runMigrations(db);
+    assert(result.from === 0 && result.to === latestVersion(), `Expected 0 -> ${latestVersion()}, got ${result.from} -> ${result.to}`);
+    assert(result.applied.length === MIGRATIONS.length, `Expected all ${MIGRATIONS.length} migrations to run, ran ${result.applied.length}`);
+
+    for (const col of ['user_id', 'parent_id', 'source_url', 'preview_file_id', 'library_path', 'custom_meta']) {
+      assert(tableColumns(db, 'models').includes(col), `models.${col} missing after migration`);
+    }
+    for (const col of ['user_id', 'thumbnail', 'metadata', 'library_path', 'is_archive_entry', 'archive_entry_path']) {
+      assert(tableColumns(db, 'files').includes(col), `files.${col} missing after migration`);
+    }
+    for (const col of ['email', 'password_reset_token', 'password_reset_expires', 'preferred_slicer', 'oidc_sub']) {
+      assert(tableColumns(db, 'users').includes(col), `users.${col} missing after migration`);
+    }
+    assert(tableColumns(db, 'projects').includes('visibility'), 'projects.visibility missing after migration');
+
+    assert(count(db, "SELECT COUNT(*) FROM models WHERE name='Legacy Wrench' AND description='Made before migrations' AND category_id=1") === 1, 'Legacy model row changed or lost');
+    assert(count(db, 'SELECT COUNT(*) FROM model_tags WHERE model_id=1 AND tag_id=1') === 1, 'Legacy tag link lost');
+    assert(count(db, "SELECT COUNT(*) FROM files WHERE filename='wrench.stl' AND file_size=1234") === 1, 'Legacy file row lost');
+    assert(count(db, "SELECT COUNT(*) FROM print_history WHERE notes='printed fine'") === 1, 'Legacy print history lost');
+    assert(count(db, "SELECT COUNT(*) FROM projects WHERE name='Legacy Collection' AND visibility='public'") === 1, 'Legacy collection lost or visibility default not applied');
+    assert(count(db, "SELECT COUNT(*) FROM users WHERE username='legacy_admin'") === 1, 'Legacy user lost');
+    assert(count(db, 'SELECT COUNT(*) FROM schema_migrations') === MIGRATIONS.length, 'Every applied migration should be recorded in schema_migrations');
+  });
+
+  await check('Migrations: running again on an up-to-date database changes nothing', () => {
+    const db = buildLegacyDb();
+    runMigrations(db);
+    const before = Buffer.from(db.export());
+    const again = runMigrations(db);
+    assert(again.applied.length === 0, `Expected no migrations on second run, got ${again.applied.join(',')}`);
+    assert(Buffer.compare(before, Buffer.from(db.export())) === 0, 'Second run should not change the database');
+  });
+
+  await check('Migrations: a failing migration is rolled back, recorded nowhere, and stops later ones', () => {
+    const db = buildLegacyDb();
+    runMigrations(db);
+    const base = latestVersion();
+    let laterRan = false;
+    const broken = [
+      ...MIGRATIONS,
+      { version: base + 1, name: 'test-adds-column-then-fails', up(d) { d.run('ALTER TABLE models ADD COLUMN test_col TEXT'); d.run('INSERT INTO no_such_table VALUES (1)'); } },
+      { version: base + 2, name: 'test-should-not-run', up() { laterRan = true; } }
+    ];
+    let threw = null;
+    try { runMigrations(db, { migrations: broken }); } catch (e) { threw = e; }
+    assert(threw && /rolled back/.test(threw.message), `Expected a rolled-back error, got ${threw && threw.message}`);
+    assert(!tableColumns(db, 'models').includes('test_col'), 'Column added by the failed migration should have been rolled back');
+    assert(getSchemaVersion(db) === base, `Schema version should stay at ${base}, got ${getSchemaVersion(db)}`);
+    assert(!laterRan, 'Migrations after the failed one must not run');
+    assert(count(db, "SELECT COUNT(*) FROM models WHERE name='Legacy Wrench'") === 1, 'Data should be untouched after a failed migration');
+  });
+
+  await check('Migrations: a database from a newer LayerLoft is refused instead of being used', () => {
+    const db = buildLegacyDb();
+    runMigrations(db);
+    db.run('INSERT INTO schema_migrations (version, name) VALUES (?, ?)', [latestVersion() + 5, 'from-the-future']);
+    let threw = null;
+    try { runMigrations(db); } catch (e) { threw = e; }
+    assert(threw && /newer LayerLoft/.test(threw.message), `Expected a newer-version error, got ${threw && threw.message}`);
+  });
+
+  await check('Migrations: the real server upgrades an old database file on start, keeps a backup, and serves the old data', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-migrate-'));
+    const dataDir = path.join(tmpRoot, 'data');
+    const libDir = path.join(tmpRoot, 'library');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.mkdirSync(libDir, { recursive: true });
+    const legacyBytes = Buffer.from(buildLegacyDb().export());
+    fs.writeFileSync(path.join(dataDir, 'layerloft.db'), legacyBytes);
+
+    const server = await startTestServer({ dataDir, libDir, port: 3497 });
+    try {
+      assert(server.ready, `Server did not start on the legacy database. Logs:\n${server.logs()}`);
+      const session = await loginSession(server.baseUrl, 'legacy_admin', 'Password123!');
+      const list = await sessionFetch(server.baseUrl, session, '/api/models');
+      const wrench = (list.data.models || []).find(m => m.name === 'Legacy Wrench');
+      assert(wrench, `Legacy model missing from /api/models: ${JSON.stringify(list.data).slice(0, 300)}`);
+      assert(wrench.category_name === 'Legacy Tools', `Expected category "Legacy Tools", got ${wrench.category_name}`);
+      assert(wrench.tags.some(t => t.name === 'legacy-tag'), 'Legacy tag missing');
+      assert(wrench.print_count === 1, `Expected print_count=1, got ${wrench.print_count}`);
+    } finally {
+      await server.stop();
+    }
+
+    const backups = fs.readdirSync(dataDir).filter(f => f.startsWith('layerloft.db.before-migration-v0-to-v'));
+    assert(backups.length === 1, `Expected one pre-migration backup, found ${JSON.stringify(fs.readdirSync(dataDir))}`);
+    assert(Buffer.compare(fs.readFileSync(path.join(dataDir, backups[0])), legacyBytes) === 0, 'Backup should be the untouched original database');
+
+    const upgraded = new SQL.Database(fs.readFileSync(path.join(dataDir, 'layerloft.db')));
+    assert(getSchemaVersion(upgraded) === latestVersion(), `Saved database should be at version ${latestVersion()}, got ${getSchemaVersion(upgraded)}`);
+
+    // Starting again must not run migrations or make another backup
+    const server2 = await startTestServer({ dataDir, libDir, port: 3497 });
+    try {
+      assert(server2.ready, `Server did not restart. Logs:\n${server2.logs()}`);
+      assert(!/Applying database migration/.test(server2.logs()), 'No migrations should run on the second start');
+    } finally {
+      await server2.stop();
+    }
+    assert(fs.readdirSync(dataDir).filter(f => f.includes('before-migration')).length === 1, 'Second start should not make another backup');
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  await check('Migrations: the server refuses to start on a database from a newer LayerLoft and leaves the file alone', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-newer-'));
+    const dataDir = path.join(tmpRoot, 'data');
+    const libDir = path.join(tmpRoot, 'library');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.mkdirSync(libDir, { recursive: true });
+    const db = buildLegacyDb();
+    runMigrations(db);
+    db.run('INSERT INTO schema_migrations (version, name) VALUES (?, ?)', [latestVersion() + 1, 'from-the-future']);
+    const bytes = Buffer.from(db.export());
+    fs.writeFileSync(path.join(dataDir, 'layerloft.db'), bytes);
+
+    const server = await startTestServer({ dataDir, libDir, port: 3496 });
+    try {
+      assert(!server.ready, 'Server should not start on a database from a newer version');
+      const code = await Promise.race([server.exited, new Promise(r => setTimeout(() => r('timeout'), 5000))]);
+      assert(code === 1, `Expected exit code 1, got ${code}. Logs:\n${server.logs()}`);
+    } finally {
+      await server.stop();
+    }
+    assert(Buffer.compare(fs.readFileSync(path.join(dataDir, 'layerloft.db')), bytes) === 0, 'Database file must be left unchanged');
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+}
+
+// ─── 3. END-TO-END API, FUNCTIONAL & SECURITY TESTS ─────────────────────────
 
 async function runE2ETests() {
-  console.log('\n\x1b[1m[2/2] End-to-End API, Functional & Security Tests\x1b[0m');
+  console.log('\n\x1b[1m[3/3] End-to-End API, Functional & Security Tests\x1b[0m');
 
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-test-'));
   const tmpDataDir = path.join(tmpRoot, 'data');
@@ -2038,6 +2292,7 @@ async function runE2ETests() {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
   await runStaticAndUiChecks();
+  await runMigrationTests();
   await runE2ETests();
   const elapsed = ((Date.now() - start) / 1000).toFixed(2);
 

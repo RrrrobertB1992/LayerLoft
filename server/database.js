@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 
 const { DATA_DIR, DB_PATH, UPLOADS_DIR } = require('./config');
+const { runMigrations } = require('./migrations');
 
 // Ensure directories exist
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -75,7 +76,9 @@ async function initDatabase() {
   // Enable foreign keys
   db.run('PRAGMA foreign_keys = ON');
 
-  // ─── Schema ──────────────────────────────────────────────────────────
+  // ─── Base schema ─────────────────────────────────────────────────────
+  // These CREATE TABLE statements are the fixed starting point for a new
+  // database. Do not add columns here: add a migration in server/migrations.js.
   db.run(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -236,88 +239,41 @@ async function initDatabase() {
     )
   `);
 
-  // Migration: Ensure user_id columns exist
+  // ─── Versioned migrations ─────────────────────────────────────────────
+  // Every schema change after the CREATE TABLE statements above lives in
+  // server/migrations.js as a numbered migration, recorded in schema_migrations.
+  const dbFileExisted = fs.existsSync(DB_PATH);
   try {
-    const mCols = all("PRAGMA table_info(models)");
-    if (!mCols.some(c => c.name === 'user_id')) {
-      db.run('ALTER TABLE models ADD COLUMN user_id INTEGER');
+    const result = runMigrations(db, {
+      log: (msg) => console.log(`[Database] ${msg}`),
+      beforeApply: (pending, fromVersion) => {
+        // Keep a copy of the database file as it was before this upgrade.
+        if (!dbFileExisted) return;
+        const toVersion = pending[pending.length - 1].version;
+        const backupPath = `${DB_PATH}.before-migration-v${fromVersion}-to-v${toVersion}.bak`;
+        if (!fs.existsSync(backupPath)) {
+          fs.copyFileSync(DB_PATH, backupPath);
+          console.log(`[Database] Saved a copy of the database before upgrading: ${backupPath}`);
+        }
+      }
+    });
+    if (result.applied.length) {
+      // Write the upgraded database straight away instead of waiting for the debounced save
+      fs.writeFileSync(DB_PATH, Buffer.from(db.export()));
+      db.run('PRAGMA foreign_keys = ON');
+      console.log(`[Database] Schema upgraded from version ${result.from} to ${result.to}`);
     }
-    const fCols = all("PRAGMA table_info(files)");
-    if (!fCols.some(c => c.name === 'user_id')) {
-      db.run('ALTER TABLE files ADD COLUMN user_id INTEGER');
-    }
-    if (!fCols.some(c => c.name === 'thumbnail')) {
-      db.run('ALTER TABLE files ADD COLUMN thumbnail TEXT');
-    }
-    const pCols = all("PRAGMA table_info(print_history)");
-    const prjCols = all("PRAGMA table_info(projects)");
-    if (!prjCols.some(c => c.name === 'visibility')) {
-      db.run("ALTER TABLE projects ADD COLUMN visibility TEXT DEFAULT 'public'");
-    }
-    if (!pCols.some(c => c.name === 'user_id')) {
-      db.run('ALTER TABLE print_history ADD COLUMN user_id INTEGER');
-    }
-    const uCols = all("PRAGMA table_info(users)");
-    if (!uCols.some(c => c.name === 'email')) db.run('ALTER TABLE users ADD COLUMN email TEXT');
-    if (!uCols.some(c => c.name === 'password_reset_token')) db.run('ALTER TABLE users ADD COLUMN password_reset_token TEXT');
-    if (!uCols.some(c => c.name === 'password_reset_expires')) db.run('ALTER TABLE users ADD COLUMN password_reset_expires DATETIME');
-    if (!uCols.some(c => c.name === 'preferred_slicer')) db.run('ALTER TABLE users ADD COLUMN preferred_slicer TEXT');
-    if (!uCols.some(c => c.name === 'oidc_sub')) db.run('ALTER TABLE users ADD COLUMN oidc_sub TEXT');
-    db.run('CREATE INDEX IF NOT EXISTS idx_users_oidc_sub ON users(oidc_sub)');
-    
-    // Auto-migrate the very first user (id 1) to admin to prevent lockout when roles are enforced
+  } catch (e) {
+    // Never keep running on a half-upgraded database. The file on disk is unchanged.
+    console.error('[Database] CRITICAL: database upgrade failed, LayerLoft will not start:', e.message);
+    db = null;
+    throw e;
+  }
+
+  // ─── Startup maintenance (runs on every start, not a schema change) ─────
+  try {
+    // Make the very first user (id 1) an admin to prevent lockout when roles are enforced
     db.run("UPDATE users SET role = 'admin' WHERE id = 1 AND role != 'admin'");
-    
-    if (!mCols.some(c => c.name === 'parent_id')) db.run('ALTER TABLE models ADD COLUMN parent_id INTEGER');
-    if (!mCols.some(c => c.name === 'source_url')) db.run('ALTER TABLE models ADD COLUMN source_url TEXT');
-    if (!mCols.some(c => c.name === 'preview_file_id')) db.run('ALTER TABLE models ADD COLUMN preview_file_id INTEGER');
-  } catch (e) { console.error('User migration failed:', e); }
-
-  // Ensure metadata and library_path columns exist for existing databases
-  try {
-    const fCols2 = all("PRAGMA table_info(files)");
-    if (!fCols2.some(c => c.name === 'metadata')) {
-      db.run('ALTER TABLE files ADD COLUMN metadata TEXT');
-    }
-    if (!fCols2.some(c => c.name === 'library_path')) {
-      db.run('ALTER TABLE files ADD COLUMN library_path TEXT');
-      db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_files_library_path ON files(library_path)');
-    }
-    if (!fCols2.some(c => c.name === 'is_archive_entry')) {
-      db.run('ALTER TABLE files ADD COLUMN is_archive_entry INTEGER DEFAULT 0');
-    }
-    if (!fCols2.some(c => c.name === 'archive_entry_path')) {
-      db.run('ALTER TABLE files ADD COLUMN archive_entry_path TEXT');
-    }
-
-    const mCols2 = all("PRAGMA table_info(models)");
-    if (!mCols2.some(c => c.name === 'library_path')) {
-      db.run('ALTER TABLE models ADD COLUMN library_path TEXT');
-      db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_models_library_path ON models(library_path)');
-    }
-    if (!mCols2.some(c => c.name === 'custom_meta')) {
-      db.run('ALTER TABLE models ADD COLUMN custom_meta TEXT DEFAULT "{}"');
-    }
-    if (!mCols2.some(c => c.name === 'preview_file_id')) {
-      db.run('ALTER TABLE models ADD COLUMN preview_file_id INTEGER');
-    }
-
-    // High-performance composite and foreign key indexes for scaling to 1M+ files
-    db.run('CREATE INDEX IF NOT EXISTS idx_files_model_id ON files(model_id)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_files_file_type ON files(file_type)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_model_tags_model_id ON model_tags(model_id)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_project_models_model_id ON project_models(model_id)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_project_models_project_id ON project_models(project_id)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_print_history_model_id ON print_history(model_id)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_models_category_id ON models(category_id)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_models_user_id ON models(user_id)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_models_parent_id ON models(parent_id)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_models_updated_at ON models(updated_at)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_models_created_at ON models(created_at)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_files_library_path ON files(library_path)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_files_file_size ON files(file_size)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_files_thumbnail ON files(thumbnail)');
-    db.run('CREATE INDEX IF NOT EXISTS idx_models_name ON models(name)');
 
     // Self-heal any orphaned rows created when sql.js db.export() reset PRAGMA foreign_keys (#74)
     db.run('DELETE FROM files WHERE model_id NOT IN (SELECT id FROM models)');
@@ -325,7 +281,7 @@ async function initDatabase() {
     db.run('DELETE FROM project_models WHERE model_id NOT IN (SELECT id FROM models) OR project_id NOT IN (SELECT id FROM projects)');
     db.run('DELETE FROM print_history WHERE model_id NOT IN (SELECT id FROM models)');
     db.run('DELETE FROM shares WHERE model_id NOT IN (SELECT id FROM models)');
-  } catch (e) { console.error('Migration failed:', e); }
+  } catch (e) { console.error('Startup maintenance failed:', e); }
 
   // ─── Seed Data (One-time only on initial setup) ───────────────────────
   const seeded = get("SELECT value FROM system_settings WHERE key = 'seeded_defaults'");

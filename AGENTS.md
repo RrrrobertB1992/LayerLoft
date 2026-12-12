@@ -51,7 +51,7 @@ The tech stack is the one the fork started with: Node.js (18 or newer; CI uses 2
 - Never write to or delete a user's model library files, except through an action the user explicitly takes in the app (an upload, a move, a rename, a delete). Scanning, syncing and background tasks only read the library.
 - Keep data local-first. Do not upload models or metadata anywhere.
 - Do not commit the owner's models or large STL/3MF files. Keep test fixtures tiny (the tests create theirs in a temporary folder), and record where any sample file came from and its license.
-- The library index is a SQLite file in the data folder. Change its schema only through migrations in `server/database.js` that keep existing data, so an update never corrupts a library. Do not drop or rewrite existing columns or tables without asking.
+- The library index is a SQLite file in the data folder. Change its schema only through numbered migrations in `server/migrations.js` that keep existing data, so an update never corrupts a library. Do not drop or rewrite existing columns or tables without asking.
 - User-facing string option values are single camelCase words (for example `wholeArm`, not `whole arm`).
 
 ## License

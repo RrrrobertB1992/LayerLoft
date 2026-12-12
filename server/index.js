@@ -191,7 +191,12 @@ app.use((err, req, res, next) => {
 // ─── Bootstrap & Server Lifecycle ──────────────────────────────────────────
 
 (async () => {
-  await initDatabase();
+  try {
+    await initDatabase();
+  } catch (err) {
+    logger.error('System', 'Could not open the database, shutting down:', err);
+    process.exit(1);
+  }
   setUploadsDir(UPLOADS_DIR);
 
   // Graceful shutdown handling
