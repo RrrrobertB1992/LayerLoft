@@ -13,7 +13,7 @@ jobs:
       - name: Checkout Unraid Templates repository
         uses: actions/checkout@v4
         with:
-          repository: TeeCodeDev/unraid-templates
+          repository: RrrrobertB1992/unraid-templates
           # Je moet deze Secret zelf aanmaken in GitHub! (Zie de uitleg)
           token: ${{ secrets.UNRAID_TEMPLATE_TOKEN }}
           path: unraid-templates
@@ -33,8 +33,8 @@ jobs:
           printf "%s\n" "$RELEASE_BODY" > release_notes.txt
           
           # Update Versie en Datum in de XML
-          sed -i "s|<Version>.*</Version>|<Version>$VERSION</Version>|g" templates/GyroidVault.xml
-          sed -i "s|<Date>.*</Date>|<Date>$DATE</Date>|g" templates/GyroidVault.xml
+          sed -i "s|<Version>.*</Version>|<Version>$VERSION</Version>|g" templates/LayerLoft.xml
+          sed -i "s|<Date>.*</Date>|<Date>$DATE</Date>|g" templates/LayerLoft.xml
           
           # Nieuwe notities klaarmaken
           echo "### $VERSION ($DATE)" > new_changes.txt
@@ -49,9 +49,9 @@ jobs:
               next
             }
             {print}
-          ' templates/GyroidVault.xml > temp.xml
+          ' templates/LayerLoft.xml > temp.xml
           
-          mv temp.xml templates/GyroidVault.xml
+          mv temp.xml templates/LayerLoft.xml
           rm release_notes.txt new_changes.txt
 
       - name: Create Pull Request
@@ -61,5 +61,5 @@ jobs:
           token: ${{ secrets.UNRAID_TEMPLATE_TOKEN }}
           commit-message: "update: unraid template for ${{ github.event.release.tag_name }}"
           title: "Update Unraid template for ${{ github.event.release.tag_name }}"
-          body: "Automated changes by GyroidVault Release GitHub Action."
+          body: "Automated changes by LayerLoft Release GitHub Action."
           branch: "update-template-${{ github.event.release.tag_name }}"
