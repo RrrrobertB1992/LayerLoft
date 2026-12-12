@@ -1237,6 +1237,116 @@ async function runHashLibraryTests() {
       fs.writeFileSync(rulesFile, good);
       fs.rmSync(sortSrc, { recursive: true, force: true });
     });
+
+    // ─── Folder view of the library ──────────────────────────────────────
+    const browse = (p = '') => api(`/api/browse${p ? `?path=${encodeURIComponent(p)}` : ''}`);
+    const dragonHash = sha256(makeStl('dragon', 14));
+    const dragonId = sortIds['Dragon Bust'];
+    const dragonPath = () => `@store/Miniatures & Figures/Dragon Bust #${dragonId}`;
+
+    await check('Folders: the library shows as category and model folders, never as hash folders', async () => {
+      const top = await browse();
+      assert(top.status === 200 && top.data.currentPath === '@store', `With an empty disk library the top should open the library, got ${JSON.stringify(top.data).slice(0, 200)}`);
+      const names = top.data.folders.map(f => f.name);
+      assert(names.includes('Miniatures & Figures') && names.includes('Unsorted'), `Category folders missing: ${names.join(', ')}`);
+      assert(!names.some(n => /^[0-9a-f]{2}$/.test(n) || n === 'store'), `Hash or store folders shown: ${names.join(', ')}`);
+      const mini = top.data.folders.find(f => f.name === 'Miniatures & Figures');
+      assert(mini.itemCount === 1, `Expected 1 model in Miniatures & Figures, got ${mini.itemCount}`);
+
+      const cat = await browse(mini.path);
+      const dragon = cat.data.folders.find(f => f.model_id === dragonId);
+      assert(dragon && dragon.name === 'Dragon Bust' && dragon.path === dragonPath(), `Model folder wrong: ${JSON.stringify(cat.data.folders)}`);
+      const model = await browse(dragon.path);
+      assert(model.data.model_id === dragonId && model.data.files.length === 1, `Model folder should list its file: ${JSON.stringify(model.data)}`);
+      const f = model.data.files[0];
+      assert(f.url.startsWith('/store-files/') && f.name === 'dragon_bust.stl', `File entry wrong: ${JSON.stringify(f)}`);
+      const dl = await fetch(base + f.url, { headers: { Cookie: session.cookie } });
+      assert(dl.status === 200 && (await dl.text()) === makeStl('dragon', 14), 'File from the folder view is not served');
+    });
+
+    await check('Folders: disk folders sit next to the library, LayerLoft\'s own folders stay hidden', async () => {
+      fs.mkdirSync(path.join(libDir, 'Disk Models'), { recursive: true });
+      fs.writeFileSync(path.join(libDir, 'Disk Models', 'disk_part.stl'), makeStl('disk', 18));
+      const top = await browse();
+      const names = top.data.folders.map(f => f.name);
+      assert(top.data.currentPath === '' && names[0] === 'LayerLoft Library' && top.data.folders[0].path === '@store', `Library folder should come first: ${names.join(', ')}`);
+      assert(names.includes('Disk Models') && !names.includes('store'), `Disk folders wrong: ${names.join(', ')}`);
+      const tree = await api('/api/browse/tree');
+      assert(tree.data[0].path === '@store' && tree.data[0].children.some(c => c.name === 'Miniatures & Figures'), 'Tree does not start with the library');
+      assert(!tree.data.some(n => n.name === 'store'), 'Tree shows the store folder');
+      const found = await api('/api/browse/search?q=dragon');
+      assert(found.data.folders.some(f => f.path === dragonPath()), 'Search does not find library models');
+    });
+
+    await check('Folders: moving a model folder onto a category changes its category, and nothing moves on disk', async () => {
+      const before = snapshotTree(hashDir(dragonHash));
+      const mv = await api('/api/browse/move', { method: 'POST', body: { source: dragonPath(), target: '@store/Mysteries' } });
+      assert(mv.status === 200, `Move failed: ${mv.status} ${JSON.stringify(mv.data)}`);
+      assert((await catOf(dragonId)).category_name === 'Mysteries', 'Category did not change');
+      let meta = JSON.parse(fs.readFileSync(path.join(hashDir(dragonHash), 'meta.json'), 'utf8'));
+      assert(meta.category === 'Mysteries', 'meta.json was not updated');
+      const after = snapshotTree(hashDir(dragonHash));
+      delete before['meta.json']; delete after['meta.json'];
+      assert(JSON.stringify(before) === JSON.stringify(after), 'Model files changed on disk');
+
+      const none = await api('/api/browse/bulk-move', { method: 'POST', body: { paths: [`@store/Mysteries/Dragon Bust #${dragonId}`], target: '@store/@none' } });
+      assert(none.status === 200 && !(await catOf(dragonId)).category_name, 'Bulk move to No category failed');
+      const back = await api('/api/browse/move', { method: 'POST', body: { source: `@store/@none/Dragon Bust #${dragonId}`, target: '@store/Miniatures & Figures' } });
+      assert(back.status === 200 && (await catOf(dragonId)).category_name === 'Miniatures & Figures', 'Move back failed');
+
+      const catIntoCat = await api('/api/browse/move', { method: 'POST', body: { source: '@store/Mysteries', target: '@store/Unsorted' } });
+      assert(catIntoCat.status === 400, `Nesting categories should be refused, got ${catIntoCat.status}`);
+      const toDisk = await api('/api/browse/move', { method: 'POST', body: { source: dragonPath(), target: 'Disk Models' } });
+      assert(toDisk.status === 400 && fs.existsSync(hashDir(dragonHash)), `Moving a library model to disk should be refused, got ${toDisk.status}`);
+      const fromDisk = await api('/api/browse/move', { method: 'POST', body: { source: 'Disk Models', target: '@store/Unsorted' } });
+      assert(fromDisk.status === 400 && fs.existsSync(path.join(libDir, 'Disk Models', 'disk_part.stl')), `Moving a disk folder into the library should be refused, got ${fromDisk.status}`);
+    });
+
+    await check('Folders: new folders in the library are categories; bulk tag and category work on library folders', async () => {
+      const mk = await api('/api/browse/mkdir', { method: 'POST', body: { parentPath: '@store', folderName: 'Favorites' } });
+      assert(mk.status === 200, `mkdir failed: ${mk.status}`);
+      assert((await browse('@store')).data.folders.some(f => f.name === 'Favorites' && f.itemCount === 0), 'New category folder not listed');
+      assert((await api('/api/browse/mkdir', { method: 'POST', body: { parentPath: '@store', folderName: 'Favorites' } })).status === 409, 'Duplicate category not refused');
+      assert((await api('/api/browse/mkdir', { method: 'POST', body: { parentPath: '@store/Favorites', folderName: 'Sub' } })).status === 400, 'Nested category not refused');
+      assert(!fs.existsSync(path.join(libDir, '@store')), 'A folder named @store was made on disk');
+
+      const tag = await api('/api/browse/bulk-tag', { method: 'POST', body: { paths: [dragonPath()], tags: ['NEW:painted'] } });
+      assert(tag.status === 200, `bulk-tag failed: ${tag.status}`);
+      const meta = JSON.parse(fs.readFileSync(path.join(hashDir(dragonHash), 'meta.json'), 'utf8'));
+      assert(meta.tags.includes('painted'), 'Tag not written to meta.json');
+      const favId = (await api('/api/categories')).data.find(c => c.name === 'Favorites').id;
+      const cat = await api('/api/browse/bulk-category', { method: 'POST', body: { paths: ['@store/Mysteries'], category_id: favId } });
+      assert(cat.status === 200 && cat.data.updated === 1, `bulk-category on a category folder failed: ${JSON.stringify(cat.data)}`);
+      assert((await catOf(sortIds['Mystery Thing'])).category_name === 'Favorites', 'Model in the category folder did not move');
+    });
+
+    await check('Folders: deleting a category with models is refused; deleting a model folder removes the model and its hash folder', async () => {
+      const full = await api('/api/browse/bulk-delete', { method: 'POST', body: { paths: ['@store/Favorites'] } });
+      assert(full.status === 409 && (await catOf(sortIds['Mystery Thing'])).id, `Deleting a full category should be refused, got ${full.status}`);
+      const mixed = await api('/api/browse/bulk-delete', { method: 'POST', body: { paths: ['@store/Mysteries', '@store/Nope'] } });
+      assert(mixed.status === 404 && (await api('/api/categories')).data.some(c => c.name === 'Mysteries'), 'A bad path should stop the whole delete before anything is deleted');
+      const empty = await api('/api/browse/bulk-delete', { method: 'POST', body: { paths: ['@store/Mysteries'] } });
+      assert(empty.status === 200 && !(await api('/api/categories')).data.some(c => c.name === 'Mysteries'), 'Empty category was not deleted');
+      const mysteryHash = sha256(makeStl('mystery', 15));
+      const del = await api('/api/browse/bulk-delete', { method: 'POST', body: { paths: [`@store/Favorites/Mystery Thing #${sortIds['Mystery Thing']}`] } });
+      assert(del.status === 200, `Model delete failed: ${del.status}`);
+      assert((await api(`/api/models/${sortIds['Mystery Thing']}`)).status === 404, 'Model still exists');
+      assert(!fs.existsSync(hashDir(mysteryHash)), 'Hash folder still exists');
+    });
+
+    await check('Folders: LayerLoft\'s own folders can\'t be moved, deleted or written into from the disk view', async () => {
+      const storeBefore = fs.readdirSync(storeDir).sort().join(',');
+      assert((await api('/api/browse/bulk-delete', { method: 'POST', body: { paths: ['store'] } })).status === 403, 'Deleting the store folder was not refused');
+      assert((await api('/api/browse/move', { method: 'POST', body: { source: 'store', target: 'Disk Models' } })).status === 403, 'Moving the store folder was not refused');
+      assert((await api('/api/browse/move', { method: 'POST', body: { source: 'Disk Models', target: 'store' } })).status === 403, 'Moving into the store folder was not refused');
+      assert((await api('/api/browse/mkdir', { method: 'POST', body: { parentPath: 'store', folderName: 'x' } })).status === 403, 'mkdir in the store folder was not refused');
+      assert((await api('/api/browse/bulk-tag', { method: 'POST', body: { paths: ['store'], tags: ['NEW:x'] } })).status === 403, 'Tagging through the store folder was not refused');
+      assert(fs.readdirSync(storeDir).sort().join(',') === storeBefore, 'The store folder changed');
+      const m = await api('/api/models', { method: 'POST', body: { name: 'Folder View Model', parent_folder: `@store/Unsorted` } });
+      assert(m.status === 201 || m.status === 200, `Creating a model from a library folder failed: ${m.status} ${JSON.stringify(m.data)}`);
+      assert(!fs.existsSync(path.join(libDir, '@store')), 'A model created from a library folder made a folder named @store on disk');
+      fs.rmSync(path.join(libDir, 'Disk Models'), { recursive: true, force: true });
+    });
   } finally {
     await server.stop();
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}

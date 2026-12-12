@@ -455,6 +455,9 @@ router.post('/', authenticate, requireUploader, (req, res) => {
     
     // Strict path confinement check on parent_folder
     let basePath = LIBRARY_PATH;
+    // "@store/..." is a folder of LayerLoft's own library in the folder view, not a
+    // folder on disk: a new model there goes into the library folder as usual.
+    if (parent_folder && String(parent_folder).startsWith('@store')) parent_folder = '';
     if (parent_folder) {
       const confined = validatePathConfinement(LIBRARY_PATH, parent_folder);
       if (!confined) return res.status(400).json({ error: 'Invalid parent folder path' });
@@ -732,7 +735,7 @@ router.post('/:id/files', authenticate, upload.array('files', 20), (req, res) =>
     if (!libPath || !fs.existsSync(libPath)) {
       const safeName = model.name.replace(/[<>:"/\\|?*]/g, '').trim() || `model_${id}`;
       let basePath = LIBRARY_PATH;
-      if (req.body.parent_folder) {
+      if (req.body.parent_folder && !String(req.body.parent_folder).startsWith('@store')) {
         const confined = validatePathConfinement(LIBRARY_PATH, req.body.parent_folder);
         if (!confined) return res.status(400).json({ error: 'Invalid parent folder path' });
         basePath = confined;

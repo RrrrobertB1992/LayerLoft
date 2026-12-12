@@ -745,7 +745,7 @@ const App = {
     const toolbar = UI.toolbar(this.cache.categories, this.cache.tags, this.cache.users);
     this.el.innerHTML = `
       <div class="page-header">
-        <div><h1 class="page-title">Browse Library</h1><p class="page-subtitle">Explore your files on disk</p></div>
+        <div><h1 class="page-title">Browse Library</h1><p class="page-subtitle">Your library by category, and your folders on disk</p></div>
       </div>
       ${toolbar}
       <div id="browse-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; min-height:36px;"></div>
@@ -772,7 +772,8 @@ const App = {
         headerEl.innerHTML = `
           <div style="flex:1;display:flex;align-items:center;gap:12px">
             ${UI.breadcrumbs(data.currentPath)}
-            ${this.currentUser ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder('${data.currentPath}')">+ New Folder</button>` : ''}
+            ${this.currentUser && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder('${data.currentPath}')">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
+            ${data.virtual && data.model_id ? `<button class="btn btn-secondary btn-sm" onclick="App.navigate('/models/${data.model_id}')">Open model page</button>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:12px">
             <span style="font-size:0.85rem;color:var(--text-muted);white-space:nowrap" id="browse-counter">Showing ${data.folders.length} Folders / ${fileCount} Files</span>
@@ -903,7 +904,7 @@ const App = {
   },
 
   async handleCreateFolder(parentPath) {
-    const name = prompt('Enter new folder name:');
+    const name = prompt(String(parentPath || '').startsWith('@store') ? 'Enter new category name:' : 'Enter new folder name:');
     if (!name) return;
     try {
       await API.createFolder(parentPath, name);
@@ -3049,7 +3050,7 @@ const App = {
     this.pendingFiles = [];
     let formHtml = UI.modelForm(null, this.cache.categories, this.cache.tags);
     
-    if (this.libraryViewMode === 'folder' && this.currentBrowsePath) {
+    if (this.libraryViewMode === 'folder' && this.currentBrowsePath && !this.currentBrowsePath.startsWith('@store')) {
       const folderOptionsHtml = `
         <div class="form-group">
           <input type="hidden" name="parent_folder" value="${this.currentBrowsePath}">

@@ -173,6 +173,18 @@ Every model that goes into the store gets a category and tags from keyword rules
 
 The built-in rules are a generic starting point for common 3D-print categories (miniatures, terrain, tabletop, storage, tools, printer parts, electronics, household, decor, toys and more). Refine them for your own collection.
 
+### Folders view
+
+The **Folders** page shows the store as **LayerLoft Library**: one folder per category, and inside it one folder per model, named after the model. Hash folders are never shown. Models without a category are under **No category**. When `LIBRARY_PATH` has no folders of its own, the page opens straight on LayerLoft Library; otherwise LayerLoft Library is listed first, next to your folders on disk.
+
+- Moving a model folder onto a category folder changes the model's category. No files move on disk.
+- **New Category** at the top of LayerLoft Library makes an empty category. Categories don't nest.
+- Deleting a model folder deletes the model and its store folder, after the usual confirmation.
+- A category folder can only be deleted when it is empty, so a stray click can't delete a whole category of models.
+- Bulk tag and bulk category work on library folders too, and update `meta.json`.
+- Moving models between the store and folders on disk, and moving or deleting single files inside a stored model, are not offered. Edit the model instead.
+- Folders on disk under `LIBRARY_PATH` work as before. LayerLoft's own data, uploads and store folders are hidden there and can't be moved, deleted or written into.
+
 ### Database upgrades
 
 When a new version changes the database, it upgrades the file in `data/` by itself the first time it starts. Before it changes anything, it saves a copy next to it, named like `layerloft.db.before-migration-v1-to-v2.bak`. If an upgrade step fails, nothing from that step is kept and the server stops with a message instead of starting on a half-upgraded database. An older version refuses to open a database that a newer version has already upgraded, so when you try a pull request, use a separate `DATA_DIR` or keep the `.bak` copy to go back.

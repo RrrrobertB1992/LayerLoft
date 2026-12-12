@@ -84,14 +84,16 @@ const UI = {
     let crumbs = `<a href="#" onclick="event.preventDefault();App.browseTo('')" style="color:var(--accent-cyan);text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>Home</a>`;
     
     let accumulated = '';
+    // LayerLoft's own library uses "@store" paths; show them by name.
+    const label = (part) => part === '@store' ? 'LayerLoft Library' : (part === '@none' ? 'No category' : this.escapeHtml(part));
     for (let i = 0; i < parts.length; i++) {
       accumulated += (accumulated ? '/' : '') + parts[i];
       const isLast = i === parts.length - 1;
       if (isLast) {
-        crumbs += ` <span style="color:var(--text-muted);margin:0 6px">›</span> <span style="color:var(--text-primary);font-weight:600">${parts[i]}</span>`;
+        crumbs += ` <span style="color:var(--text-muted);margin:0 6px">›</span> <span style="color:var(--text-primary);font-weight:600">${label(parts[i])}</span>`;
       } else {
         const pathCopy = accumulated;
-        crumbs += ` <span style="color:var(--text-muted);margin:0 6px">›</span> <a href="#" onclick="event.preventDefault();App.browseTo('${pathCopy}')" style="color:var(--accent-cyan);text-decoration:none">${parts[i]}</a>`;
+        crumbs += ` <span style="color:var(--text-muted);margin:0 6px">›</span> <a href="#" onclick="event.preventDefault();App.browseTo('${pathCopy}')" style="color:var(--accent-cyan);text-decoration:none">${label(parts[i])}</a>`;
       }
     }
     
@@ -150,8 +152,8 @@ const UI = {
         }
       </div>
       <div class="model-card-body">
-        <div class="model-card-name" title="${this.escapeHtml(folder.name)}">${folder.name}</div>
-        <div class="model-card-meta"><span class="badge badge-stl">${folder.itemCount} items</span></div>
+        <div class="model-card-name" title="${this.escapeHtml(folder.name)}">${this.escapeHtml(folder.name)}</div>
+        <div class="model-card-meta"><span class="badge badge-stl">${folder.itemCount} ${folder.virtual === 'category' || folder.virtual === 'root' ? (folder.itemCount === 1 ? 'model' : 'models') : (folder.virtual === 'model' ? (folder.itemCount === 1 ? 'file' : 'files') : 'items')}</span></div>
       </div>
     </div>`;
   },

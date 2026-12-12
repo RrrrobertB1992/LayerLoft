@@ -4,16 +4,87 @@ const fs = require('fs');
 const path = require('path');
 
 const { get, all, run } = require('../database');
-const { LIBRARY_PATH } = require('../config');
+const { LIBRARY_PATH, STORE_PATH, DATA_DIR, UPLOADS_DIR } = require('../config');
 const { authenticate } = require('../middleware/auth');
 const { getThumbUrl } = require('../utils/modelHelpers');
+const storeBrowse = require('../utils/storeBrowse');
+const store = require('../utils/store');
+
+// Paths starting with "@store" are LayerLoft's own library, shown as category and
+// model folders (server/utils/storeBrowse.js). Every other path is a folder on disk
+// under LIBRARY_PATH, as before.
+const isStorePath = storeBrowse.isStorePath;
+
+function sendBrowseError(res, e, fallback) {
+  if (e instanceof storeBrowse.BrowseError) return res.status(e.status).json({ error: e.message });
+  console.error(`[Browse] ${fallback}:`, e);
+  return res.status(500).json({ error: fallback });
+}
+
+// LayerLoft's own folders must never be moved, deleted or shown as library folders,
+// even when they sit inside LIBRARY_PATH.
+function isInside(child, parent) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+function touchesOwnData(absPath) {
+  const p = path.resolve(absPath);
+  return [STORE_PATH, DATA_DIR, UPLOADS_DIR].some(own => {
+    const o = path.resolve(own);
+    return isInside(p, o) || (isInside(o, p) && p !== path.resolve(LIBRARY_PATH));
+  });
+}
+function isOwnDataFolder(absPath) {
+  const p = path.resolve(absPath);
+  return [STORE_PATH, DATA_DIR, UPLOADS_DIR].some(own => isInside(p, path.resolve(own)));
+}
+function guardDisk(res, ...absPaths) {
+  if (absPaths.some(touchesOwnData)) {
+    res.status(403).json({ error: 'That is LayerLoft\'s own data folder. It can\'t be changed from the folder view.' });
+    return false;
+  }
+  return true;
+}
+
+// Model ids for a list of browse paths, library paths and disk paths mixed.
+function modelIdsForPaths(paths, res) {
+  const modelIds = new Set();
+  for (const source of paths) {
+    if (isStorePath(source)) {
+      for (const id of storeBrowse.modelIdsFor(source)) modelIds.add(id);
+      continue;
+    }
+    const absPath = path.join(LIBRARY_PATH, source);
+    if (!absPath.startsWith(path.resolve(LIBRARY_PATH)) || touchesOwnData(absPath)) {
+      res.status(403).json({ error: 'Access denied' });
+      return null;
+    }
+    const likePattern = absPath + '%';
+    for (const row of all('SELECT DISTINCT model_id FROM files WHERE library_path LIKE ?', [likePattern])) {
+      if (row.model_id) modelIds.add(row.model_id);
+    }
+    for (const row of all('SELECT id FROM models WHERE library_path LIKE ?', [likePattern])) modelIds.add(row.id);
+  }
+  return modelIds;
+}
+
+function syncStoredMeta(modelIds) {
+  for (const id of modelIds) {
+    const m = get('SELECT content_hash FROM models WHERE id = ?', [id]);
+    if (m && m.content_hash) store.syncMetaFromDb(id);
+  }
+}
 
 // ─── POST /api/browse/move ───────────────────────────────────────────────────
 router.post('/move', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
     const { source, target } = req.body;
-    if (!source || !target) return res.status(400).json({ error: 'Missing source or target' });
+    if (!source || typeof target !== 'string') return res.status(400).json({ error: 'Missing source or target' });
+    if (isStorePath(source) || isStorePath(target)) {
+      return res.json({ success: true, ...storeBrowse.move(source, target) });
+    }
+    if (!target) return res.status(400).json({ error: 'Missing source or target' });
     
     const srcAbs = path.join(LIBRARY_PATH, source);
     const targetAbs = path.join(LIBRARY_PATH, target, path.basename(source));
@@ -21,6 +92,7 @@ router.post('/move', authenticate, (req, res) => {
     if (!srcAbs.startsWith(path.resolve(LIBRARY_PATH)) || !targetAbs.startsWith(path.resolve(LIBRARY_PATH))) {
       return res.status(403).json({ error: 'Access denied' });
     }
+    if (!guardDisk(res, srcAbs, targetAbs)) return;
     
     fs.renameSync(srcAbs, targetAbs);
     
@@ -30,8 +102,7 @@ router.post('/move', authenticate, (req, res) => {
     
     res.json({ success: true });
   } catch (e) {
-    console.error('[Move] Error:', e);
-    res.status(500).json({ error: 'Failed to move folder/file' });
+    sendBrowseError(res, e, 'Failed to move folder/file');
   }
 });
 
@@ -41,19 +112,22 @@ router.post('/mkdir', authenticate, (req, res) => {
   try {
     const { parentPath, folderName } = req.body;
     if (!folderName) return res.status(400).json({ error: 'Missing folder name' });
+    if (isStorePath(parentPath)) {
+      return res.json({ success: true, ...storeBrowse.mkdir(parentPath, folderName) });
+    }
     
     const fullPath = path.join(LIBRARY_PATH, parentPath || '', folderName);
     
     if (!fullPath.startsWith(path.resolve(LIBRARY_PATH))) {
       return res.status(403).json({ error: 'Access denied' });
     }
+    if (!guardDisk(res, fullPath)) return;
     
     fs.mkdirSync(fullPath, { recursive: true });
     
     res.json({ success: true });
   } catch (e) {
-    console.error('[Mkdir] Error:', e);
-    res.status(500).json({ error: 'Failed to create directory' });
+    sendBrowseError(res, e, 'Failed to create directory');
   }
 });
 
@@ -65,12 +139,17 @@ router.post('/bulk-move', authenticate, (req, res) => {
     if (!Array.isArray(paths) || typeof target !== 'string') return res.status(400).json({ error: 'Missing paths or target' });
 
     for (const source of paths) {
+      if (isStorePath(source) || isStorePath(target)) {
+        storeBrowse.move(source, target);
+        continue;
+      }
       const srcAbs = path.join(LIBRARY_PATH, source);
       const targetAbs = path.join(LIBRARY_PATH, target, path.basename(source));
       
       if (!srcAbs.startsWith(path.resolve(LIBRARY_PATH)) || !targetAbs.startsWith(path.resolve(LIBRARY_PATH))) {
         return res.status(403).json({ error: 'Access denied' });
       }
+      if (!guardDisk(res, srcAbs, targetAbs)) return;
 
       if (fs.existsSync(srcAbs)) {
         fs.renameSync(srcAbs, targetAbs);
@@ -83,8 +162,7 @@ router.post('/bulk-move', authenticate, (req, res) => {
     
     res.json({ success: true });
   } catch (e) {
-    console.error('[Bulk Move] Error:', e);
-    res.status(500).json({ error: 'Failed to bulk move' });
+    sendBrowseError(res, e, 'Failed to bulk move');
   }
 });
 
@@ -95,11 +173,20 @@ router.post('/bulk-delete', authenticate, (req, res) => {
     const { paths } = req.body;
     if (!Array.isArray(paths)) return res.status(400).json({ error: 'Missing paths' });
 
+    // Check every library path before deleting anything, so a refused one stops the lot.
     for (const source of paths) {
+      if (isStorePath(source)) storeBrowse.parse(source);
+    }
+    for (const source of paths) {
+      if (isStorePath(source)) {
+        storeBrowse.remove(source);
+        continue;
+      }
       const absPath = path.join(LIBRARY_PATH, source);
       if (!absPath.startsWith(path.resolve(LIBRARY_PATH))) {
         return res.status(403).json({ error: 'Access denied' });
       }
+      if (!guardDisk(res, absPath)) return;
       
       if (fs.existsSync(absPath)) {
         fs.rmSync(absPath, { recursive: true, force: true });
@@ -122,8 +209,7 @@ router.post('/bulk-delete', authenticate, (req, res) => {
     }
     res.json({ success: true });
   } catch (e) {
-    console.error('[Bulk Delete] Error:', e);
-    res.status(500).json({ error: 'Failed to bulk delete' });
+    sendBrowseError(res, e, 'Failed to bulk delete');
   }
 });
 
@@ -134,25 +220,8 @@ router.post('/bulk-tag', authenticate, (req, res) => {
     const { paths, tags } = req.body;
     if (!Array.isArray(paths) || !Array.isArray(tags)) return res.status(400).json({ error: 'Missing paths or tags' });
 
-    const modelIds = new Set();
-
-    for (const source of paths) {
-      const absPath = path.join(LIBRARY_PATH, source);
-      if (!absPath.startsWith(path.resolve(LIBRARY_PATH))) {
-        return res.status(403).json({ error: 'Access denied' });
-      }
-      const likePattern = absPath + '%';
-      
-      const filesModels = all('SELECT DISTINCT model_id FROM files WHERE library_path LIKE ?', [likePattern]);
-      for (const row of filesModels) {
-        if (row.model_id) modelIds.add(row.model_id);
-      }
-      
-      const mainModels = all('SELECT id FROM models WHERE library_path LIKE ?', [likePattern]);
-      for (const row of mainModels) {
-        modelIds.add(row.id);
-      }
-    }
+    const modelIds = modelIdsForPaths(paths, res);
+    if (!modelIds) return;
 
     if (modelIds.size > 0) {
       const finalTagIds = [];
@@ -175,12 +244,12 @@ router.post('/bulk-tag', authenticate, (req, res) => {
         }
         run("UPDATE models SET updated_at=datetime('now') WHERE id=?", [modelId]);
       }
+      syncStoredMeta(modelIds);
     }
 
     res.json({ success: true });
   } catch (e) {
-    console.error('[Bulk Tag] Error:', e);
-    res.status(500).json({ error: 'Failed to bulk tag' });
+    sendBrowseError(res, e, 'Failed to bulk tag');
   }
 });
 
@@ -192,34 +261,17 @@ router.post('/bulk-category', authenticate, (req, res) => {
     if (!Array.isArray(paths) || paths.length === 0) return res.status(400).json({ error: 'Missing paths' });
 
     const catVal = category_id ? Number(category_id) : null;
-    const modelIds = new Set();
-
-    for (const source of paths) {
-      const absPath = path.join(LIBRARY_PATH, source);
-      if (!absPath.startsWith(path.resolve(LIBRARY_PATH))) {
-        return res.status(403).json({ error: 'Access denied' });
-      }
-      const likePattern = absPath + '%';
-
-      const filesModels = all('SELECT DISTINCT model_id FROM files WHERE library_path LIKE ?', [likePattern]);
-      for (const row of filesModels) {
-        if (row.model_id) modelIds.add(row.model_id);
-      }
-
-      const mainModels = all('SELECT id FROM models WHERE library_path LIKE ?', [likePattern]);
-      for (const row of mainModels) {
-        modelIds.add(row.id);
-      }
-    }
+    const modelIds = modelIdsForPaths(paths, res);
+    if (!modelIds) return;
 
     for (const modelId of modelIds) {
       run("UPDATE models SET category_id=?, updated_at=datetime('now') WHERE id=?", [catVal, modelId]);
     }
+    syncStoredMeta(modelIds);
 
     res.json({ success: true, updated: modelIds.size });
   } catch (e) {
-    console.error('[Bulk Category] Error:', e);
-    res.status(500).json({ error: 'Failed to bulk update category' });
+    sendBrowseError(res, e, 'Failed to bulk update category');
   }
 });
 
@@ -227,6 +279,7 @@ router.post('/bulk-category', authenticate, (req, res) => {
 router.get('/', authenticate, (req, res) => {
   try {
     const reqPath = req.query.path || '';
+    if (isStorePath(reqPath)) return res.json(storeBrowse.list(reqPath));
     const fullPath = path.resolve(LIBRARY_PATH, reqPath);
     
     // Security: make sure we stay inside LIBRARY_PATH
@@ -265,6 +318,7 @@ router.get('/', authenticate, (req, res) => {
     
     for (const item of items) {
       if (item.name.startsWith('.')) continue; // skip hidden files
+      if (item.isDirectory() && isOwnDataFolder(path.join(fullPath, item.name))) continue;
       
       if (item.isDirectory()) {
         let itemCount = 0;
@@ -359,6 +413,13 @@ router.get('/', authenticate, (req, res) => {
     // Figure out parent path for the breadcrumb "go up" button
     const parts = reqPath.split('/').filter(Boolean);
     const parentPath = parts.length > 1 ? parts.slice(0, -1).join('/') : (parts.length === 1 ? '' : null);
+
+    // At the top, LayerLoft's own library is the first folder. When the disk library is
+    // empty, the top shows the library's categories straight away.
+    if (!reqPath && storeBrowse.storeModelCount() > 0) {
+      if (!folders.length && !files.length) return res.json(storeBrowse.list(storeBrowse.ROOT));
+      folders.unshift(storeBrowse.rootFolder());
+    }
     
     res.json({
       currentPath: reqPath,
@@ -367,8 +428,7 @@ router.get('/', authenticate, (req, res) => {
       files
     });
   } catch (e) {
-    console.error('[Browse] Error:', e);
-    res.status(500).json({ error: 'Failed to browse directory' });
+    sendBrowseError(res, e, 'Failed to browse directory');
   }
 });
 
@@ -385,7 +445,7 @@ router.get('/tree', authenticate, (req, res) => {
       catch(e) { return []; }
       
       return entries
-        .filter(e => e.isDirectory() && !e.name.startsWith('.'))
+        .filter(e => e.isDirectory() && !e.name.startsWith('.') && !isOwnDataFolder(path.join(dirPath, e.name)))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map(entry => {
           const childRel = relPath ? `${relPath}/${entry.name}` : entry.name;
@@ -398,7 +458,9 @@ router.get('/tree', authenticate, (req, res) => {
         });
     }
     
-    res.json(scanTree(LIBRARY_PATH, '', 0));
+    const nodes = scanTree(LIBRARY_PATH, '', 0);
+    if (storeBrowse.storeModelCount() > 0) nodes.unshift(storeBrowse.tree());
+    res.json(nodes);
   } catch(e) {
     console.error('[Tree] Error:', e);
     res.status(500).json({ error: 'Failed to load folder tree' });
@@ -442,6 +504,7 @@ router.get('/search', authenticate, (req, res) => {
       
       for (const item of entries) {
         if (item.name.startsWith('.')) continue;
+        if (item.isDirectory() && isOwnDataFolder(path.join(dir, item.name))) continue;
         
         const childRel = relPath ? `${relPath}/${item.name}` : item.name;
         const childFull = path.join(dir, item.name);
@@ -525,8 +588,10 @@ router.get('/search', authenticate, (req, res) => {
     }
     
     walk(LIBRARY_PATH, '');
+    folders.unshift(...storeBrowse.search(q));
     res.json({ folders, files });
   } catch(e) {
+    if (e instanceof storeBrowse.BrowseError) return res.status(e.status).json({ error: e.message });
     console.error('[Browse Search] Error:', e);
     res.status(500).json({ error: 'Failed to search library' });
   }
