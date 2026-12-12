@@ -135,6 +135,10 @@ Two scripts do the same in one command each (Node.js 18+ required):
 
 `update.sh` never touches your own commits or your `data/` folder. Uncommitted changes in tracked files are put aside with `git stash`, and the script tells you how to get them back. `start.sh` reads `PORT`, `LIBRARY_PATH` and the other settings from `.env` or the environment.
 
+### Database upgrades
+
+When a new version changes the database, it upgrades the file in `data/` by itself the first time it starts. Before it changes anything, it saves a copy next to it, named like `layerloft.db.before-migration-v1-to-v2.bak`. If an upgrade step fails, nothing from that step is kept and the server stops with a message instead of starting on a half-upgraded database. An older version refuses to open a database that a newer version has already upgraded, so when you try a pull request, use a separate `DATA_DIR` or keep the `.bak` copy to go back.
+
 ---
 
 ## Security & Privacy
