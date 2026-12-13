@@ -174,7 +174,7 @@ router.get('/', (req, res) => {
       printCounts.forEach(r => { printCountByModel[r.model_id] = r.print_count; });
 
       // Most-recent stl/3mf per model, in one pass (newest-first)
-      const previewCandidates = all(`SELECT id, model_id, filename, library_path, file_type, uploaded_at FROM files WHERE model_id IN (${placeholders}) AND file_type IN ('stl','3mf') ORDER BY uploaded_at DESC`, modelIds);
+      const previewCandidates = all(`SELECT id, model_id, filename, library_path, file_type, is_archive_entry, uploaded_at FROM files WHERE model_id IN (${placeholders}) AND file_type IN ('stl','3mf') ORDER BY uploaded_at DESC`, modelIds);
       previewCandidates.forEach(f => {
         if (f.file_type === 'stl' && !stlByModel[f.model_id]) stlByModel[f.model_id] = f;
         if (f.file_type === '3mf' && !mfByModel[f.model_id]) mfByModel[f.model_id] = f;
@@ -185,7 +185,7 @@ router.get('/', (req, res) => {
       const previewIds = [...new Set(rawModels.map(m => m.preview_file_id).filter(id => id != null && !previewFileById[id]))];
       if (previewIds.length) {
         const pPlaceholders = previewIds.map(() => '?').join(',');
-        const extraPreview = all(`SELECT id, filename, library_path, file_type FROM files WHERE id IN (${pPlaceholders}) AND file_type IN ('stl','3mf')`, previewIds);
+        const extraPreview = all(`SELECT id, filename, library_path, file_type, is_archive_entry FROM files WHERE id IN (${pPlaceholders}) AND file_type IN ('stl','3mf')`, previewIds);
         extraPreview.forEach(f => { previewFileById[f.id] = f; });
       }
     }
@@ -193,15 +193,15 @@ router.get('/', (req, res) => {
     const models = rawModels.map(m => {
       const preview = m.preview_file_id != null ? previewFileById[m.preview_file_id] : null;
       const stlFallback = stlByModel[m.id];
-      const stl_file_name = preview ? preview.filename : (stlFallback ? stlFallback.filename : null);
-      const stl_file_libpath = preview ? preview.library_path : (stlFallback ? stlFallback.library_path : null);
+      const previewFile = preview || stlFallback;
       const mfEntry = mfByModel[m.id];
 
+      // Pass the whole file row: a file inside a ZIP is streamed by its id.
       let stl_url = null;
-      if (stl_file_name) {
-        stl_url = getFileUrl({ filename: stl_file_name, library_path: stl_file_libpath });
+      if (previewFile) {
+        stl_url = getFileUrl(previewFile);
       } else if (mfEntry) {
-        stl_url = getFileUrl({ filename: mfEntry.filename, library_path: mfEntry.library_path });
+        stl_url = getFileUrl(mfEntry);
       }
       
       let thumb_url = getThumbUrl(m.thumbnail, m.library_path);
