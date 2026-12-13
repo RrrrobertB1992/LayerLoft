@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.11.0 (December 13, 2026): Two ways to restore a backup
+
+- **Restore choice ([#39](https://github.com/RrrrobertB1992/LayerLoft/pull/39)):** **Restore Database** in **Settings → System & Storage** now asks how to restore. **Database only** works as before and leaves the store alone. **Database and store info** also writes each stored model's `meta.json` again from the restored database, so names, categories and tags match the backup and `npm run rebuild` can't bring back changes the restore rolled back. Models added after the backup are moved into the store's `.restored-away` folder, together with copies of the `meta.json` files that were replaced, so nothing is deleted. **Check Library** leaves that folder out. The restore API takes `mode` (`databaseOnly`, the default, or `databaseAndStore`).
+
 ### 3.10.3 (December 13, 2026): White lights in the 3D viewer
 
 - **White lights ([#38](https://github.com/RrrrobertB1992/LayerLoft/pull/38)):** the 3D viewer and the grid previews now light models with white light, so they show their own colors. GyroidVault lit them with a cyan and a purple light over a blue-gray glow, which made white models look light blue and shifted painted, `.mtl` and vertex colors. The shine on models is now gray instead of blue-gray too. Grid pictures LayerLoft saved before this change keep the old tint until the model's picture is rendered again.

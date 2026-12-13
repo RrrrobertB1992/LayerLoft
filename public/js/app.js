@@ -1707,18 +1707,24 @@ const App = {
   async handleBackupRestore(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const confirmed = confirm(`Are you sure you want to restore "${file.name}"? This will overwrite your current database and thumbnails.`);
+    const picked = document.querySelector('input[name="restore-mode"]:checked');
+    const mode = picked ? picked.value : 'databaseOnly';
+    const what = mode === 'databaseAndStore'
+      ? 'This will overwrite your current database and thumbnails, and roll back the model info files in the store. Models added after this backup are moved into the store\'s .restored-away folder.'
+      : 'This will overwrite your current database and thumbnails. The model info files in the store are not changed.';
+    const confirmed = confirm(`Are you sure you want to restore "${file.name}"? ${what}`);
     if (!confirmed) {
       e.target.value = '';
       return;
     }
     const formData = new FormData();
+    formData.append('mode', mode);
     formData.append('backup', file);
     try {
       this.toast('Restoring backup archive...', 'info');
       const res = await API.restoreBackup(formData);
       this.toast(res.message || 'Backup restored successfully! Refreshing...', 'success');
-      setTimeout(() => window.location.reload(), 1500);
+      setTimeout(() => window.location.reload(), res.store ? 4000 : 1500);
     } catch (err) {
       this.toast(err.message || 'Failed to restore backup', 'error');
     } finally {

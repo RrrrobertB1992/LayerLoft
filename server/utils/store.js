@@ -1077,6 +1077,60 @@ function restoreFromStore({ onModel = () => {} } = {}) {
   return result;
 }
 
+/** Folder in the store where a restore puts what it rolls back, so nothing is lost. */
+const RESTORED_AWAY_DIR = '.restored-away';
+
+/**
+ * Makes the store match the database, after a database restore that rolled the
+ * library back. Every stored model the database knows gets its meta.json written
+ * again from the database, so `npm run rebuild` gives the restored names, categories
+ * and tags. A model folder the database doesn't know (added after the backup) is moved
+ * into <store>/.restored-away/<time>/models, so a rebuild can't bring it back.
+ * The meta.json files that were replaced are kept there too. Nothing is deleted.
+ */
+function matchStoreToDb() {
+  return serialised(() => matchStoreToDbNow());
+}
+
+function matchStoreToDbNow() {
+  const result = { updated: 0, movedAway: 0, failed: 0, missingFolders: 0, keptIn: null, errors: [] };
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const awayRoot = path.join(storeRoot(), RESTORED_AWAY_DIR, stamp);
+  const ensureAway = sub => {
+    const dir = path.join(awayRoot, sub);
+    fs.mkdirSync(dir, { recursive: true });
+    result.keptIn = awayRoot;
+    return dir;
+  };
+
+  const byHash = new Map(db.all('SELECT id, content_hash FROM models WHERE content_hash IS NOT NULL').map(m => [m.content_hash, m.id]));
+  const seen = new Set();
+  for (const dir of listHashDirs()) {
+    const hash = path.basename(dir);
+    seen.add(hash);
+    const modelId = byHash.get(hash);
+    try {
+      if (modelId) {
+        // Keep the meta.json being replaced, then write it again from the database.
+        fs.copyFileSync(path.join(dir, META_FILE), path.join(ensureAway('meta'), `${hash}.json`));
+        if (syncMetaFromDb(modelId)) result.updated++;
+        else throw new Error('the database does not place this model in the store');
+      } else {
+        const target = path.join(ensureAway('models'), hash.slice(0, 2), hash);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.renameSync(dir, target);
+        try { fs.rmdirSync(path.dirname(dir)); } catch (e) { /* not empty */ }
+        result.movedAway++;
+      }
+    } catch (e) {
+      result.failed++;
+      result.errors.push({ dir, error: e.message });
+    }
+  }
+  for (const hash of byHash.keys()) if (!seen.has(hash)) result.missingFolders++;
+  return result;
+}
+
 /** Every hash folder in the store that has a meta.json. */
 function listHashDirs() {
   const root = storeRoot();
@@ -1131,6 +1185,8 @@ module.exports = {
   syncMetaForModels,
   storedModelIdsWhere,
   restoreFromStore,
+  matchStoreToDb,
+  RESTORED_AWAY_DIR,
   addMissingFiles,
   META_FILE,
   storeRoot,
