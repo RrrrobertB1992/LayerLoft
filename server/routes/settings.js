@@ -4,7 +4,8 @@ const path = require('path');
 const fs = require('fs');
 const AdmZip = require('adm-zip');
 const multer = require('multer');
-const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } });
+const { MULTER_NAME_OPTIONS } = require('../middleware/upload');
+const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 }, ...MULTER_NAME_OPTIONS });
 
 const { get, all, run, saveDb, initDatabase } = require('../database');
 const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
