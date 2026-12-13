@@ -631,6 +631,33 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('Support buttons are hidden until a support link is set, and only show http(s) links', () => {
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    for (const f of ['public/index.html', 'public/js/components.js', 'public/js/app.js']) {
+      assert(!fs.readFileSync(path.join(ROOT_DIR, f), 'utf8').includes('D1D51ZGUNL'), `${f} still has GyroidVault's Ko-fi page`);
+    }
+    const card = /<a id="sidebar-support-link"[^>]*>/.exec(html);
+    assert(card && /style="display:none"/.test(card[0]) && !/href=/.test(card[0]), 'The sidebar Support card should start hidden and without a link');
+
+    const saved = App.publicConfig;
+    try {
+      App.publicConfig = {};
+      assert(!/Buy me a Coffee/.test(UI.aboutSection({ currentVersion: '3.0.0' })), 'About shows a Support button without a support link');
+      assert(!/Support LayerLoft Development/.test(UI.whatsNewModal('3.0.0', [])), 'What\'s New shows the Support box without a support link');
+
+      App.publicConfig = { support_url: 'javascript:alert(1)' };
+      assert(App.supportUrl() === '' && !/javascript:/.test(UI.aboutSection({ currentVersion: '3.0.0' })), 'A non-http support link must not be used');
+
+      App.publicConfig = { support_url: 'https://ko-fi.com/example' };
+      assert(/href="https:\/\/ko-fi\.com\/example"[^>]*>[\s\S]*?Buy me a Coffee/.test(UI.aboutSection({ currentVersion: '3.0.0' })), 'About should show the Support button with the link');
+      assert(/Support LayerLoft Development[\s\S]*href="https:\/\/ko-fi\.com\/example"/.test(UI.whatsNewModal('3.0.0', [])), 'What\'s New should show the Support box with the link');
+    } finally {
+      App.publicConfig = saved;
+    }
+    const form = UI.uiSettingsForm({ support_url: 'https://example.com/?a="b"' });
+    assert(form.includes('name="support_url"') && form.includes('value="https://example.com/?a=&quot;b&quot;"'), 'User Interface settings should have an escaped support link field');
+  });
+
   await check('Format filter resets when changing categories or navigating without format param (Issue #76 guard)', () => {
     const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
     assert(appSrc.includes("const activeFormat = params.format || 'all';"), 'renderModels must reset activeFormat to "all" when params.format is omitted');
@@ -3521,6 +3548,20 @@ async function runE2ETests() {
       const dbEntry = zip.getEntry('layerloft.db');
       assert(dbEntry !== null, 'Expected layerloft.db inside backup ZIP archive');
       assert(dbEntry.header.size > 0, 'Expected layerloft.db in backup ZIP to have non-zero size');
+    });
+
+    await check('Support link setting: empty by default, only http(s) links accepted, shown in public-config', async () => {
+      const pub = await apiReq('/api/system/public-config');
+      assert(pub.data.support_url === '', `Expected no support link by default, got ${JSON.stringify(pub.data.support_url)}`);
+      const bad = await apiReq('/api/settings/system', { method: 'POST', session: adminSession, body: { support_url: 'javascript:alert(1)' } });
+      assert(bad.status === 400, `A javascript: support link should be refused, got ${bad.status}`);
+      const viewer = await apiReq('/api/settings/system', { method: 'POST', session: viewerSession, body: { support_url: 'https://ko-fi.com/example' } });
+      assert(viewer.status === 403, `A viewer should not set the support link, got ${viewer.status}`);
+      const good = await apiReq('/api/settings/system', { method: 'POST', session: adminSession, body: { support_url: '  https://ko-fi.com/example  ' } });
+      assert(good.status === 200, `Saving a support link failed: ${good.status} ${JSON.stringify(good.data)}`);
+      assert((await apiReq('/api/system/public-config')).data.support_url === 'https://ko-fi.com/example', 'public-config should give the saved support link');
+      const cleared = await apiReq('/api/settings/system', { method: 'POST', session: adminSession, body: { support_url: '' } });
+      assert(cleared.status === 200 && (await apiReq('/api/system/public-config')).data.support_url === '', 'Clearing the support link should hide it again');
     });
 
     await check('Configurable Default Landing Page & Module Toggles (system_settings + public-config)', async () => {

@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.2.0 (December 13, 2026): Support link setting instead of GyroidVault's Ko-fi page
+
+- **Support link ([#26](https://github.com/RrrrobertB1992/LayerLoft/pull/26)):** the sidebar card, the About page button and the What's New box pointed at GyroidVault's Ko-fi page. They now open the page set under **Settings → User Interface → Support Link**, which is empty to start with, so they stay hidden until you set one. Only addresses that start with `https://` or `http://` are accepted.
+
 ### 3.1.1 (December 13, 2026): Database Backup is named for what it holds
 
 - **Database Backup ([#25](https://github.com/RrrrobertB1992/LayerLoft/pull/25)):** the Settings button "Database & Cover Image Backup" is now "Database Backup", and "Restore Database & Thumbnails" is "Restore Database". Cover images of models in the store live in the store with each model, so the `.zip` holds the database and only the pictures still in `data/uploads`. The texts on the page and in the README say so, and a restore says how many pictures it put back.
