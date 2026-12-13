@@ -232,26 +232,48 @@ function mkdir(parentPath, folderName) {
 }
 
 /**
- * Deletes what a store path points at. A model is removed from the app together with
- * its hash folder (the same as "delete from disk" on the model page). A category is
- * only removed when no model is in it, so no model is ever deleted by deleting its
- * category.
+ * Deletes what the store paths in a selection point at. A model is removed from the
+ * app together with its hash folder (the same as "delete from disk" on the model
+ * page). A category is only removed when no model is left in it, so no model is ever
+ * deleted by deleting its category; a category whose models are all in the same
+ * selection counts as empty, because they go first.
+ *
+ * The whole selection is checked before anything is deleted, so one refused path
+ * leaves every model, category and hash folder as it was.
  */
-function remove(p) {
-  const target = parse(p);
-  if (target.kind === 'model') {
-    deleteModelInternal(target.model.id, true);
-    return { deletedModels: 1 };
+function removeAll(paths) {
+  const plan = planRemove(paths);
+  for (const target of plan.models) deleteModelInternal(target.model.id, true);
+  for (const target of plan.categories) run('DELETE FROM categories WHERE id = ?', [target.category.id]);
+  return { deletedModels: plan.models.length, deletedCategories: plan.categories.length };
+}
+
+/** Checks a selection for removeAll without changing anything. Throws on the first refused path. */
+function planRemove(paths) {
+  const models = new Map();
+  const categories = new Map();
+  for (const p of paths) {
+    const target = parse(p);
+    if (target.kind === 'model') { models.set(target.model.id, target); continue; }
+    if (target.kind === 'category') {
+      if (target.category.none) throw new BrowseError(400, 'This folder holds the models without a category and can\'t be deleted.');
+      categories.set(target.category.id, target);
+      continue;
+    }
+    if (target.kind === 'root') throw new BrowseError(400, 'The library itself can\'t be deleted.');
+    throw new BrowseError(400, 'Files stay with their model. Open the model to delete one of its files.');
   }
-  if (target.kind === 'category') {
-    if (target.category.none) throw new BrowseError(400, 'This folder holds the models without a category and can\'t be deleted.');
-    const n = get('SELECT COUNT(*) AS c FROM models WHERE category_id = ?', [target.category.id]).c;
+  for (const target of categories.values()) {
+    const ids = all('SELECT id FROM models WHERE category_id = ?', [target.category.id]).map(r => r.id);
+    const n = ids.filter(id => !models.has(id)).length;
     if (n > 0) throw new BrowseError(409, `${target.category.name} still holds ${n} model${n === 1 ? '' : 's'}. Move or delete them first.`);
-    run('DELETE FROM categories WHERE id = ?', [target.category.id]);
-    return { deletedCategories: 1 };
   }
-  if (target.kind === 'root') throw new BrowseError(400, 'The library itself can\'t be deleted.');
-  throw new BrowseError(400, 'Files stay with their model. Open the model to delete one of its files.');
+  return { models: [...models.values()], categories: [...categories.values()] };
+}
+
+/** Deletes what one store path points at, with the same checks as removeAll. */
+function remove(p) {
+  return removeAll([p]);
 }
 
 /** Stored models whose name, description, category or tags match, as folders. */
@@ -286,5 +308,6 @@ module.exports = {
   move,
   mkdir,
   remove,
+  removeAll,
   search
 };

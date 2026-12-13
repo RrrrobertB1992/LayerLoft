@@ -1382,6 +1382,35 @@ async function runHashLibraryTests() {
       assert(!fs.existsSync(hashDir(mysteryHash)), 'Hash folder still exists');
     });
 
+    await check('Folders: a bulk delete that is refused deletes nothing; a category goes with its models when all of them are selected', async () => {
+      const a = await importFiles([['Bulk A/bulk_a.stl', makeStl('bulk-a', 21)]], { name: 'Bulk A', category: 'Bulk Test' });
+      const b = await importFiles([['Bulk B/bulk_b.stl', makeStl('bulk-b', 22)]], { name: 'Bulk B', category: 'Bulk Test' });
+      assert(a.data.status === 'imported' && b.data.status === 'imported', `Import failed: ${JSON.stringify([a.data, b.data])}`);
+      const cat = (await browse('@store')).data.folders.find(f => f.name === 'Bulk Test');
+      assert(cat && cat.itemCount === 2, `Expected a Bulk Test folder with 2 models: ${JSON.stringify(cat)}`);
+      const inCat = (await browse(cat.path)).data.folders;
+      const pathA = inCat.find(f => f.model_id === a.data.model_id).path;
+      const pathB = inCat.find(f => f.model_id === b.data.model_id).path;
+      const storeBefore = snapshotTree(storeDir);
+      const refused = [
+        [[pathA, cat.path], 409],
+        [[pathA, '@store'], 400],
+        [[pathA, `${pathB}/bulk_b.stl`], 400],
+        [[pathA, '@store/@none'], 400]
+      ];
+      for (const [paths, status] of refused) {
+        const res = await api('/api/browse/bulk-delete', { method: 'POST', body: { paths } });
+        assert(res.status === status, `Expected ${status} for ${paths.join(' + ')}, got ${res.status} ${JSON.stringify(res.data)}`);
+        assert((await api(`/api/models/${a.data.model_id}`)).status === 200, `Bulk Model A was deleted by a refused delete of ${paths.join(' + ')}`);
+        assert(JSON.stringify(snapshotTree(storeDir)) === JSON.stringify(storeBefore), `The store changed after a refused delete of ${paths.join(' + ')}`);
+      }
+      const all = await api('/api/browse/bulk-delete', { method: 'POST', body: { paths: [cat.path, pathA, pathA, pathB] } });
+      assert(all.status === 200, `Deleting a category with all its models failed: ${all.status} ${JSON.stringify(all.data)}`);
+      assert((await api(`/api/models/${a.data.model_id}`)).status === 404 && (await api(`/api/models/${b.data.model_id}`)).status === 404, 'The selected models still exist');
+      assert(!fs.existsSync(hashDir(a.data.hash)) && !fs.existsSync(hashDir(b.data.hash)), 'Hash folders of the selected models still exist');
+      assert(!(await api('/api/categories')).data.some(c => c.name === 'Bulk Test'), 'The emptied category was not deleted');
+    });
+
     await check('Folders: every request naming a folder on disk is refused, and nothing on disk changes', async () => {
       const diskBefore = snapshotTree(libDir);
       const refused = [

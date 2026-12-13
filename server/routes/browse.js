@@ -96,9 +96,9 @@ router.post('/bulk-delete', authenticate, (req, res) => {
     const { paths } = req.body;
     if (!Array.isArray(paths)) return res.status(400).json({ error: 'Missing paths' });
     if (!onlyLibraryPaths(res, paths)) return;
-    // Check every path before deleting anything, so a refused one stops the lot.
-    for (const source of paths) storeBrowse.parse(source);
-    for (const source of paths) storeBrowse.remove(source);
+    // removeAll checks the whole selection before deleting anything, so a refused
+    // path stops the lot and nothing is deleted.
+    storeBrowse.removeAll(paths);
     res.json({ success: true });
   } catch (e) {
     sendBrowseError(res, e, 'Failed to bulk delete');
