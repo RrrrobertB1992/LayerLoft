@@ -63,24 +63,27 @@ router.get('/:id', authenticate, (req, res) => {
       (SELECT COUNT(*) FROM print_history WHERE model_id=m.id) as print_count,
       (SELECT GROUP_CONCAT(DISTINCT file_type) FROM files WHERE model_id=m.id) as file_types,
       COALESCE(
-        (SELECT filename FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf')),
+        (SELECT filename FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf','obj')),
         (SELECT filename FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_file,
       COALESCE(
-        (SELECT library_path FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf')),
+        (SELECT library_path FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf','obj')),
         (SELECT library_path FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_library_path,
       COALESCE(
-        (SELECT id FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf')),
+        (SELECT id FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf','obj')),
         (SELECT id FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_file_id,
       COALESCE(
-        (SELECT file_type FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf')),
+        (SELECT file_type FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf','obj')),
         (SELECT file_type FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_file_type,
       (SELECT filename FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_file,
       (SELECT library_path FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_library_path,
-      (SELECT id FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_file_id
+      (SELECT id FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_file_id,
+      (SELECT filename FROM files WHERE model_id=m.id AND file_type='obj' ORDER BY uploaded_at DESC LIMIT 1) as obj_file,
+      (SELECT library_path FROM files WHERE model_id=m.id AND file_type='obj' ORDER BY uploaded_at DESC LIMIT 1) as obj_library_path,
+      (SELECT id FROM files WHERE model_id=m.id AND file_type='obj' ORDER BY uploaded_at DESC LIMIT 1) as obj_file_id
       FROM models m 
       JOIN project_models pm ON m.id=pm.model_id 
       LEFT JOIN categories c ON m.category_id=c.id 
@@ -93,6 +96,8 @@ router.get('/:id', authenticate, (req, res) => {
         stl_url = getFileUrl({ id: m.stl_file_id, filename: m.stl_file, library_path: m.stl_library_path });
       } else if (m.mf_file) {
         stl_url = getFileUrl({ id: m.mf_file_id, filename: m.mf_file, library_path: m.mf_library_path });
+      } else if (m.obj_file) {
+        stl_url = getFileUrl({ id: m.obj_file_id, filename: m.obj_file, library_path: m.obj_library_path });
       }
       // Thumbnails of library and hash-store models are stored next to the model, not in uploads.
       const thumbUrl = m.thumbnail ? getThumbUrl(m.thumbnail, m.library_path) : null;
@@ -103,7 +108,7 @@ router.get('/:id', authenticate, (req, res) => {
         // The model card loads its 3D preview from stl_file, as on the Models page.
         stl_file: stl_url,
         // The card picks the 3D loader from this: a file inside a ZIP has no extension in its URL.
-        stl_file_type: m.stl_file ? m.stl_file_type : (m.mf_file ? '3mf' : null),
+        stl_file_type: m.stl_file ? m.stl_file_type : (m.mf_file ? '3mf' : (m.obj_file ? 'obj' : null)),
         stl_url,
         has_printed: (m.print_count || 0) > 0,
         file_types: m.file_types ? m.file_types.split(',') : []
