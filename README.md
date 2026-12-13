@@ -194,6 +194,7 @@ The **Folders** page shows the store as **LayerLoft Library**: one folder per ca
 - **New Category** at the top of LayerLoft Library makes an empty category. Categories don't nest.
 - Deleting a model folder deletes the model and its store folder, after the usual confirmation.
 - A category folder can only be deleted when it is empty, so a stray click can't delete a whole category of models.
+- A bulk delete is checked as a whole first. If any selected folder can't be deleted, nothing is deleted. A category selected together with all of its models is deleted after them.
 - Bulk tag and bulk category work on library folders too, and update `meta.json`.
 - Moving or deleting single files inside a stored model is not offered. Edit the model instead.
 - Nothing on the Folders page creates, moves, renames or deletes anything on disk outside the store.
