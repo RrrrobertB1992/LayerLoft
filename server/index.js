@@ -8,7 +8,7 @@ const cookieParser = require('cookie-parser');
 const jwt = require('jsonwebtoken');
 
 // Centralized configuration and logging
-const { PORT, UPLOADS_DIR, LIBRARY_PATH, STORE_PATH } = require('./config');
+const { PORT, UPLOADS_DIR, LIBRARY_PATH, STORE_PATH, USE_LIBRARY_FOLDER } = require('./config');
 const logger = require('./utils/logger');
 
 // Global unhandled error logging for Docker / Unraid visibility
@@ -219,8 +219,10 @@ app.use((err, req, res, next) => {
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     logger.info('System', `LayerLoft running on http://0.0.0.0:${PORT}`);
-    logger.info('System', `Active library storage path: ${LIBRARY_PATH}`);
-    logger.info('System', `Hash store path: ${STORE_PATH}`);
+    logger.info('System', `Model store: ${STORE_PATH}`);
+    logger.info('System', USE_LIBRARY_FOLDER
+      ? `Library folder (scanned, USE_LIBRARY_FOLDER=true): ${LIBRARY_PATH}`
+      : `Library folder scanning is off. Models still in ${LIBRARY_PATH} are read from there until they are copied into the store.`);
     startBackgroundServices();
   });
 

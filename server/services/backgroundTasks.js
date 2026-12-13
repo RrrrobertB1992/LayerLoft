@@ -1,6 +1,6 @@
 const fs = require('fs');
 const { all, get, run, saveDb } = require('../database');
-const { LIBRARY_PATH, SYNC_BATCH_SIZE, SYNC_INTERVAL_MS, DEFAULT_SYNC_INTERVAL_HOURS } = require('../config');
+const { LIBRARY_PATH, USE_LIBRARY_FOLDER, SYNC_BATCH_SIZE, SYNC_INTERVAL_MS, DEFAULT_SYNC_INTERVAL_HOURS } = require('../config');
 const { logEvent } = require('../utils/modelHelpers');
 const logger = require('../utils/logger');
 
@@ -94,6 +94,12 @@ function setupBackgroundSync() {
     clearInterval(syncIntervalId);
     syncIntervalId = null;
   }
+  // Models live in the store; the library folder is only scanned and synced when
+  // USE_LIBRARY_FOLDER=true.
+  if (!USE_LIBRARY_FOLDER) {
+    logger.info('Sync', 'Library folder sync is off (models are kept in the store).');
+    return;
+  }
 
   const setting = get('SELECT value FROM system_settings WHERE key="auto_sync_interval"');
   const defaultHours = DEFAULT_SYNC_INTERVAL_HOURS !== undefined ? DEFAULT_SYNC_INTERVAL_HOURS : 1;
@@ -114,6 +120,10 @@ function setupBackgroundScanner() {
   if (scanIntervalId) {
     clearInterval(scanIntervalId);
     scanIntervalId = null;
+  }
+  if (!USE_LIBRARY_FOLDER) {
+    logger.info('Scanner', 'Library folder scanning is off (models are kept in the store).');
+    return;
   }
   
   const setting = get('SELECT value FROM system_settings WHERE key="auto_scan_interval"');
@@ -149,7 +159,7 @@ function startBackgroundServices() {
   const setting = get('SELECT value FROM system_settings WHERE key="auto_sync_interval"');
   const defaultHours = DEFAULT_SYNC_INTERVAL_HOURS !== undefined ? DEFAULT_SYNC_INTERVAL_HOURS : 1;
   const hours = (setting && setting.value !== undefined) ? Number(setting.value) : defaultHours;
-  if (hours > 0) {
+  if (hours > 0 && USE_LIBRARY_FOLDER) {
     setTimeout(syncLibraryWithDisk, 10000);
   }
 

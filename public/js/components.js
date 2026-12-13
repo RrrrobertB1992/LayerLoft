@@ -304,7 +304,24 @@ const UI = {
     return `New models are sorted by ${rules.rules || 0} category rules and ${rules.tagRules || 0} tag rules from <code>${this.esc(rules.path || '')}</code>. Models no rule matches go to "${this.esc(rules.unsortedCategory || 'Unsorted')}". Edit that file, then sort the unsorted models again.${err}`;
   },
 
-  folderImportForm(status = null, rules = null) {
+  adoptLibraryInfo(st) {
+    if (!st) return '';
+    const problems = (st.problems || []).length ? `
+          <details style="margin-top:6px"><summary>${st.problems.length} model(s) left where they are</summary>
+            <ul style="margin:6px 0 0 18px">${st.problems.map(p => `<li>${this.esc(p.name)}: ${this.esc(p.reason || '')}</li>`).join('')}</ul>
+          </details>` : '';
+    if (st.running) {
+      return `Copying models into the store: ${st.done} of ${st.total}${st.current ? ` (${this.esc(st.current)})` : ''}.${problems}`;
+    }
+    const last = st.finishedAt ? `<div style="margin-top:6px">Last copy: ${st.stored} copied, ${st.duplicates} already in the store, ${st.skipped} skipped, ${st.failed} failed.</div>${problems}` : '';
+    if (!st.remaining) return `Every model is in LayerLoft's own store.${last}`;
+    return `
+          ${st.remaining} model(s) still have their files outside the store (in the old library folder or in uploads).
+          Copying puts them in the store and sorts them; their tags, collections and print history stay. The old files are not changed or deleted.
+          <div style="margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" id="adopt-library-btn" onclick="App.adoptLibrary()">Copy into the store</button></div>${last}`;
+  },
+
+  folderImportForm(status = null, rules = null, adopt = null) {
     const running = status && status.running;
     const last = status && status.finishedAt ? status : null;
     const lastHtml = last ? `
@@ -329,6 +346,7 @@ const UI = {
             <button type="button" class="btn btn-secondary btn-sm" id="sort-unsorted-btn" onclick="App.sortUnsortedModels()" ${running ? 'disabled' : ''}>Sort Unsorted models</button>
           </div>
         </div>
+        ${adopt ? `<div id="adopt-library-info" style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);font-size:0.85rem;color:var(--text-secondary)">${this.adoptLibraryInfo(adopt)}</div>` : ''}
         <div class="form-actions" style="margin-top:24px">
           <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>
           <button type="button" class="btn btn-danger" id="folder-import-cancel" onclick="App.cancelFolderImport()" style="${running ? '' : 'display:none'}">Stop import</button>
@@ -1234,7 +1252,7 @@ const UI = {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><polyline points="12 11 12 17"></polyline><polyline points="9 14 12 17 15 14"></polyline></svg>
           Import Folder
         </button>
-        <button class="btn btn-primary btn-sm" id="scan-btn" onclick="App.handleScanLibrary()">
+        <button class="btn btn-primary btn-sm" id="scan-btn" onclick="App.handleScanLibrary()" style="${App.publicConfig && App.publicConfig.library_folder ? '' : 'display:none'}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
           Scan Library
         </button>
@@ -1897,6 +1915,7 @@ const UI = {
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Configure how your disk directory structures are scanned, grouped into models, and synchronized.</p>
 
+          ${App.publicConfig && App.publicConfig.library_folder ? '' : `<p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 14px;">LayerLoft keeps every model in its own store (<code>data/store</code>). Uploads, slicer sends and folder imports go there and are sorted automatically. Scanning the old library folder is turned off; set <code>USE_LIBRARY_FOLDER=true</code> to turn it back on.</p>`}
           <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Library Scan & Grouping Method</label>
           <input type="hidden" name="scan_grouping_mode" id="setting-scan-grouping-mode" value="${currentScanMode}">
           
@@ -1924,6 +1943,7 @@ const UI = {
             </div>
           </div>
 
+          <div style="${App.publicConfig && App.publicConfig.library_folder ? '' : 'display:none'}">
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 14px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px;">
               <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Auto-Scan Interval (Hours)</label>
@@ -1938,6 +1958,7 @@ const UI = {
             </div>
           </div>
 
+          </div>
           <label class="toggle-card" style="margin: 0; align-self: stretch;">
             <div class="toggle-card-main">
               <div class="toggle-card-icon">
