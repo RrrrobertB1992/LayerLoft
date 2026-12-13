@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.1.1 (December 13, 2026): Only a collection's owner can change its models
+
+- **Collection permissions ([#44](https://github.com/RrrrobertB1992/LayerLoft/pull/44)):** any signed-in user could add models to, or take models out of, any collection, including another user's private one, through the API. Now only the collection's owner and admins can. **Manage Collections** on a model only lists collections you can change and leaves the model in everyone else's; before, saving it as a normal user took the model out of other people's collections, even private ones they couldn't see. **Add to Collection** and **Copy to Collection** only list your own collections too.
+
 ### 4.1.0 (December 13, 2026): Collection buttons: select, bulk delete, add, edit, remove and copy
 
 - **Collections page ([#43](https://github.com/RrrrobertB1992/LayerLoft/pull/43)):** a search box and a sort menu (newest, name, most models). Each collection you own has a select box, and selected collections get a bar to make them public or private or delete them (the models in them stay). Cards show pictures of the models inside.

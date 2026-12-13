@@ -3978,6 +3978,48 @@ async function runE2ETests() {
       assert(editOwn.status === 200, 'User failed to edit own model');
       const delOwn = await apiReq(`/api/models/${ownModel.data.id}`, { method: 'DELETE', session: userSession });
       assert(delOwn.status === 200, 'User failed to delete own model');
+
+      // Collections: only the owner (or an admin) changes which models are in one.
+      const adminPub = await apiReq('/api/projects', { method: 'POST', session: adminSession, body: { name: 'Admin Shelf', visibility: 'public' } });
+      const ownProj = await apiReq('/api/projects', { method: 'POST', session: userSession, body: { name: 'Maker Shelf', visibility: 'public' } });
+      const pubId = adminPub.data.id;
+      const mineId = ownProj.data.id;
+      const modelsIn = async (id) => (await apiReq(`/api/projects/${id}`, { session: adminSession })).data.models.map(m => m.id);
+      await apiReq(`/api/projects/${pubId}/models`, { method: 'POST', session: adminSession, body: { model_id: createdModelId } });
+      await apiReq(`/api/projects/${projectId}/models`, { method: 'POST', session: adminSession, body: { model_id: createdModelId } });
+      const refusedCalls = [
+        ['POST', `/api/projects/${pubId}/models`, { model_id: createdModelId }],
+        ['POST', `/api/projects/${pubId}/models/bulk`, { model_ids: [createdModelId] }],
+        ['POST', `/api/projects/${pubId}/models/bulk-remove`, { model_ids: [createdModelId] }],
+        ['DELETE', `/api/projects/${pubId}/models/${createdModelId}`, undefined],
+        ['POST', `/api/projects/${projectId}/models/bulk-remove`, { model_ids: [createdModelId] }]
+      ];
+      for (const [method, url, body] of refusedCalls) {
+        const r = await apiReq(url, { method, session: userSession, body });
+        assert(r.status === 403, `Expected 403 for ${method} ${url} by another user, got ${r.status}`);
+      }
+      assert((await modelsIn(pubId)).includes(createdModelId), 'Another user took a model out of the admin\'s public collection');
+      assert((await modelsIn(projectId)).includes(createdModelId), 'Another user took a model out of the admin\'s private collection');
+      const missing = await apiReq('/api/projects/999999/models', { method: 'POST', session: userSession, body: { model_id: createdModelId } });
+      assert(missing.status === 404, `Expected 404 for a collection that doesn't exist, got ${missing.status}`);
+
+      // The user's own collection works, and Manage Collections leaves other people's collections alone.
+      const addOwn = await apiReq(`/api/projects/${mineId}/models/bulk`, { method: 'POST', session: userSession, body: { model_ids: [createdModelId] } });
+      assert(addOwn.status === 200 && (await modelsIn(mineId)).includes(createdModelId), 'The user could not add a model to their own collection');
+      const sync = await apiReq(`/api/models/${createdModelId}/projects`, { method: 'PUT', session: userSession, body: { project_ids: [] } });
+      assert(sync.status === 200, `Manage Collections failed for the user: ${sync.status}`);
+      assert(!(await modelsIn(mineId)).includes(createdModelId), 'Manage Collections did not take the model out of the user\'s own collection');
+      assert((await modelsIn(pubId)).includes(createdModelId) && (await modelsIn(projectId)).includes(createdModelId),
+        'Manage Collections by another user took the model out of the admin\'s collections');
+      const emptyPub = (await apiReq('/api/projects', { method: 'POST', session: adminSession, body: { name: 'Admin Empty Shelf', visibility: 'public' } })).data.id;
+      const syncOther = await apiReq(`/api/models/${createdModelId}/projects`, { method: 'PUT', session: userSession, body: { project_ids: [mineId, pubId, emptyPub] } });
+      assert(syncOther.status === 403 && (await modelsIn(mineId)).includes(createdModelId) && !(await modelsIn(emptyPub)).includes(createdModelId),
+        `Expected Manage Collections to add to the user's own collection and refuse the admin's one, got ${syncOther.status}`);
+      const adminSync = await apiReq(`/api/models/${createdModelId}/projects`, { method: 'PUT', session: adminSession, body: { project_ids: [projectId] } });
+      assert(adminSync.status === 200 && !(await modelsIn(pubId)).includes(createdModelId) && !(await modelsIn(mineId)).includes(createdModelId),
+        'An admin can change every collection from Manage Collections');
+      await apiReq(`/api/projects/${pubId}`, { method: 'DELETE', session: adminSession });
+      await apiReq(`/api/projects/${emptyPub}`, { method: 'DELETE', session: adminSession });
     });
 
     await check('Model Download All (.zip) stream & extraction verification (Issue #75 guard)', async () => {

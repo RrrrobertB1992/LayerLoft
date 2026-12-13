@@ -9,6 +9,18 @@ const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { getFileUrl, getThumbUrl, mtlFilesForObj, upAxisOf } = require('../utils/modelHelpers');
 
+// Only a collection's owner and admins may change which models are in it.
+// Answers the request itself and returns null when the user may not.
+function editableProject(req, res) {
+  const project = get('SELECT id, user_id, visibility FROM projects WHERE id=?', [Number(req.params.id)]);
+  if (!project) { res.status(404).json({ error: 'Collection not found' }); return null; }
+  if (req.user.role !== 'admin' && project.user_id !== req.user.id) {
+    res.status(403).json({ error: 'Only the owner of this collection or an admin can change it' });
+    return null;
+  }
+  return project;
+}
+
 // ─── GET /api/projects ────────────────────────────────────────────────────────
 router.get('/', authenticate, (req, res) => {
   try {
@@ -239,6 +251,7 @@ router.post('/bulk-visibility', authenticate, (req, res) => {
 // ─── POST /api/projects/:id/models ────────────────────────────────────────────
 router.post('/:id/models', authenticate, (req, res) => {
   try {
+    if (!editableProject(req, res)) return;
     const { model_id } = req.body;
     run('INSERT OR IGNORE INTO project_models (project_id, model_id) VALUES (?, ?)', [Number(req.params.id), Number(model_id)]);
     res.json({ success: true });
@@ -248,6 +261,7 @@ router.post('/:id/models', authenticate, (req, res) => {
 // ─── POST /api/projects/:id/models/bulk ───────────────────────────────────────
 router.post('/:id/models/bulk', authenticate, (req, res) => {
   try {
+    if (!editableProject(req, res)) return;
     const { model_ids } = req.body;
     if (!Array.isArray(model_ids)) return res.status(400).json({ error: 'model_ids array required' });
     const projectId = Number(req.params.id);
@@ -261,6 +275,7 @@ router.post('/:id/models/bulk', authenticate, (req, res) => {
 // ─── POST /api/projects/:id/models/bulk-remove ────────────────────────────────
 router.post('/:id/models/bulk-remove', authenticate, (req, res) => {
   try {
+    if (!editableProject(req, res)) return;
     const { model_ids } = req.body;
     if (!Array.isArray(model_ids)) return res.status(400).json({ error: 'model_ids array required' });
     const projectId = Number(req.params.id);
@@ -274,6 +289,7 @@ router.post('/:id/models/bulk-remove', authenticate, (req, res) => {
 // ─── DELETE /api/projects/:id/models/:modelId ─────────────────────────────────
 router.delete('/:id/models/:modelId', authenticate, (req, res) => {
   try {
+    if (!editableProject(req, res)) return;
     run('DELETE FROM project_models WHERE project_id=? AND model_id=?', [Number(req.params.id), Number(req.params.modelId)]);
     res.json({ success: true });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to remove model from project' }); }
