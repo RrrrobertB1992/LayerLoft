@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.10.3 (December 13, 2026): White lights in the 3D viewer
+
+- **White lights ([#38](https://github.com/RrrrobertB1992/LayerLoft/pull/38)):** the 3D viewer and the grid previews now light models with white light, so they show their own colors. GyroidVault lit them with a cyan and a purple light over a blue-gray glow, which made white models look light blue and shifted painted, `.mtl` and vertex colors. The shine on models is now gray instead of blue-gray too. Grid pictures LayerLoft saved before this change keep the old tint until the model's picture is rendered again.
+
 ### 3.10.2 (December 13, 2026): Versioning follows SemVer 2.0.0
 
 - **Version rules ([#37](https://github.com/RrrrobertB1992/LayerLoft/pull/37)):** the version rules in `AGENTS.md` now follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). They say what counts as LayerLoft's public API, and that changing a feature that already exists is a patch, while a new feature is minor and anything that breaks your setup is major. Nothing in the app changed.

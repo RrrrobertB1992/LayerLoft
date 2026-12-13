@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 💡 **White lights in the 3D viewer:** models show their true colors, without the blue tint GyroidVault's lights gave them.
 - ✍️ **Creator and license:** each model can note who designed it and its license, and you can search and sort by them.
 - 📏 **Sort by size:** the Models page can list the largest models first.
 - 🎨 **Painted 3MF colors:** OrcaSlicer, Bambu Studio and PrusaSlicer projects show their filament and painted colors in the 3D viewer and the grid previews.
