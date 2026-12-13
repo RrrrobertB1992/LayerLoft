@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 3.10.1 (December 13, 2026): Shared page colors and the model count
 
-- **Shared page and model count ([#36](https://github.com/RrrrobertB1992/LayerLoft/pull/36)):** the page behind a share link now shows an OBJ in the colors of its `.mtl` file and a file the way **Upright** turned it, like the model page does. On the Models page, the text beside the filters says "1 model" instead of "1 models", and the size next to it is the space the models found take (a ZIP counted once), not the whole library.
+- **Shared page and model count ([#36](https://github.com/RrrrobertB1992/LayerLoft/pull/36)):** the page behind a share link now shows an OBJ in the colors of its `.mtl` file and a file the way **Upright** turned it, like the model page does. On the Models page, the text beside the filters says "1 model" instead of "1 models" (so do collection cards, the collection names in the sidebar, the delete and move dialogs and the messages after a bulk change), and the size next to it is the space the models found take (a ZIP counted once), not the whole library.
 
 ### 3.10.0 (December 13, 2026): Creator and license fields
 

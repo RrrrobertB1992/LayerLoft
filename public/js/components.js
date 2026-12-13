@@ -1,5 +1,11 @@
 /* ─── UI Components ───────────────────────────────────────────────────── */
 const UI = {
+  /** "1 model", "2 models": a count with its word, singular for exactly one. */
+  countOf(n, word) {
+    const num = Number(n) || 0;
+    return `${num} ${num === 1 ? word : word + 's'}`;
+  },
+
   // HTML entity escaping helper
   escapeHtml(str) {
     if (str === null || str === undefined) return "";
@@ -366,7 +372,7 @@ const UI = {
     return `
       <form id="bulk-delete-form" onsubmit="App.handleBulkDelete(event)">
         <div style="margin-bottom: 20px; color: var(--text-secondary)">
-          Are you sure you want to delete <strong>${count} models</strong>?<br>
+          Are you sure you want to delete <strong>${UI.countOf(count, 'model')}</strong>?<br>
           This action cannot be undone.
         </div>
         <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
@@ -396,7 +402,7 @@ const UI = {
     return `
       <form onsubmit="App.handleBulkMove(event)">
         <div style="margin-bottom:16px;color:var(--text-secondary);font-size:0.9rem">
-          Select a category to assign to the <strong>${count || App.selectedModelIds?.length || 0} selected models</strong>:
+          Select a category to assign to the <strong>${UI.countOf(count || App.selectedModelIds?.length || 0, 'selected model')}</strong>:
         </div>
         <div class="form-group">
           <label class="form-label">Category</label>
@@ -2663,7 +2669,7 @@ const UI = {
         </div>
         <div class="model-card-body">
           <div class="model-card-title">${p.visibility === 'private' ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;color:var(--accent-purple)"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : ''}${p.name}</div>
-          <div class="model-card-meta">${p.model_count} models</div>
+          <div class="model-card-meta">${UI.countOf(p.model_count, 'model')}</div>
         </div>
       </div>`;
   },
