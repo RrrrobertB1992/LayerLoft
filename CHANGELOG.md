@@ -4,9 +4,21 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 3.1.0 (December 13, 2026): Support link setting instead of GyroidVault's Ko-fi page
+### 3.2.0 (December 13, 2026): Support link setting instead of GyroidVault's Ko-fi page
 
 - **Support link ([#26](https://github.com/RrrrobertB1992/LayerLoft/pull/26)):** the sidebar card, the About page button and the What's New box pointed at GyroidVault's Ko-fi page. They now open the page set under **Settings → User Interface → Support Link**, which is empty to start with, so they stay hidden until you set one. Only addresses that start with `https://` or `http://` are accepted.
+
+### 3.1.1 (December 13, 2026): Database Backup is named for what it holds
+
+- **Database Backup ([#25](https://github.com/RrrrobertB1992/LayerLoft/pull/25)):** the Settings button "Database & Cover Image Backup" is now "Database Backup", and "Restore Database & Thumbnails" is "Restore Database". Cover images of models in the store live in the store with each model, so the `.zip` holds the database and only the pictures still in `data/uploads`. The texts on the page and in the README say so, and a restore says how many pictures it put back.
+
+### 3.1.0 (December 13, 2026): No more empty GyroidVault categories
+
+- **Default categories ([#24](https://github.com/RrrrobertB1992/LayerLoft/pull/24)):** GyroidVault's six starter categories (Functional, Decorative, Mechanical, Figurines, Tools, Other) are no longer made for a new library, since the sorting rules make the categories LayerLoft uses. A database upgrade (migration 4) removes the ones that are still empty and still have GyroidVault's colour. A starter category that holds models, or that you recoloured, is kept. The materials (PLA, PETG, ABS, ASA, TPU) are still made. A copy of the database is saved before the upgrade, and an older LayerLoft can't open the database afterwards.
+
+### 3.0.2 (December 13, 2026): update.sh stops a running server before updating
+
+- **update.sh ([#35](https://github.com/RrrrobertB1992/LayerLoft/pull/35)):** `./update.sh` now stops a LayerLoft server that is running from the same folder before it updates, so the old server no longer keeps holding the port. It stops the server gently (SIGTERM), so the database is saved first, and waits for it to finish. It finds the server through `layerloft.pid` in the data folder (`DATA_DIR`, from the environment or `.env`), or else through the port, and only stops a process that really is LayerLoft's server. With `--start` it starts LayerLoft again after the update.
 
 ### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
 

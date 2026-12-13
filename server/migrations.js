@@ -38,6 +38,16 @@ function tableExists(db, table) {
   return !!(res.length && res[0].values.length);
 }
 
+/** The categories GyroidVault seeded into a new database, with their colours. */
+const GYROIDVAULT_DEFAULT_CATEGORIES = [
+  ['Functional', '#00d4ff'],
+  ['Decorative', '#8b5cf6'],
+  ['Mechanical', '#f59e0b'],
+  ['Figurines', '#ec4899'],
+  ['Tools', '#10b981'],
+  ['Other', '#64748b']
+];
+
 const MIGRATIONS = [
   {
     version: 1,
@@ -125,6 +135,24 @@ const MIGRATIONS = [
       `);
       db.run('CREATE INDEX idx_import_sources_hash ON import_sources(content_hash)');
     }
+  },
+  {
+    // GyroidVault seeded six categories into every new database. LayerLoft's
+    // categories come from the sorting rules, so those six only sat empty beside
+    // them. This removes each one that still has GyroidVault's name and colour and
+    // holds no models. A category with models, or one you recoloured, is kept.
+    version: 4,
+    name: 'remove-empty-default-categories',
+    up(db) {
+      for (const [name, color] of GYROIDVAULT_DEFAULT_CATEGORIES) {
+        db.run(
+          `DELETE FROM categories
+           WHERE name = ? AND lower(color) = ?
+             AND NOT EXISTS (SELECT 1 FROM models WHERE models.category_id = categories.id)`,
+          [name, color]
+        );
+      }
+    }
   }
 ];
 
@@ -211,6 +239,7 @@ function runMigrations(db, { migrations = MIGRATIONS, beforeApply = null, log = 
 
 module.exports = {
   MIGRATIONS,
+  GYROIDVAULT_DEFAULT_CATEGORIES,
   runMigrations,
   getSchemaVersion,
   latestVersion,

@@ -100,7 +100,9 @@ router.get('/system/storage', authenticate, async (req, res) => {
   }
 });
 
-// ─── 1-CLICK DATABASE & THUMBNAIL BACKUP ────────────────────────────────────
+// ─── 1-CLICK DATABASE BACKUP ────────────────────────────────────────────────
+// The database plus anything left in data/uploads. Cover images of models in
+// the store live in the store folder with the model, so the store backup holds them.
 router.get('/system/backup', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
@@ -114,7 +116,7 @@ router.get('/system/backup', authenticate, (req, res) => {
       zip.addLocalFile(DB_PATH, '', 'layerloft.db');
     }
 
-    // 3. Add uploads/thumbnails directory if it exists and has content
+    // 3. Add data/uploads (covers of models that are not in the store) if it has anything
     if (fs.existsSync(UPLOADS_DIR)) {
       const files = fs.readdirSync(UPLOADS_DIR);
       if (files.length > 0) {
@@ -192,7 +194,7 @@ router.post('/system/restore', authenticate, restoreUpload.single('backup'), asy
     await initDatabase();
 
     logger.info(`[Restore] Admin "${req.user.username}" successfully restored database and ${extractedUploadsCount} uploads from backup`);
-    res.json({ success: true, message: 'Database and thumbnails restored successfully', uploadsRestored: extractedUploadsCount });
+    res.json({ success: true, message: extractedUploadsCount ? `Database and ${extractedUploadsCount} picture${extractedUploadsCount === 1 ? '' : 's'} restored successfully` : 'Database restored successfully', uploadsRestored: extractedUploadsCount });
   } catch (err) {
     logger.error(`[Restore] Failed to restore backup: ${err.message}`);
     res.status(500).json({ error: 'Failed to restore backup archive: ' + err.message });
