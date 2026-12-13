@@ -15,12 +15,16 @@ LayerLoft now keeps every model in its own store and sorts it for you, instead o
 - ℹ️ **3MF project info:** the model page shows the title, designer, license, description and the program that saved a 3MF, the way G-code details are shown.
 - 📦 **LayerLoft's own store:** every model lives in a folder named by the SHA-256 of its main file, with its files, thumbnails and a `meta.json`. A file already in the store is never copied twice. See [Storing and organizing models](#storing-and-organizing-models).
 - 💽 **Import from a folder or USB drive:** **Import Folder** on the Models page copies the models it finds into the store. The source folder is only read, so you can unplug the drive afterwards.
-- 🗂️ **Automatic sorting:** keyword rules in `data/sorting-rules.json` give each new model a category and tags. Models no rule matches go to `Unsorted`.
+- 🗂️ **Automatic sorting:** keyword rules in `data/sorting-rules.json` give each new model a category and tags. Models no rule matches go to `Unsorted`. GyroidVault's empty starter categories, like Figurines, are gone, so the category list only holds the ones your models use.
 - 📁 **Folders view for the store:** the Folders page shows the store as LayerLoft Library, with one folder per category and one per model.
 - 🛠️ **`npm run rebuild`:** restores the models in the database from their `meta.json` files if the database is lost.
 - ⬆️ **Uploads and slicer sends go into the store too:** **Copy into the store** also brings models from a GyroidVault install into the store without changing the originals.
 - 🔒 **Your own files are never changed:** the old library folder scan and sync are gone, along with `USE_LIBRARY_FOLDER`. LayerLoft only writes to its own store, uploads and database, and never changes, moves or deletes the files you import from.
 - 🔢 **Its own version numbers:** this is LayerLoft 3.0.0, the first version with LayerLoft's own number instead of GyroidVault's 2.5.0. The number goes up with every change, and [CHANGELOG.md](CHANGELOG.md) says what each version changed.
+- 🎨 **OBJ colors:** an OBJ's `.mtl` file is kept with the model, loose or inside a ZIP, and the grid preview and 3D viewer show its colors. A `.mtl` with the same file name as the OBJ (`cube.obj` and `cube.mtl`) goes with that OBJ.
+- 🧍 **Models stand upright:** 3MF and OBJ models no longer lie on their side. For a file that is still the wrong way up, the **Upright** button in the 3D viewer turns it and remembers it.
+- 🖼️ **Cover pictures from ZIP files:** a model that comes as a ZIP gets the `thumbnail.png` (or another picture) inside it as its cover, when it has no other picture.
+- ☕ **Your own support link:** the Support buttons stay hidden until you set a page under **Settings → User Interface → Support Link**; they no longer point at GyroidVault's Ko-fi page.
 - 🔁 **Safer database upgrades:** a `.bak` copy is saved before each upgrade, and a failed upgrade stops the server instead of leaving a half-upgraded database.
 
 Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANGELOG.md](CHANGELOG.md).
@@ -54,7 +58,7 @@ Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANG
 
 ## Core Features
 
-- **3D Interactive Studio:** Smooth WebGL rendering for STL and 3MF files with isometric presets, wireframe, X-ray inspection, and 1-click thumbnail snapshot generation (`Cover`).
+- **3D Interactive Studio:** Smooth WebGL rendering for STL, 3MF and OBJ files (with the colors from an OBJ's `.mtl` file) with isometric presets, wireframe, X-ray inspection, and 1-click thumbnail snapshot generation (`Cover`).
 - **Interactive G-Code Previewer:** Inspect toolpaths layer by layer with live layer counts, Z-heights, auto-centered camera framing, and nozzle/bed temperature readouts.
 - **Scale Ready for 2TB+ Libraries:** Optimized SQLite indexing and throttled batch disk writes handle tens of thousands of models without UI lag or memory exhaustion.
 - **Moonraker & Klipper Integration:** Connect your 3D printers and upload sliced G-Code files straight to your printer with a single click.
@@ -121,6 +125,8 @@ Two scripts do the same in one command each (Node.js 18+ required):
 ./update.sh 25 --start  # update, then start
 ```
 
+`update.sh` first stops a LayerLoft server that is running from this folder, gently (SIGTERM), so it saves the database before it stops. It finds the server through `layerloft.pid` in the data folder, or else through the port, and only ever stops a process that is LayerLoft's own server: anything else is left running. If the server hasn't stopped after 30 seconds, nothing is updated. Without `--start` it reminds you to start LayerLoft again.
+
 `update.sh` never touches your own commits or your `data/` folder. Uncommitted changes in tracked files are put aside with `git stash`, and the script tells you how to get them back. `start.sh` reads `PORT`, `STORE_PATH` and the other settings from `.env` or the environment.
 
 ---
@@ -138,7 +144,7 @@ data/store/ab/<hash>/
   meta.json    name, description, category, tags and the file list
 ```
 
-Importing a file that is already in the store does not make a second copy. LayerLoft manages the store itself, so don't add, rename or change files in it by hand; use Upload or Import Folder. Set `STORE_PATH` to keep the store somewhere other than `data/store`. **Settings → System & Storage** shows the store folder in use and how much it holds. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code), then by how close it is to the top of the folder, then by name.
+Importing a file that is already in the store does not make a second copy. LayerLoft manages the store itself, so don't add, rename or change files in it by hand; use Upload or Import Folder. Set `STORE_PATH` to keep the store somewhere other than `data/store`. **Settings → System & Storage** shows the store folder in use and how much it holds. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code), then by how close it is to the top of the folder, then by name. The cover picture is a picture that came with the model, else the thumbnail saved in a G-code, 3MF or F3D file, else a picture inside a ZIP (`cover`, `thumbnail`, `thumb`, `preview` or `image` first).
 
 ### Adding models
 
@@ -230,7 +236,7 @@ The check only reads. It never deletes, moves or adds files, and never removes a
 ### Backing up
 
 - **Models:** copy the store folder (`data/store`, or your `STORE_PATH`) to your backup drive. With it, `npm run rebuild` can bring the models back even if the database is lost.
-- **Database:** **Download Backup** under **Settings → System & Storage** saves the database and custom cover images as a `.zip`, and **Restore from Backup** puts them back. It does not include model files or your sorting rules (`sorting-rules.json` in the data folder), so copy those too.
+- **Database:** **Download Backup** (under **Database Backup** in **Settings → System & Storage**) saves the database as a `.zip`, and **Restore from Backup** puts it back. Cover images of models in the store are kept in the store with each model, so the store backup holds them; the `.zip` only adds pictures still in `data/uploads`, such as the cover of a model saved without files. It does not include model files or your sorting rules (`sorting-rules.json` in the data folder), so copy those too.
 
 ### Database upgrades
 

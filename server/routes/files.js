@@ -10,7 +10,7 @@ const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny } = require('../middleware/security');
-const { getSettingBool, getZipEntryBuffer, removeOwnUpload } = require('../utils/modelHelpers');
+const { getSettingBool, getZipEntryBuffer, removeOwnUpload, upAxisOf, clearSnapshotThumbnail } = require('../utils/modelHelpers');
 
 // ─── GET /api/files/:id/stream ────────────────────────────────────────────────
 router.get('/:id/stream', (req, res, next) => {
@@ -49,6 +49,7 @@ router.get('/:id/stream', (req, res, next) => {
           '.stl': 'model/stl',
           '.3mf': 'model/3mf',
           '.obj': 'model/obj',
+          '.mtl': 'model/mtl',
           '.step': 'model/step',
           '.stp': 'model/step',
           '.f3d': 'application/octet-stream',
@@ -301,6 +302,36 @@ router.delete('/:id', authenticate, (req, res) => {
     if (file.model_hash) require('../utils/store').syncMetaFromDb(file.model_id);
     res.json({ success: true });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to delete file' }); }
+});
+
+// ─── PUT /api/files/:id/up-axis ───────────────────────────────────────────────
+// The viewer's Upright button: which axis of a 3D file points up ('y' or 'z'), for a
+// file that is the other way round from the default of its type (Y for OBJ, Z for
+// STL, 3MF and STEP). null goes back to the default. Only the database and the
+// model's meta.json change, never the file itself. The model's rendered thumbnail
+// is removed, so the grid renders it again standing the new way.
+router.put('/:id/up-axis', authenticate, (req, res) => {
+  try {
+    if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot change models' });
+    const file = get('SELECT f.*, m.user_id as model_owner, m.content_hash as model_hash FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
+    if (!file) return res.status(404).json({ error: 'File not found' });
+    if (req.user.role !== 'admin' && file.model_owner && file.model_owner !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!['stl', '3mf', 'obj', 'step'].includes(file.file_type)) return res.status(400).json({ error: 'Only a 3D model file has an up axis' });
+    const value = req.body ? req.body.up_axis : undefined;
+    if (value !== 'y' && value !== 'z' && value !== null) return res.status(400).json({ error: "up_axis must be 'y', 'z' or null" });
+
+    let metadata = {};
+    try { metadata = JSON.parse(file.metadata || '{}') || {}; } catch (e) { metadata = {}; }
+    if (typeof metadata !== 'object' || Array.isArray(metadata)) metadata = {};
+    if (value === null) delete metadata.upAxis; else metadata.upAxis = value;
+    // Saved as {} rather than NULL when empty, so meta.json drops an old upAxis too.
+    run('UPDATE files SET metadata=? WHERE id=?', [JSON.stringify(metadata), file.id]);
+
+    const model = get('SELECT * FROM models WHERE id=?', [file.model_id]);
+    const thumbnail_cleared = clearSnapshotThumbnail(model);
+    if (file.model_hash) require('../utils/store').syncMetaFromDb(file.model_id);
+    res.json({ up_axis: upAxisOf(file.id), thumbnail_cleared });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to save the up axis' }); }
 });
 
 // ─── POST /api/files/:id/send-to-printer ──────────────────────────────────────
