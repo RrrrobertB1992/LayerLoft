@@ -241,6 +241,9 @@ function registerFromMeta(hashDir, { userId = null } = {}) {
     true
   );
   const modelId = r.lastId;
+  if (meta.creator || meta.license) {
+    db.run('UPDATE models SET creator = ?, license = ? WHERE id = ?', [meta.creator || null, meta.license || null, modelId]);
+  }
   setModelTags(modelId, meta.tags);
 
   for (const f of meta.files || []) {
@@ -458,6 +461,8 @@ function syncMetaFromDb(modelId) {
   meta.description = model.description || '';
   meta.printTips = model.print_tips || '';
   meta.sourceUrl = model.source_url || '';
+  meta.creator = model.creator || '';
+  meta.license = model.license || '';
   try { meta.customMeta = JSON.parse(model.custom_meta || '{}'); } catch (e) { meta.customMeta = {}; }
   meta.category = model.category_name || null;
   meta.tags = db.all('SELECT t.name FROM tags t JOIN model_tags mt ON mt.tag_id = t.id WHERE mt.model_id = ? ORDER BY t.name', [modelId]).map(t => t.name);

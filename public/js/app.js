@@ -3246,6 +3246,8 @@ const App = {
       description: form.get('description'),
       print_tips: form.get('print_tips'),
       source_url: form.get('source_url'),
+      creator: form.get('creator') || '',
+      license: form.get('license') || '',
       category_id: form.get('category_id') || null,
       custom_meta: customMeta,
       tags,

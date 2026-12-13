@@ -581,6 +581,12 @@ const UI = {
     const printed = model.has_printed
       ? '<span class="badge badge-printed">✓ Printed</span>'
       : '<span class="badge badge-not-printed">Not printed</span>';
+    // Creator and License filter the library to models with the same value.
+    const creditSearch = (key, value) => `App.navigate('/models?search=' + encodeURIComponent(${JSON.stringify(key + ':"')} + this.dataset.value + '"'))`;
+    const creditBadge = (key, label, value) => value
+      ? `<span class="badge badge-category" style="cursor:pointer;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border)" data-value="${this.escapeHtml(String(value).replace(/"/g, ''))}" onclick="${this.escapeHtml(creditSearch(key))}" title="Show models with this ${label.toLowerCase()}">${label}: ${this.escapeHtml(value)}</span>`
+      : '';
+    const credits = creditBadge('creator', 'Creator', model.creator) + creditBadge('license', 'License', model.license);
     const cleanSourceUrl = this.safeUrl(model.source_url);
     const sourceLink = cleanSourceUrl
       ? `<a href="${this.escapeHtml(cleanSourceUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-category" style="background:var(--bg-tertiary);color:var(--accent-cyan);text-decoration:none;border:1px solid var(--border)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Source</a>`
@@ -932,11 +938,12 @@ const UI = {
             <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>Description</div></div>
             <div class="panel-body"><div class="detail-description">${this.renderMarkdown(model.description)}</div></div>
           </div>` : ''}
-          ${(tags || sourceLink) ? `
+          ${(tags || sourceLink || credits) ? `
           <div class="glass-panel" style="margin-bottom:24px">
             <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>Tags & Links</div></div>
             <div class="panel-body">
               <div style="display:flex;gap:8px;flex-wrap:wrap">
+                ${credits}
                 ${tags}
                 ${sourceLink}
               </div>
@@ -1046,6 +1053,17 @@ const UI = {
         <div class="form-group">
           <label class="form-label">Source URL (optional)</label>
           <input class="form-input" type="url" name="source_url" value="${model?.source_url || ''}" placeholder="e.g. https://www.printables.com/...">
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="form-group">
+            <label class="form-label">Creator (optional)</label>
+            <input class="form-input" type="text" name="creator" maxlength="200" value="${this.escapeHtml(model?.creator || '')}" placeholder="Who designed it">
+          </div>
+          <div class="form-group">
+            <label class="form-label">License (optional)</label>
+            <input class="form-input" type="text" name="license" maxlength="200" value="${this.escapeHtml(model?.license || '')}" placeholder="e.g. CC BY-SA 4.0" list="license-suggestions">
+            <datalist id="license-suggestions">${['CC BY 4.0', 'CC BY-SA 4.0', 'CC BY-NC 4.0', 'CC BY-NC-SA 4.0', 'CC BY-ND 4.0', 'CC BY-NC-ND 4.0', 'CC0 1.0', 'GPL 3.0', 'MIT', 'Standard Digital File License'].map(l => `<option value="${l}">`).join('')}</datalist>
+          </div>
         </div>
         <div class="form-group">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -1235,6 +1253,7 @@ const UI = {
           <option value="name">Name</option>
           <option value="prints">Most Printed</option>
           <option value="size">Size (largest first)</option>
+          <option value="creator">Creator (A to Z)</option>
         </select>
         <select class="filter-select" id="filter-limit" onchange="App.handleFilter()">
           <option value="24">24 per page</option>

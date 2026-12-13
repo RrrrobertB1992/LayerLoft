@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.2.0 (December 13, 2026): Creator and license fields
+
+- **Creator and license ([#34](https://github.com/RrrrobertB1992/LayerLoft/pull/34)):** each model has a **Creator** and a **License** field, filled in under **Edit** and shown with the tags on the model page. They are kept in the model's `meta.json`, so `npm run rebuild` brings them back. Search finds them, `creator:` and `license:` search just those fields (`creator:` still finds the user who added a model too), and the sort menu has **Creator (A to Z)**, with models that have no creator last.
+
 ### 3.1.0 (December 13, 2026): Sort by size
 
 - **Sort by size ([#33](https://github.com/RrrrobertB1992/LayerLoft/pull/33)):** the sort menu on the Models page has **Size (largest first)**, which puts the models whose files take the most space first. A ZIP counts once, not again for the files inside it. The Folders view sorts its files by size too.

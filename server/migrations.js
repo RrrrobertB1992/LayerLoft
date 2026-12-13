@@ -125,6 +125,16 @@ const MIGRATIONS = [
       `);
       db.run('CREATE INDEX idx_import_sources_hash ON import_sources(content_hash)');
     }
+  },
+  {
+    // Who designed a model and under which license it may be shared. Both are
+    // typed in on the model page, kept in meta.json and searchable.
+    version: 4,
+    name: 'creator-license',
+    up(db) {
+      addColumnIfMissing(db, 'models', 'creator', 'TEXT');
+      addColumnIfMissing(db, 'models', 'license', 'TEXT');
+    }
   }
 ];
 

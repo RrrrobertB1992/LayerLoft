@@ -1804,7 +1804,7 @@ async function runHashLibraryTests() {
         out[d.content_hash] = {
           name: d.name, description: d.description || '', category: d.category_name || null,
           tags: (d.tags || []).map(t => t.name || t).sort(), thumbnail: d.thumbnail || null,
-          printTips: d.print_tips || '', sourceUrl: d.source_url || '',
+          printTips: d.print_tips || '', sourceUrl: d.source_url || '', creator: d.creator || '', license: d.license || '',
           preview: (d.files.find(f => f.id === d.preview_file_id) || {}).original_name || null,
           files: d.files.filter(f => !f.is_archive_entry).map(f => `${f.original_name}|${f.file_type}|${f.file_size}`).sort(),
           archiveEntries: d.files.filter(f => f.is_archive_entry).length
@@ -1817,10 +1817,11 @@ async function runHashLibraryTests() {
     const binHash = sha256(makeStl('gf-bin', 13));
     const binId = sortIds['Gridfinity Bin 2x3'];
     await check('Rebuild: edits made in the app reach meta.json', async () => {
-      const put = await api(`/api/models/${binId}`, { method: 'PUT', body: { name: 'Traffic Cone XL', description: 'Edited', print_tips: '0.2 mm', source_url: 'https://example.com/cone', tags: ['NEW:road', 'NEW:orange'] } });
+      const put = await api(`/api/models/${binId}`, { method: 'PUT', body: { name: 'Traffic Cone XL', description: 'Edited', print_tips: '0.2 mm', source_url: 'https://example.com/cone', creator: 'Jane Maker', license: 'CC BY-SA 4.0', tags: ['NEW:road', 'NEW:orange'] } });
       assert(put.status === 200, `Edit failed: ${put.status}`);
       let meta = metaOf(binHash);
       assert(meta.name === 'Traffic Cone XL' && meta.description === 'Edited' && meta.printTips === '0.2 mm' && meta.sourceUrl === 'https://example.com/cone', `meta.json not updated after edit: ${JSON.stringify(meta)}`);
+      assert(meta.creator === 'Jane Maker' && meta.license === 'CC BY-SA 4.0', `Creator and license are not in meta.json: ${meta.creator} ${meta.license}`);
       assert(JSON.stringify(meta.tags) === '["orange","road"]', `Tags in meta.json: ${meta.tags}`);
 
       const cats = (await api('/api/categories')).data;
@@ -2068,6 +2069,44 @@ async function runStoreOnlyTests() {
       assert(JSON.stringify(order) === JSON.stringify([big, medium, small, zipped]), `Expected Big, Medium, Small, Zipped, got ${JSON.stringify((res.data.models || res.data).map(m => m.name))}`);
       const comp = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
       assert(/<option value="size">Size \(largest first\)<\/option>/.test(comp), 'The sort menu has no "Size (largest first)" option');
+    });
+
+    await check('Creator and license: saved, kept in meta.json, searchable with creator: and license:, and sortable A to Z', async () => {
+      const make = async (name, body) => {
+        const m = await api('/api/models', { method: 'POST', body: { name, ...body } });
+        assert(m.status === 201, `Create ${name} failed: ${m.status} ${JSON.stringify(m.data)}`);
+        return m.data.id;
+      };
+      const zed = await make('Credtest Zed', { creator: '  Zoe\nZimmer  ', license: 'CC BY 4.0' });
+      const anna = await make('Credtest Anna', { creator: 'anna arch', license: 'CC BY-NC-SA 4.0' });
+      const none = await make('Credtest None', {});
+      const d = (await api(`/api/models/${zed}`)).data;
+      assert(d.creator === 'Zoe Zimmer' && d.license === 'CC BY 4.0', `Creator should be one trimmed line: ${JSON.stringify([d.creator, d.license])}`);
+      assert((await api(`/api/models/${none}`)).data.creator === null, 'An empty creator should be stored as empty');
+      const long = await api(`/api/models/${none}`, { method: 'PUT', body: { creator: 'x'.repeat(500) } });
+      assert(long.status === 200 && (await api(`/api/models/${none}`)).data.creator.length === 200, 'A long creator should be cut to 200 characters');
+      await api(`/api/models/${none}`, { method: 'PUT', body: { creator: '' } });
+      const kept = (await api(`/api/models/${anna}`, { method: 'PUT', body: { description: 'only the description' } }));
+      assert(kept.status === 200 && (await api(`/api/models/${anna}`)).data.license === 'CC BY-NC-SA 4.0', 'An edit without license should keep it');
+
+      const up = await upload(zed, [['credtest.stl', makeStl('credtest', 4)]]);
+      assert(up.status === 201, `Upload failed: ${up.status}`);
+      const zHash = (await api(`/api/models/${zed}`)).data.content_hash;
+      const meta = readMeta(zHash);
+      assert(meta.creator === 'Zoe Zimmer' && meta.license === 'CC BY 4.0', `meta.json does not keep creator and license: ${JSON.stringify(meta)}`);
+
+      const names = async (q, extra = '') => {
+        const r = await api(`/api/models?search=${encodeURIComponent(q)}&limit=100${extra}`);
+        assert(r.status === 200, `Search ${q} failed: ${r.status}`);
+        return (r.data.models || r.data).map(m => m.name).filter(n => n.startsWith('Credtest'));
+      };
+      assert(JSON.stringify(await names('creator:"zoe zim"')) === '["Credtest Zed"]', `creator: did not find the model: ${await names('creator:"zoe zim"')}`);
+      assert(JSON.stringify(await names('license:NC-SA')) === '["Credtest Anna"]', `license: did not find the model: ${await names('license:NC-SA')}`);
+      assert(JSON.stringify(await names('anna arch')) === '["Credtest Anna"]', 'Plain search should find a model by its creator');
+      assert((await names('creator:onlyadmin')).length === 3, 'creator: should still find models by the user who added them');
+      assert(JSON.stringify(await names('Credtest', '&sort=creator')) === '["Credtest Anna","Credtest Zed","Credtest None"]', `Creator sort should be A to Z with no creator last: ${await names('Credtest', '&sort=creator')}`);
+      const comp = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
+      assert(comp.includes('<option value="creator">Creator (A to Z)</option>') && comp.includes('name="creator"') && comp.includes('name="license"'), 'The sort menu or the model form is missing creator and license');
     });
 
     await check('Store only: the Folders view shows only LayerLoft\'s library and refuses disk paths', async () => {
