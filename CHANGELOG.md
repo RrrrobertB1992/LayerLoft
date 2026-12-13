@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.10.2 (December 13, 2026): Versioning follows SemVer 2.0.0
+
+- **Version rules ([#37](https://github.com/RrrrobertB1992/LayerLoft/pull/37)):** the version rules in `AGENTS.md` now follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). They say what counts as LayerLoft's public API, and that changing a feature that already exists is a patch, while a new feature is minor and anything that breaks your setup is major. Nothing in the app changed.
+
 ### 3.10.1 (December 13, 2026): Shared page colors and the model count
 
 - **Shared page and model count ([#36](https://github.com/RrrrobertB1992/LayerLoft/pull/36)):** the page behind a share link now shows an OBJ in the colors of its `.mtl` file and a file the way **Upright** turned it, like the model page does. On the Models page, the text beside the filters says "1 model" instead of "1 models" (so do collection cards, the collection names in the sidebar, the delete and move dialogs, the messages after a bulk change and the folder count while importing a folder), and the size next to it is the space the models found take (a ZIP counted once), not the whole library. Taking a model out of a collection with its **+** button on that collection's page now takes it off the page straight away.
