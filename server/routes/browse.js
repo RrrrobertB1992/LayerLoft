@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { get, all, run } = require('../database');
-const { LIBRARY_PATH, STORE_PATH, DATA_DIR, UPLOADS_DIR } = require('../config');
+const { LIBRARY_PATH, STORE_PATH, DATA_DIR, UPLOADS_DIR, USE_LIBRARY_FOLDER } = require('../config');
 const { authenticate } = require('../middleware/auth');
 const { getThumbUrl } = require('../utils/modelHelpers');
 const storeBrowse = require('../utils/storeBrowse');
@@ -14,6 +14,32 @@ const store = require('../utils/store');
 // model folders (server/utils/storeBrowse.js). Every other path is a folder on disk
 // under LIBRARY_PATH, as before.
 const isStorePath = storeBrowse.isStorePath;
+
+// With the library folder turned off (the default), the Folders view shows only
+// LayerLoft's own library: disk paths are not listed, searched or changed.
+const LIBRARY_FOLDER_OFF = 'The library folder is turned off: LayerLoft keeps its models in its own store. Set USE_LIBRARY_FOLDER=true to show it.';
+router.use((req, res, next) => {
+  if (USE_LIBRARY_FOLDER) return next();
+  if (req.method === 'GET') {
+    if (req.path === '/' && !isStorePath(req.query.path || '')) {
+      if (!req.query.path) return authenticate(req, res, () => res.json(storeBrowse.list(storeBrowse.ROOT)));
+      return res.status(404).json({ error: LIBRARY_FOLDER_OFF });
+    }
+    if (req.path === '/tree') return authenticate(req, res, () => res.json(storeBrowse.storeModelCount() > 0 ? [storeBrowse.tree()] : []));
+    if (req.path === '/search') {
+      return authenticate(req, res, () => {
+        try {
+          res.json({ folders: storeBrowse.search((req.query.q || '').toLowerCase()), files: [] });
+        } catch (e) { sendBrowseError(res, e, 'Failed to search library'); }
+      });
+    }
+    return next();
+  }
+  const b = req.body || {};
+  const named = [b.source, b.target, b.parentPath, ...(Array.isArray(b.paths) ? b.paths : [])].filter(v => v !== undefined && v !== null);
+  if (!named.some(p => !isStorePath(String(p)))) return next();
+  authenticate(req, res, () => res.status(409).json({ error: LIBRARY_FOLDER_OFF }));
+});
 
 function sendBrowseError(res, e, fallback) {
   if (e instanceof storeBrowse.BrowseError) return res.status(e.status).json({ error: e.message });

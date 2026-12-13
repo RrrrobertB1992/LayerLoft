@@ -73,7 +73,7 @@ function getJsFiles(dir) {
 }
 
 async function runStaticAndUiChecks() {
-  console.log('\n\x1b[1m[1/4] Frontend, Buttons & Static Integrity Checks\x1b[0m');
+  console.log('\n\x1b[1m[1/5] Frontend, Buttons & Static Integrity Checks\x1b[0m');
 
   const jsFiles = [
     ...getJsFiles(path.join(ROOT_DIR, 'server')),
@@ -558,7 +558,7 @@ async function sessionFetch(baseUrl, session, endpoint, { method = 'GET', body =
 // ─── 2. DATABASE MIGRATIONS ─────────────────────────────────────────────────
 
 async function runMigrationTests() {
-  console.log('\n\x1b[1m[2/4] Database Migrations\x1b[0m');
+  console.log('\n\x1b[1m[2/5] Database Migrations\x1b[0m');
   const initSqlJs = require('sql.js');
   const SQL = await initSqlJs();
   const migrationsMod = require('../server/migrations');
@@ -774,7 +774,7 @@ function snapshotTree(dir) {
 }
 
 async function runHashLibraryTests() {
-  console.log('\n\x1b[1m[3/4] Hash Library (store, import, sorting, folders, rebuild)\x1b[0m');
+  console.log('\n\x1b[1m[3/5] Hash Library (store, import, sorting, folders, rebuild)\x1b[0m');
 
   await check('Sorting rules: the shipped rules match names by whole words, plurals, phrases and camelCase, nearest name first', () => {
     const sorting = require('../server/utils/sorting');
@@ -820,7 +820,10 @@ async function runHashLibraryTests() {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(libDir, { recursive: true });
   const port = 3495;
-  const env = { STORE_PATH: storeDir, SYNC_INTERVAL_HOURS: '0' };
+  // These checks also cover the old library folder next to the store (scanning,
+  // sync, disk folders in the Folders view), so it is turned on here. The default,
+  // with it off, is checked in [4/5].
+  const env = { STORE_PATH: storeDir, SYNC_INTERVAL_HOURS: '0', USE_LIBRARY_FOLDER: 'true' };
   let server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
   const base = server.baseUrl;
   let session;
@@ -1347,16 +1350,420 @@ async function runHashLibraryTests() {
       assert(!fs.existsSync(path.join(libDir, '@store')), 'A model created from a library folder made a folder named @store on disk');
       fs.rmSync(path.join(libDir, 'Disk Models'), { recursive: true, force: true });
     });
+
+    // ─── Rebuild from disk ───────────────────────────────────────────────
+    const rebuildScript = path.join(ROOT_DIR, 'scripts/rebuild-from-store.js');
+    const runRebuild = (...args) => {
+      try {
+        const out = execFileSync(process.execPath, [rebuildScript, ...args], {
+          cwd: ROOT_DIR, stdio: 'pipe',
+          env: { ...process.env, DATA_DIR: dataDir, LIBRARY_PATH: libDir, STORE_PATH: storeDir, NODE_ENV: 'test' }
+        });
+        return { code: 0, out: out.toString() };
+      } catch (e) {
+        return { code: e.status, out: String(e.stdout || '') + String(e.stderr || '') };
+      }
+    };
+    const snapshotModels = async () => {
+      const out = {};
+      for (const m of await listModels()) {
+        const d = (await api(`/api/models/${m.id}`)).data;
+        if (!d.content_hash) continue;
+        out[d.content_hash] = {
+          name: d.name, description: d.description || '', category: d.category_name || null,
+          tags: (d.tags || []).map(t => t.name || t).sort(), thumbnail: d.thumbnail || null,
+          printTips: d.print_tips || '', sourceUrl: d.source_url || '',
+          preview: (d.files.find(f => f.id === d.preview_file_id) || {}).original_name || null,
+          files: d.files.filter(f => !f.is_archive_entry).map(f => `${f.original_name}|${f.file_type}|${f.file_size}`).sort(),
+          archiveEntries: d.files.filter(f => f.is_archive_entry).length
+        };
+      }
+      return out;
+    };
+    const metaOf = hash => JSON.parse(fs.readFileSync(path.join(hashDir(hash), 'meta.json'), 'utf8'));
+
+    const binHash = sha256(makeStl('gf-bin', 13));
+    const binId = sortIds['Gridfinity Bin 2x3'];
+    await check('Rebuild: edits made in the app reach meta.json', async () => {
+      const put = await api(`/api/models/${binId}`, { method: 'PUT', body: { name: 'Traffic Cone XL', description: 'Edited', print_tips: '0.2 mm', source_url: 'https://example.com/cone', tags: ['NEW:road', 'NEW:orange'] } });
+      assert(put.status === 200, `Edit failed: ${put.status}`);
+      let meta = metaOf(binHash);
+      assert(meta.name === 'Traffic Cone XL' && meta.description === 'Edited' && meta.printTips === '0.2 mm' && meta.sourceUrl === 'https://example.com/cone', `meta.json not updated after edit: ${JSON.stringify(meta)}`);
+      assert(JSON.stringify(meta.tags) === '["orange","road"]', `Tags in meta.json: ${meta.tags}`);
+
+      const cats = (await api('/api/categories')).data;
+      const tools = cats.find(c => c.name === 'Tools') || (await api('/api/categories', { method: 'POST', body: { name: 'Tools' } })).data;
+      const bulk = await api('/api/models/bulk-update', { method: 'POST', body: { ids: [binId], category_id: tools.id, remove_tags: ['orange'] } });
+      assert(bulk.status === 200, `Bulk update failed: ${bulk.status}`);
+      meta = metaOf(binHash);
+      assert(meta.category === 'Tools' && JSON.stringify(meta.tags) === '["road"]', `meta.json not updated after bulk update: ${meta.category} ${meta.tags}`);
+
+      const ren = await api(`/api/categories/${tools.id}`, { method: 'PUT', body: { name: 'Road & Tools' } });
+      assert(ren.status === 200 && metaOf(binHash).category === 'Road & Tools', 'Renaming a category did not reach meta.json');
+      const roadTag = (await api('/api/tags')).data.find(t => t.name === 'road');
+      assert((await api(`/api/tags/${roadTag.id}`, { method: 'DELETE' })).status === 200, 'Tag delete failed');
+      assert(metaOf(binHash).tags.length === 0, 'Deleting a tag did not reach meta.json');
+
+      // A model with more than one file: pick its second file as the preview.
+      let multi = null;
+      for (const m of await listModels()) {
+        const d = (await api(`/api/models/${m.id}`)).data;
+        const own = d.content_hash ? d.files.filter(f => !f.is_archive_entry && f.file_type !== 'image') : [];
+        if (own.length > 1) { multi = { d, file: own.find(f => f.id !== d.preview_file_id) }; break; }
+      }
+      assert(multi, 'No stored model with two files to test the preview with');
+      assert((await api(`/api/models/${multi.d.id}/preview-file`, { method: 'PUT', body: { file_id: multi.file.id } })).status === 200, 'Setting the preview file failed');
+      const pf = metaOf(multi.d.content_hash).previewFile;
+      assert(pf && pf.endsWith(path.basename(multi.file.filename)), `previewFile not in meta.json: ${pf}`);
+    });
+
+    await check('Rebuild: refuses to run while the server is running', async () => {
+      const dbBefore = fs.readFileSync(path.join(dataDir, 'layerloft.db'));
+      const r = runRebuild();
+      assert(r.code === 1 && /is running on this data folder/.test(r.out), `Rebuild ran next to a running server: ${r.code} ${r.out}`);
+      assert(Buffer.compare(dbBefore, fs.readFileSync(path.join(dataDir, 'layerloft.db'))) === 0, 'Database changed');
+      assert(runRebuild('--nonsense').code === 2, 'An unknown option was accepted');
+    });
+
+    await check('Rebuild: after deleting the database, the rebuild restores the same model list from meta.json', async () => {
+      const before = await snapshotModels();
+      const storeBefore = snapshotTree(storeDir);
+      assert(Object.keys(before).length >= 8, `Expected the stored models from the tests above, got ${Object.keys(before).length}`);
+      await server.stop();
+      assert(!fs.existsSync(path.join(dataDir, 'layerloft.pid')), 'The server did not remove its pid file on shutdown');
+      fs.rmSync(path.join(dataDir, 'layerloft.db'));
+      const r = runRebuild();
+      assert(r.code === 0, `Rebuild failed: ${r.code} ${r.out}`);
+      const n = Object.keys(before).length;
+      assert(r.out.includes(`Found ${n} models in the store: ${n} restored, 0 already in the database, 0 failed.`), `Unexpected output: ${r.out}`);
+      assert(JSON.stringify(snapshotTree(storeDir)) === JSON.stringify(storeBefore), 'The rebuild changed the store');
+
+      server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
+      assert(server.ready, `Server did not start on the rebuilt database. Logs:\n${server.logs()}`);
+      const reg = await fetch(`${base}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'storeadmin', password: 'Password123!', email: 'store@example.com' })
+      });
+      assert(reg.status === 201 || reg.status === 200, `Register after rebuild failed: ${reg.status}`);
+      session = await loginSession(base, 'storeadmin', 'Password123!');
+      const after = await snapshotModels();
+      for (const [hash, m] of Object.entries(before)) {
+        assert(JSON.stringify(after[hash]) === JSON.stringify(m), `Model ${m.name} differs after rebuild:\nbefore ${JSON.stringify(m)}\nafter  ${JSON.stringify(after[hash])}`);
+      }
+      assert(Object.keys(after).length === n, `Rebuild made ${Object.keys(after).length} models, expected ${n}`);
+      const bin = (await listModels()).find(m => m.name === 'Traffic Cone XL');
+      const binFiles = (await api(`/api/models/${bin.id}`)).data.files.filter(f => !f.is_archive_entry);
+      for (const f of binFiles) {
+        const dl = await sessionFetch(base, session, `/api/files/${f.id}/download`, { raw: true });
+        assert(dl.status === 200 && dl.data.length === f.file_size, `${f.original_name} not served after rebuild`);
+      }
+      const top = await api('/api/browse?path=%40store');
+      assert(top.data.currentPath === '@store' && top.data.folders.some(f => f.name === 'Road & Tools' && f.itemCount === 1), `The folders view does not show the rebuilt library: ${JSON.stringify(top.data).slice(0, 400)}`);
+    });
+
+    await check('Rebuild: running it on a database that has the models adds nothing; a broken meta.json is reported and the rest restored', async () => {
+      await server.stop();
+      const again = runRebuild();
+      assert(again.code === 0 && / 0 restored, \d+ already in the database, 0 failed/.test(again.out), `Second rebuild was not a no-op: ${again.out}`);
+
+      const metaPath = path.join(hashDir(binHash), 'meta.json');
+      const good = fs.readFileSync(metaPath);
+      fs.writeFileSync(metaPath, '{ broken');
+      fs.rmSync(path.join(dataDir, 'layerloft.db'));
+      const r = runRebuild();
+      fs.writeFileSync(metaPath, good);
+      assert(r.code === 1 && /could not restore .*meta\.json|could not restore/.test(r.out) && / 1 failed\./.test(r.out), `Broken meta.json not reported: ${r.out}`);
+      assert(/\d+ restored/.test(r.out) && !/ 0 restored/.test(r.out), `The other models were not restored: ${r.out}`);
+      server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
+      assert(server.ready, 'Server did not start after the partial rebuild');
+    });
   } finally {
     await server.stop();
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
   }
 }
 
-// ─── 4. END-TO-END API, FUNCTIONAL & SECURITY TESTS ─────────────────────────
+// ─── 4. EVERYTHING IN THE STORE (library folder off, the default) ───────────
+
+async function runStoreOnlyTests() {
+  console.log('\n\x1b[1m[4/5] Everything in the store (uploads, slicer, old library folder)\x1b[0m');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-storeonly-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  const storeDir = path.join(dataDir, 'store');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const port = 3494;
+  const env = { SYNC_INTERVAL_HOURS: '0' };
+  let server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
+  const base = server.baseUrl;
+  let session;
+  const api = (endpoint, opts) => sessionFetch(base, session, endpoint, opts);
+  const hashDir = hash => path.join(storeDir, hash.slice(0, 2), hash);
+  const readMeta = hash => JSON.parse(fs.readFileSync(path.join(hashDir(hash), 'meta.json'), 'utf8'));
+  const upload = async (modelId, files) => {
+    const form = new FormData();
+    for (const [name, content] of files) form.append('files', new Blob([content]), name);
+    return api(`/api/models/${modelId}/files`, { method: 'POST', body: form });
+  };
+  const slicerSend = async (name, content) => {
+    const form = new FormData();
+    form.append('file', new Blob([content]), name);
+    return api('/api/upload-slicer', { method: 'POST', body: form });
+  };
+  const restart = async (extra = {}) => {
+    await server.stop();
+    server = await startTestServer({ dataDir, libDir, port, extraEnv: { ...env, ...extra } });
+    assert(server.ready, `Server did not restart. Logs:\n${server.logs()}`);
+    session = await loginSession(base, 'onlyadmin', 'Password123!');
+  };
+  const uploadsTemp = () => fs.readdirSync(path.join(dataDir, 'uploads')).filter(n => /^\d+-[0-9a-f]{16}\./.test(n));
+
+  const binStl = makeStl('drawer-bin', 5);
+  const binHash = sha256(binStl);
+  let binId;
+
+  try {
+    await check('Store only: by default the library folder is not created, scanned or synced', async () => {
+      assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+      const reg = await fetch(`${base}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'onlyadmin', password: 'Password123!', email: 'only@example.com' })
+      });
+      assert(reg.status === 201 || reg.status === 200, `Register failed: ${reg.status}`);
+      session = await loginSession(base, 'onlyadmin', 'Password123!');
+      assert(!fs.existsSync(libDir), 'The library folder was created although it is turned off');
+      const cfg = await api('/api/system/public-config');
+      assert(cfg.data.library_folder === false, `public-config should say library_folder false, got ${cfg.data.library_folder}`);
+      const scan = await api('/api/library/scan', { method: 'POST' });
+      assert(scan.status === 409 && /USE_LIBRARY_FOLDER/.test(scan.data.error), `Scan was not refused: ${scan.status} ${JSON.stringify(scan.data)}`);
+      const sync = await api('/api/library/sync', { method: 'POST' });
+      assert(sync.status === 409, `Sync was not refused: ${sync.status}`);
+    });
+
+    await check('Store only: a new model with uploaded files goes into the store, sorted by the rules, with no library folder', async () => {
+      const m = await api('/api/models', { method: 'POST', body: { name: 'Drawer Bin', description: 'Small bin', tags: ['NEW:mine'] } });
+      assert(m.status === 201, `Create failed: ${m.status} ${JSON.stringify(m.data)}`);
+      binId = m.data.id;
+      assert(m.data.library_path === null, `A new model got a library folder: ${m.data.library_path}`);
+      const up = await upload(binId, [['drawer_bin.stl', binStl], ['drawer_bin.png', TINY_PNG], ['drawer_bin.gcode', '; estimated printing time = 1h 2m\nG28\n']]);
+      assert(up.status === 201, `Upload failed: ${up.status} ${JSON.stringify(up.data)}`);
+      assert(Array.isArray(up.data) && up.data.length === 3, `Expected the 3 new file rows back, got ${JSON.stringify(up.data)}`);
+      const d = (await api(`/api/models/${binId}`)).data;
+      assert(d.content_hash === binHash, `Model is not in the store under the STL's hash: ${d.content_hash}`);
+      assert(d.files.every(f => f.library_path.startsWith(hashDir(binHash) + path.sep)), 'A file is not in the hash folder');
+      assert(fs.readFileSync(path.join(hashDir(binHash), 'files/drawer_bin.stl')).equals(Buffer.from(binStl)), 'STL not copied byte for byte');
+      assert(d.category_name === 'Organization & Storage', `Expected the rules to sort it into Organization & Storage, got ${d.category_name}`);
+      assert(d.tags.some(t => t.name === 'mine'), 'The tag typed in for the model was lost');
+      const meta = readMeta(binHash);
+      assert(meta.name === 'Drawer Bin' && meta.description === 'Small bin' && meta.category === 'Organization & Storage', `meta.json is wrong: ${JSON.stringify(meta)}`);
+      assert(meta.autoSorted && meta.autoSorted.matched, 'meta.json does not record the automatic sorting');
+      assert(meta.files.length === 3 && meta.thumbnail === 'files/drawer_bin.png', `meta.json files/thumbnail wrong: ${JSON.stringify(meta.files.map(f => f.path))} ${meta.thumbnail}`);
+      assert(!fs.existsSync(libDir), 'The upload wrote into the library folder');
+      assert(uploadsTemp().length === 0, `Temporary uploads were left behind: ${uploadsTemp()}`);
+      const dl = await api(`/api/files/${d.files.find(f => f.file_type === 'stl').id}/download`, { raw: true });
+      assert(dl.status === 200 && dl.data.equals(Buffer.from(binStl)), `Download of the stored STL failed: ${dl.status}`);
+    });
+
+    await check('Store only: uploading a model that is already there adds only the new files to it and keeps no empty copy', async () => {
+      const m = await api('/api/models', { method: 'POST', body: { name: 'Bin Again', tags: ['NEW:second'] } });
+      const up = await upload(m.data.id, [['bin_copy.stl', binStl], ['extra_lid.stl', makeStl('lid', 2)]]);
+      assert(up.status === 200 && up.data.duplicate === true && up.data.model_id === binId, `Expected a duplicate answer pointing at model ${binId}: ${up.status} ${JSON.stringify(up.data)}`);
+      assert(up.data.added === 1, `Expected 1 new file added, got ${up.data.added}`);
+      assert((await api(`/api/models/${m.data.id}`)).status === 404, 'The empty second model was kept');
+      const d = (await api(`/api/models/${binId}`)).data;
+      assert(d.files.some(f => f.original_name === 'extra_lid.stl'), 'The new file was not added to the existing model');
+      assert(d.files.filter(f => f.file_type === 'stl').length === 2, 'The same STL was stored twice');
+      assert(d.tags.some(t => t.name === 'second'), 'The tag typed in for the second model was not kept');
+      assert(readMeta(binHash).files.some(f => f.path === 'files/extra_lid.stl'), 'meta.json does not list the added file');
+      assert(uploadsTemp().length === 0, 'Temporary uploads were left behind');
+    });
+
+    await check('Store only: files uploaded to a stored model stay in its hash folder', async () => {
+      const up = await upload(binId, [['notes.txt', 'use 0.2 mm layers']]);
+      assert(up.status === 201, `Upload failed: ${up.status}`);
+      assert(fs.existsSync(path.join(hashDir(binHash), 'files/notes.txt')), 'notes.txt is not in the hash folder');
+    });
+
+    await check('Store only: a slicer send is stored and sorted; sending it again finds the same model', async () => {
+      const gcode = '; generated by PrusaSlicer 2.8\n; estimated printing time = 42m\nG28\nG1 Z5\n';
+      const r = await slicerSend('benchy_0.2mm_PLA.gcode', gcode);
+      assert(r.status === 201 && r.data.model_id, `Slicer send failed: ${r.status} ${JSON.stringify(r.data)}`);
+      const d = (await api(`/api/models/${r.data.model_id}`)).data;
+      assert(d.content_hash === sha256(gcode), 'The sliced file is not in the store under its hash');
+      assert(d.category_name === 'Calibration & Test Prints', `Expected the rules to sort it, got ${d.category_name}`);
+      assert(fs.readFileSync(path.join(hashDir(d.content_hash), 'files/benchy_0.2mm_PLA.gcode'), 'utf8') === gcode, 'G-code not copied exactly');
+      assert(readMeta(d.content_hash).source.kind === 'slicer', 'meta.json does not say it came from a slicer');
+      const again = await slicerSend('benchy_0.2mm_PLA.gcode', gcode);
+      assert(again.status === 200 && again.data.model_id === r.data.model_id && again.data.status === 'duplicate', `Second send: ${again.status} ${JSON.stringify(again.data)}`);
+      const notModel = await slicerSend('readme.txt', 'hello');
+      assert(notModel.status === 400, `A text file from a slicer should be refused, got ${notModel.status}`);
+      assert(!fs.existsSync(libDir), 'The slicer send wrote into the library folder');
+      assert(uploadsTemp().length === 0, 'Temporary uploads were left behind');
+    });
+
+    await check('Store only: the Folders view shows only LayerLoft\'s library and refuses disk paths', async () => {
+      const root = await api('/api/browse');
+      assert(root.status === 200 && root.data.currentPath === '@store', `Root is not the store: ${JSON.stringify(root.data).slice(0, 200)}`);
+      assert(root.data.folders.some(f => f.name === 'Organization & Storage'), 'Category folder missing at the root');
+      assert((await api('/api/browse?path=Some%20Folder')).status === 404, 'A disk path was listed');
+      assert((await api('/api/browse/mkdir', { method: 'POST', body: { parentPath: '', folderName: 'x' } })).status === 409, 'mkdir on disk was not refused');
+      const tree = await api('/api/browse/tree');
+      assert(tree.data.length === 1 && tree.data[0].path === '@store', `Tree shows more than the store: ${JSON.stringify(tree.data)}`);
+      const search = await api('/api/browse/search?q=drawer');
+      assert(search.data.folders.some(f => f.name.includes('Drawer Bin')), 'Search did not find the stored model');
+    });
+
+    // An install that used GyroidVault's library folder: scan it once with the folder on.
+    const oldHook = makeStl('desk-hook', 6);
+    const oldLib = {
+      'Office/Desk Hook/hook.stl': oldHook,
+      'Office/Desk Hook/hook.png': TINY_PNG,
+      'Office/Desk Hook/parts/screw.stl': makeStl('screw', 2),
+      'Old Bin/bin.stl': binStl,
+      'Gone/gone.stl': makeStl('gone', 3)
+    };
+    let hookId;
+    await check('Old library folder: models scanned there keep working after the folder is turned off', async () => {
+      for (const [rel, content] of Object.entries(oldLib)) {
+        fs.mkdirSync(path.dirname(path.join(libDir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(libDir, rel), content);
+      }
+      await restart({ USE_LIBRARY_FOLDER: 'true' });
+      const scan = await api('/api/library/scan', { method: 'POST' });
+      assert(scan.status === 200, `Scan did not start: ${scan.status}`);
+      for (let i = 0; i < 100; i++) {
+        const st = await api('/api/library/scan/status');
+        if (!st.data.isScanning) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const models = (await api('/api/models?limit=500')).data.models;
+      const hook = models.find(m => m.name === 'Desk Hook');
+      assert(hook && !hook.content_hash, `Desk Hook was not scanned as a library model: ${JSON.stringify(models.map(m => m.name))}`);
+      hookId = hook.id;
+      await api(`/api/models/${hookId}`, { method: 'PUT', body: { tags: ['NEW:keepme'] } });
+      const proj = await api('/api/projects', { method: 'POST', body: { name: 'Desk Stuff', visibility: 'private' } });
+      await api(`/api/models/${hookId}/projects`, { method: 'PUT', body: { project_ids: [proj.data.id] } });
+      await api(`/api/models/${hookId}/prints`, { method: 'POST', body: { notes: 'printed fine' } });
+      fs.rmSync(path.join(libDir, 'Gone/gone.stl'));
+
+      await restart();
+      const st = await api('/api/store/adopt-library/status');
+      assert(st.status === 200 && st.data.remaining === 3, `Expected 3 models outside the store, got ${JSON.stringify(st.data)}`);
+      const dl = await api(`/api/files/${(await api(`/api/models/${hookId}`)).data.files.find(f => f.original_name === 'hook.stl' || f.filename === 'hook.stl').id}/download`, { raw: true });
+      assert(dl.status === 200 && dl.data.equals(Buffer.from(oldHook)), 'A library model could not be downloaded with the folder turned off');
+    });
+
+    await check('Old library folder: "Copy into the store" copies its models in, keeping ids, tags, collections and prints, and leaves the old files alone', async () => {
+      const before = {};
+      for (const rel of Object.keys(oldLib)) if (fs.existsSync(path.join(libDir, rel))) before[rel] = sha256(fs.readFileSync(path.join(libDir, rel)));
+      const start = await api('/api/store/adopt-library', { method: 'POST' });
+      assert(start.status === 202, `Copy did not start: ${start.status} ${JSON.stringify(start.data)}`);
+      let st;
+      for (let i = 0; i < 100; i++) {
+        st = (await api('/api/store/adopt-library/status')).data;
+        if (!st.running) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      assert(st.stored === 1 && st.duplicates === 1 && st.skipped === 1 && st.failed === 0, `Unexpected result: ${JSON.stringify(st)}`);
+      assert(st.problems.some(p => p.name === 'Old Bin' && /already in the store/.test(p.reason)), 'The duplicate was not reported');
+      assert(st.problems.some(p => p.name === 'Gone' && /can't be read/.test(p.reason)), 'The model with a missing file was not reported');
+      assert(st.remaining === 2, `Expected the 2 problem models to stay outside the store, got ${st.remaining}`);
+
+      const d = (await api(`/api/models/${hookId}`)).data;
+      const h = sha256(oldHook);
+      assert(d.id === hookId && d.content_hash === h, `Desk Hook was not moved into the store under its own id: ${d.id} ${d.content_hash}`);
+      assert(d.files.length === 3 && d.files.every(f => f.library_path.startsWith(hashDir(h) + path.sep)), 'Not every file points into the store');
+      assert(fs.existsSync(path.join(hashDir(h), 'files/parts/screw.stl')), 'The subfolder structure was not kept');
+      assert(d.tags.some(t => t.name === 'keepme'), 'A tag was lost');
+      assert(d.projects && d.projects.some(p => p.name === 'Desk Stuff'), 'The collection was lost');
+      assert(d.category_name && d.category_name !== 'Unsorted' && readMeta(h).autoSorted, `Expected the rules to sort it, got ${d.category_name}`);
+      const prints = d.prints || d.print_history || [];
+      assert(prints.length === 1, `The print history was lost: ${JSON.stringify(prints)}`);
+      for (const [rel, sum] of Object.entries(before)) {
+        assert(fs.existsSync(path.join(libDir, rel)) && sha256(fs.readFileSync(path.join(libDir, rel))) === sum, `${rel} in the old library folder was changed or removed`);
+      }
+      const old = (await api('/api/models?limit=500')).data.models.find(m => m.name === 'Old Bin');
+      assert(old && !old.content_hash, 'The duplicate old model was changed');
+      assert(readMeta(h).tags.includes('keepme'), 'meta.json does not have the tags');
+    });
+
+    await check('Old library folder: with the folder turned on again, a rescan does not add copied models a second time', async () => {
+      const clip = makeStl('new-clip', 4);
+      fs.mkdirSync(path.join(libDir, 'Office/New Clip'), { recursive: true });
+      fs.writeFileSync(path.join(libDir, 'Office/New Clip/clip.stl'), clip);
+      const countBefore = (await api('/api/models?limit=500')).data.models.length;
+      await restart({ USE_LIBRARY_FOLDER: 'true' });
+      const scan = await api('/api/library/scan', { method: 'POST' });
+      assert(scan.status === 200, `Scan did not start: ${scan.status}`);
+      for (let i = 0; i < 100; i++) {
+        const st = await api('/api/library/scan/status');
+        if (!st.data.isScanning) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const models = (await api('/api/models?limit=500')).data.models;
+      const hooks = models.filter(m => m.name === 'Desk Hook');
+      assert(hooks.length === 1 && hooks[0].id === hookId, `Desk Hook was added again by the rescan: ${JSON.stringify(hooks.map(m => m.id))}`);
+      assert(models.some(m => m.name === 'New Clip' && !m.content_hash), 'A new file in the library folder was not scanned');
+      assert(models.length === countBefore + 1, `Expected only New Clip to be added, got ${models.length - countBefore} new models: ${JSON.stringify(models.map(m => m.name))}`);
+      const d = (await api(`/api/models/${hookId}`)).data;
+      assert(d.files.length === 3 && d.files.every(f => f.library_path.startsWith(hashDir(sha256(oldHook)) + path.sep)), 'The rescan changed the stored Desk Hook');
+      await restart();
+    });
+
+    await check('Store only: when copying into the store fails, the model and its files stay as they were', async () => {
+      // A file where the store's folder for this hash should go makes the copy fail.
+      const goneStl = oldLib['Gone/gone.stl'];
+      fs.writeFileSync(path.join(libDir, 'Gone/gone.stl'), goneStl);
+      const block = path.join(storeDir, sha256(goneStl).slice(0, 2));
+      fs.writeFileSync(block, 'not a folder');
+      const gone = (await api('/api/models?limit=500')).data.models.find(m => m.name === 'Gone');
+      const up = await upload(gone.id, [['gone_notes.txt', 'keep me']]);
+      assert(up.status >= 400, `Upload should fail while the store folder is blocked, got ${up.status}`);
+      let d = (await api(`/api/models/${gone.id}`)).data;
+      assert(!d.content_hash && d.files.length === 1 && d.files[0].library_path === path.join(libDir, 'Gone/gone.stl'), `The model changed after a failed copy: ${JSON.stringify(d.files)}`);
+      const dl = await api(`/api/files/${d.files[0].id}/download`, { raw: true });
+      assert(dl.status === 200 && dl.data.equals(Buffer.from(goneStl)), 'The file can no longer be downloaded after a failed copy');
+      assert(!fs.readdirSync(path.join(storeDir, '.staging')).length, 'A half-copied model was left in the staging folder');
+      assert(uploadsTemp().length === 0, 'Temporary uploads were left behind');
+      fs.rmSync(block);
+      const again = await upload(gone.id, [['gone_notes.txt', 'keep me']]);
+      assert(again.status === 201, `Upload after unblocking failed: ${again.status} ${JSON.stringify(again.data)}`);
+      d = (await api(`/api/models/${gone.id}`)).data;
+      assert(d.content_hash === sha256(goneStl) && d.files.length === 2, 'The retry did not store the model with both files');
+      assert(fs.existsSync(path.join(libDir, 'Gone/gone.stl')), 'The old file was removed');
+    });
+
+    await check('Old library folder: an adopted model survives a database rebuild from the store', async () => {
+      await server.stop();
+      fs.rmSync(path.join(dataDir, 'layerloft.db'));
+      const out = execFileSync(process.execPath, [path.join(ROOT_DIR, 'scripts/rebuild-from-store.js')], {
+        cwd: ROOT_DIR, stdio: 'pipe', env: { ...process.env, DATA_DIR: dataDir, LIBRARY_PATH: libDir, NODE_ENV: 'test' }
+      }).toString();
+      assert(/ 0 failed\./.test(out), `Rebuild reported failures: ${out}`);
+      server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
+      // The rebuilt database has no users yet.
+      await fetch(`${base}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'onlyadmin', password: 'Password123!', email: 'only@example.com' })
+      });
+      session = await loginSession(base, 'onlyadmin', 'Password123!');
+      const models = (await api('/api/models?limit=500')).data.models;
+      const hook = models.find(m => m.name === 'Desk Hook');
+      assert(hook && hook.content_hash === sha256(oldHook), 'Desk Hook was not restored');
+      const d = (await api(`/api/models/${hook.id}`)).data;
+      assert(d.files.length === 3 && d.tags.some(t => t.name === 'keepme'), `Restored Desk Hook is incomplete: ${d.files.length} files, tags ${JSON.stringify(d.tags)}`);
+    });
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
+// ─── 5. END-TO-END API, FUNCTIONAL & SECURITY TESTS ─────────────────────────
 
 async function runE2ETests() {
-  console.log('\n\x1b[1m[4/4] End-to-End API, Functional & Security Tests\x1b[0m');
+  console.log('\n\x1b[1m[5/5] End-to-End API, Functional & Security Tests\x1b[0m');
 
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-test-'));
   const tmpDataDir = path.join(tmpRoot, 'data');
@@ -1374,6 +1781,8 @@ async function runE2ETests() {
       PORT: String(testPort),
       DATA_DIR: tmpDataDir,
       LIBRARY_PATH: tmpLibDir,
+      // GyroidVault's library scanner checks below need the library folder turned on.
+      USE_LIBRARY_FOLDER: 'true',
       NODE_ENV: 'test'
     },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -2911,6 +3320,7 @@ async function runE2ETests() {
   await runStaticAndUiChecks();
   await runMigrationTests();
   await runHashLibraryTests();
+  await runStoreOnlyTests();
   await runE2ETests();
   const elapsed = ((Date.now() - start) / 1000).toFixed(2);
 

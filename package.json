@@ -10,7 +10,8 @@
     "seed:demo": "node scripts/seed-demo-data.js",
     "seed:restore": "node scripts/seed-demo-data.js --restore",
     "import:models": "node scripts/import-user-models.js",
-    "mcp": "node scripts/mcp-server.js"
+    "mcp": "node scripts/mcp-server.js",
+    "rebuild": "node scripts/rebuild-from-store.js"
   },
   "keywords": [
     "3d-printing",
