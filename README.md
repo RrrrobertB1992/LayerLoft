@@ -120,6 +120,8 @@ Two scripts do the same in one command each (Node.js 18+ required):
 ./update.sh 25 --start  # update, then start
 ```
 
+`update.sh` first stops a LayerLoft server that is running from this folder, gently (SIGTERM), so it saves the database before it stops. It finds the server through `layerloft.pid` in the data folder, or else through the port, and only ever stops a process that is LayerLoft's own server: anything else is left running. If the server hasn't stopped after 30 seconds, nothing is updated. Without `--start` it reminds you to start LayerLoft again.
+
 `update.sh` never touches your own commits or your `data/` folder. Uncommitted changes in tracked files are put aside with `git stash`, and the script tells you how to get them back. `start.sh` reads `PORT`, `STORE_PATH` and the other settings from `.env` or the environment.
 
 ---
