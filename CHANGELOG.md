@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### December 13, 2026: the store is the only library
+
+- **No more library folder scan ([#16](https://github.com/RrrrobertB1992/LayerLoft/pull/16)):** the GyroidVault library folder scan and sync, the **Scan Library** button, their interval settings, `USE_LIBRARY_FOLDER` and the Folders page's moves, renames and deletes on disk are gone. LayerLoft only writes to its own store, uploads and database, and never changes, moves or deletes your own files. Models still in an old library folder are read from there until **Copy into the store** copies them.
+
 ### December 12, 2026: models in LayerLoft's own store
 
 LayerLoft now keeps every model in its own store and sorts it automatically, instead of scanning a library folder the way GyroidVault did.

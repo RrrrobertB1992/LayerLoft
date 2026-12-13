@@ -8,7 +8,7 @@ const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate, requireUploader } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny, safeUrl } = require('../middleware/security');
-const { getFileUrl, getThumbUrl, deleteModelInternal, getZipEntryBuffer, getSettingBool } = require('../utils/modelHelpers');
+const { getFileUrl, getThumbUrl, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
 
 // ─── GET /api/models ──────────────────────────────────────────────────────────
 router.get('/', (req, res) => {
@@ -938,7 +938,8 @@ router.post('/:id/thumbnail', authenticate, upload.single('thumbnail'), (req, re
     if (!model) return res.status(404).json({ error: 'Model not found' });
     if (req.user.role !== 'admin' && model.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
-    if (model.thumbnail) { const p = path.join(UPLOADS_DIR, model.thumbnail); if (fs.existsSync(p)) fs.unlinkSync(p); }
+    // Only an old thumbnail LayerLoft put in data/uploads is deleted, never an image of yours.
+    if (model.thumbnail) removeOwnUpload(model.thumbnail);
     if (model.content_hash && model.library_path && fs.existsSync(model.library_path)) {
       // Keep the thumbnail with the model in the hash store, so a rebuild finds it.
       const thumbsDir = path.join(model.library_path, 'thumbs');

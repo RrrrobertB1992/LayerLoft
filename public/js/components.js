@@ -365,7 +365,8 @@ const UI = {
         <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
           <label class="form-checkbox" style="color: #ef4444; font-weight: 600; margin: 0">
             <input type="checkbox" name="delete_disk"> 
-            Also permanently delete physical files from disk
+            Also delete LayerLoft's copies in the store
+            <span style="display:block;font-weight:400;font-size:0.75rem;color:var(--text-muted);margin-top:4px">Files outside the store, like the originals you imported from, are never deleted.</span>
           </label>
         </div>
         <div class="form-actions" style="margin-top: 24px">
@@ -1153,7 +1154,8 @@ const UI = {
         <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
           <label class="form-checkbox" style="color: #ef4444; font-weight: 600; margin: 0">
             <input type="checkbox" name="delete_disk"> 
-            Also permanently delete physical files from disk
+            Also delete LayerLoft's copies in the store
+            <span style="display:block;font-weight:400;font-size:0.75rem;color:var(--text-muted);margin-top:4px">Files outside the store, like the originals you imported from, are never deleted.</span>
           </label>
         </div>
         <div class="form-actions" style="margin-top: 24px">
@@ -1173,7 +1175,8 @@ const UI = {
         <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
           <label class="form-checkbox" style="color: #ef4444; font-weight: 600; margin: 0">
             <input type="checkbox" name="delete_disk"> 
-            Also permanently delete physical file from disk
+            Also delete LayerLoft's copy in the store
+            <span style="display:block;font-weight:400;font-size:0.75rem;color:var(--text-muted);margin-top:4px">Files outside the store, like the originals you imported from, are never deleted.</span>
           </label>
         </div>
         <div class="form-actions" style="margin-top: 24px">
@@ -1252,13 +1255,9 @@ const UI = {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><polyline points="12 11 12 17"></polyline><polyline points="9 14 12 17 15 14"></polyline></svg>
           Import Folder
         </button>
-        <button class="btn btn-secondary btn-sm" id="check-library-btn" onclick="App.checkLibrary()" title="Check that every file in LayerLoft's library is still in the store" style="${App.publicConfig && App.publicConfig.library_folder ? 'display:none' : ''}">
+        <button class="btn btn-secondary btn-sm" id="check-library-btn" onclick="App.checkLibrary()" title="Check that every file in LayerLoft's library is still in the store">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
           Check Library
-        </button>
-        <button class="btn btn-primary btn-sm" id="scan-btn" onclick="App.handleScanLibrary()" style="${App.publicConfig && App.publicConfig.library_folder ? '' : 'display:none'}">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
-          Scan Library
         </button>
         <div class="format-filter-bar" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid var(--border);flex-wrap:wrap">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -1920,9 +1919,7 @@ const UI = {
         ${row('Store folder', `<code>${this.escapeHtml(info.store_path)}</code>`)}
         ${row('Store size', `${this.formatSize(store.bytes || 0)} in ${store.files || 0} file${store.files === 1 ? '' : 's'}, ${store.models || 0} model${store.models === 1 ? '' : 's'}`)}
         ${row('Data folder', `<code>${this.escapeHtml(info.data_dir)}</code> (database ${this.formatSize(info.database_bytes || 0)})`)}
-        ${row('Library folder', info.library_folder
-          ? `<code>${this.escapeHtml(info.library_path)}</code> (scanned, because <code>USE_LIBRARY_FOLDER=true</code>)`
-          : 'Off. Set <code>USE_LIBRARY_FOLDER=true</code> to scan a library folder the way GyroidVault did.')}
+        ${info.old_library_path ? row('Old library folder', `<code>${this.escapeHtml(info.old_library_path)}</code> (only read, for <strong>Copy into the store</strong>; never changed)`) : ''}
         <div style="font-size:0.725rem;color:var(--text-muted);margin-top:6px">LayerLoft manages the store folder itself. Don't add, rename or change files in it by hand; use Upload or Import Folder. Set <code>STORE_PATH</code> or <code>DATA_DIR</code> before starting LayerLoft to keep the store somewhere else.</div>
       </div>`;
   },
@@ -1972,7 +1969,6 @@ const UI = {
   systemSettingsForm(config = {}) {
     config = config || {};
     const currentScanMode = config.scan_grouping_mode || 'folder';
-    const libraryFolderOn = !!(App.publicConfig && App.publicConfig.library_folder);
 
     return `
       <form onsubmit="App.handleSaveSystemSettings(event)" class="form-grid">
@@ -1982,7 +1978,7 @@ const UI = {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             Model Store & Import
           </h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">The store is LayerLoft's library: it keeps its own copy of every model there and manages the folder itself. Uploads, slicer sends and Import Folder copy models there and sort them automatically. The folders you import from are only read, never changed.</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">The store is LayerLoft's library: it keeps its own copy of every model there and manages the folder itself. Uploads, slicer sends and Import Folder copy models there and sort them automatically. LayerLoft never changes, moves or deletes the files in the folders you import from, or in an old GyroidVault library folder.</p>
 
           <div id="system-storage-info" style="margin-bottom: 16px;">${this.storageInfo(null)}</div>
 
@@ -1999,7 +1995,7 @@ const UI = {
           </div>
 
           <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Import Folder Grouping</label>
-          <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 8px;">How <strong>Import Folder</strong> turns the files in the folder you import into models${libraryFolderOn ? ', and how the library folder is scanned' : ''}.</span>
+          <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 8px;">How <strong>Import Folder</strong> turns the files in the folder you import into models.</span>
           <input type="hidden" name="scan_grouping_mode" id="setting-scan-grouping-mode" value="${currentScanMode}">
           
           <div class="view-mode-selector-grid" style="margin-bottom: 16px;">
@@ -2026,22 +2022,6 @@ const UI = {
             </div>
           </div>
 
-          <div style="${libraryFolderOn ? '' : 'display:none'}">
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 14px;">
-            <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px;">
-              <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Library Folder Scan Interval (Hours)</label>
-              <input type="number" name="auto_scan_interval" value="${config.auto_scan_interval !== undefined ? config.auto_scan_interval : 24}" min="0" max="168" class="form-input" style="width: 100%; margin-top: 6px;">
-              <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Periodically scan the library folder for new files & folders. Set to 0 to disable. Default is 24h.</span>
-            </div>
-
-            <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px;">
-              <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Library Folder Sync Interval (Hours)</label>
-              <input type="number" name="auto_sync_interval" value="${config.auto_sync_interval !== undefined ? config.auto_sync_interval : 1}" min="0" max="168" class="form-input" style="width: 100%; margin-top: 6px;">
-              <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Check the library folder against the disk & remove entries for deleted files. Set to 0 to disable (spins down NAS/HDDs). Default is 1h.</span>
-            </div>
-          </div>
-
-          </div>
           <label class="toggle-card" style="margin: 0; align-self: stretch;">
             <div class="toggle-card-main">
               <div class="toggle-card-icon">

@@ -17,7 +17,8 @@ LayerLoft now keeps every model in its own store and sorts it for you, instead o
 - 🗂️ **Automatic sorting:** keyword rules in `data/sorting-rules.json` give each new model a category and tags. Models no rule matches go to `Unsorted`.
 - 📁 **Folders view for the store:** the Folders page shows the store as LayerLoft Library, with one folder per category and one per model.
 - 🛠️ **`npm run rebuild`:** restores the models in the database from their `meta.json` files if the database is lost.
-- ⬆️ **Uploads and slicer sends go into the store too:** the old library folder is off unless `USE_LIBRARY_FOLDER=true`, and **Copy into the store** brings models from a GyroidVault install into the store without changing the originals.
+- ⬆️ **Uploads and slicer sends go into the store too:** **Copy into the store** also brings models from a GyroidVault install into the store without changing the originals.
+- 🔒 **Your own files are never changed:** the old library folder scan and sync are gone, along with `USE_LIBRARY_FOLDER`. LayerLoft only writes to its own store, uploads and database, and never changes, moves or deletes the files you import from.
 - 🔁 **Safer database upgrades:** a `.bak` copy is saved before each upgrade, and a failed upgrade stops the server instead of leaving a half-upgraded database.
 
 Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANGELOG.md](CHANGELOG.md).
@@ -150,23 +151,22 @@ Files are copied into a staging folder and only take their place in the store on
 
 ### The old library folder
 
-GyroidVault kept models in a library folder (`LIBRARY_PATH`, by default `data/library`) that it scanned on a schedule and synced with the disk. In LayerLoft that is off: the library folder is not created, scanned or synced, the **Scan Library** button is hidden, and the Folders page shows only LayerLoft Library.
+GyroidVault kept models in a library folder (`LIBRARY_PATH`, by default `data/library`) that it scanned on a schedule, synced with the disk, and let you move, rename and delete folders in. LayerLoft has none of that: it never creates, scans, syncs or writes to the library folder, and the Folders page shows only LayerLoft Library. `USE_LIBRARY_FOLDER` is no longer used; LayerLoft logs a note at startup if it is still set.
 
-If you used GyroidVault before, the models it found in the library folder still work: they are read from there. To move them into the store, an admin opens **Import Folder** on the Models page and presses **Copy into the store**.
+If you used GyroidVault before, the models it found in the library folder still work: they are only read from there. To move them into the store, an admin opens **Import Folder** on the Models page and presses **Copy into the store**.
 
 - Each model keeps its id, name, description, tags, collections, print history and share links, and is sorted by the rules if it has no category yet.
 - Files are copied, not moved. Nothing in the library folder or in `data/uploads` is changed or deleted. When every model is in the store, you can delete `data/library` yourself.
+- Deleting a model that is still in the library folder only removes it from LayerLoft. Its files stay where they are, even with **Also delete LayerLoft's copies in the store** ticked.
 - A model whose main file is already in the store under another model is left where it is and listed, so you can decide which one to keep.
 - A model with a file that can't be read (for example on a drive that is not plugged in) is left where it is and listed. Copy again once the file is back.
-
-To scan the library folder again as GyroidVault did, set `USE_LIBRARY_FOLDER=true` in `.env`. New models still go into the store. A scan skips files that were already copied into the store, unless they have changed since, so they don't show up twice.
 
 ### Import from a folder or USB drive
 
 On the Models page, an admin can press **Import Folder** and give the full path of a folder the server can read, for example `/media/usb/Models` or `E:\Models`. LayerLoft walks the folder and copies each model it finds into the store, then shows progress until it is done. You can unplug the drive afterwards.
 
 - The source folder is only read. Nothing in it is created, changed, moved or deleted.
-- Models are found the same way the library scanner finds them: a folder holding model files is one model, including generic subfolders such as `stl files`, and loose files at the top of the folder become one model per file name. With the scanner set to file mode, every file name is its own model.
+- A folder holding model files is one model, including generic subfolders such as `stl files`, and loose files at the top of the folder become one model per file name. With **Import Folder Grouping** set to File Mode, every file name is its own model.
 - Hidden folders and drive system folders (`System Volume Information`, `$RECYCLE.BIN`, `.Trashes` and the like) are skipped.
 - A file imported before is skipped without being read again when its size and date are unchanged. A model whose main file is already in the store is counted as "already in the library" and not copied again, even from another folder or drive. Files next to it that the stored model does not have yet (compared by content, for example an extra G-code) are added to the stored model.
 - A model you deleted in LayerLoft is not imported again from the same drive. Upload it by hand if you want it back.
@@ -188,15 +188,15 @@ The built-in rules are a generic starting point for common 3D-print categories (
 
 ### Folders view
 
-The **Folders** page shows the store as **LayerLoft Library**: one folder per category, and inside it one folder per model, named after the model. Hash folders are never shown. Models without a category are under **No category**. **New Model** inside a category folder gives the new model that category. With `USE_LIBRARY_FOLDER=true`, LayerLoft Library is listed next to the folders in `LIBRARY_PATH`; when that folder has none of its own, the page opens straight on LayerLoft Library.
+The **Folders** page shows the store as **LayerLoft Library**: one folder per category, and inside it one folder per model, named after the model. Hash folders are never shown. Models without a category are under **No category**. **New Model** inside a category folder gives the new model that category. Folders on disk are not shown.
 
 - Moving a model folder onto a category folder changes the model's category. No files move on disk.
 - **New Category** at the top of LayerLoft Library makes an empty category. Categories don't nest.
 - Deleting a model folder deletes the model and its store folder, after the usual confirmation.
 - A category folder can only be deleted when it is empty, so a stray click can't delete a whole category of models.
 - Bulk tag and bulk category work on library folders too, and update `meta.json`.
-- Moving models between the store and folders on disk, and moving or deleting single files inside a stored model, are not offered. Edit the model instead.
-- With `USE_LIBRARY_FOLDER=true`, folders on disk under `LIBRARY_PATH` work as in GyroidVault. LayerLoft's own data, uploads and store folders are hidden there and can't be moved, deleted or written into.
+- Moving or deleting single files inside a stored model is not offered. Edit the model instead.
+- Nothing on the Folders page creates, moves, renames or deletes anything on disk outside the store.
 
 ### Rebuild the database from the store
 
@@ -222,7 +222,7 @@ The store is LayerLoft's library, which LayerLoft manages itself. **Check Librar
 - **Files added by hand:** files in a model's store folder that the library doesn't list. LayerLoft ignores them; add files with Upload on the model's page instead.
 - **Other things in the store** and **unreadable `meta.json` files.**
 
-The check only reads. It never deletes, moves or adds files, and never removes a model or file from the library, so you decide what to do about each finding. It works the same with `USE_LIBRARY_FOLDER=true`; the library folder keeps its own scan and sync.
+The check only reads. It never deletes, moves or adds files, and never removes a model or file from the library, so you decide what to do about each finding.
 
 ### Backing up
 
@@ -238,7 +238,7 @@ When a new version changes the database, it upgrades the file in `data/` by itse
 ## Security & Privacy
  
 - **100% Local & Self-Hosted:** Everything lives on your own storage in a lightweight SQLite database. No mandatory cloud accounts, no third-party trackers, no telemetry.
-- **Strict Path Confinement:** Uploads are written only into LayerLoft's store, and file reads stay inside the store, `data/uploads` and `LIBRARY_PATH` — no directory escaping.
+- **Strict Path Confinement:** LayerLoft only writes to its own store, `data/uploads` and the database. It never changes, moves or deletes your own files: folders you import from and an old `LIBRARY_PATH` are only read. File reads stay inside the store, `data/uploads` and `LIBRARY_PATH` — no directory escaping.
 - **Brute-Force Protection:** Rate limiting on logins and sensitive actions. Malicious IPs are temporarily blocked and can be inspected or unblocked from admin settings.
 - **Session Tokens & Safe Queries:** Parameterized database queries and securely generated session secrets keep your vault private.
 

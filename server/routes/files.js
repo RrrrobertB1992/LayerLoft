@@ -9,7 +9,7 @@ const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny } = require('../middleware/security');
-const { getSettingBool, getZipEntryBuffer } = require('../utils/modelHelpers');
+const { getSettingBool, getZipEntryBuffer, removeOwnUpload } = require('../utils/modelHelpers');
 
 // ─── GET /api/files/:id/stream ────────────────────────────────────────────────
 router.get('/:id/stream', (req, res, next) => {
@@ -250,13 +250,15 @@ router.delete('/:id', authenticate, (req, res) => {
     
     const deleteDisk = req.query.deleteDisk === 'true';
     
-    // Always delete from uploads dir if it exists there
-    const p = path.join(UPLOADS_DIR, file.filename); 
-    if (fs.existsSync(p)) fs.unlinkSync(p);
+    // LayerLoft's own copy in data/uploads goes.
+    removeOwnUpload(file.filename, file.library_path);
     
-    // Delete from physical library path if requested
-    if (deleteDisk && file.library_path && fs.existsSync(file.library_path)) {
-      try { fs.unlinkSync(file.library_path); } catch (err) { console.error('Failed to delete physical file:', err); }
+    // deleteDisk only ever deletes LayerLoft's own copy in the store. A file anywhere
+    // else (the old library folder, a folder of yours) is only removed from the app.
+    const store = require('../utils/store');
+    if (deleteDisk && file.library_path && !file.is_archive_entry && store.isInStore(file.library_path)
+        && fs.existsSync(file.library_path) && fs.statSync(file.library_path).isFile()) {
+      try { fs.unlinkSync(file.library_path); } catch (err) { console.error('Failed to delete stored file:', err); }
     }
     
     run('DELETE FROM files WHERE id=?', [file.id]);

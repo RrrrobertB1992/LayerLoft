@@ -6,7 +6,8 @@ services:
       - "${PORT:-3457}:3000"
     volumes:
       - ./data:/app/data
-      - ./library:/library
+      # An old GyroidVault library folder, only read (for "Copy into the store").
+      - ./library:/library:ro
     environment:
       - NODE_ENV=production
       - PORT=3000

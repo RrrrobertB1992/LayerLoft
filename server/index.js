@@ -8,7 +8,7 @@ const cookieParser = require('cookie-parser');
 const jwt = require('jsonwebtoken');
 
 // Centralized configuration and logging
-const { PORT, UPLOADS_DIR, LIBRARY_PATH, STORE_PATH, USE_LIBRARY_FOLDER } = require('./config');
+const { PORT, UPLOADS_DIR, LIBRARY_PATH, STORE_PATH } = require('./config');
 const logger = require('./utils/logger');
 
 // Global unhandled error logging for Docker / Unraid visibility
@@ -152,6 +152,8 @@ app.use('/js/vendor/occt', express.static(path.join(__dirname, '..', 'node_modul
 }));
 
 app.use('/uploads', express.static(UPLOADS_DIR));
+// Models from the old library folder that are not in the store yet are read from
+// there (read-only).
 if (fs.existsSync(LIBRARY_PATH)) {
   app.use('/library-files', express.static(LIBRARY_PATH));
 }
@@ -220,9 +222,12 @@ app.use((err, req, res, next) => {
   const server = app.listen(PORT, '0.0.0.0', () => {
     logger.info('System', `LayerLoft running on http://0.0.0.0:${PORT}`);
     logger.info('System', `Model store: ${STORE_PATH}`);
-    logger.info('System', USE_LIBRARY_FOLDER
-      ? `Library folder (scanned, USE_LIBRARY_FOLDER=true): ${LIBRARY_PATH}`
-      : `Library folder scanning is off. Models still in ${LIBRARY_PATH} are read from there until they are copied into the store.`);
+    if (fs.existsSync(LIBRARY_PATH)) {
+      logger.info('System', `Old library folder: ${LIBRARY_PATH}. Its models are only read, until "Copy into the store" copies them. LayerLoft never changes, moves or deletes files there.`);
+    }
+    if (process.env.USE_LIBRARY_FOLDER) {
+      logger.warn('System', 'USE_LIBRARY_FOLDER is no longer used: LayerLoft does not scan or sync a library folder any more. You can remove it from .env.');
+    }
     startBackgroundServices();
   });
 
