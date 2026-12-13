@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.1.0 (December 13, 2026): Sort by size
+
+- **Sort by size ([#33](https://github.com/RrrrobertB1992/LayerLoft/pull/33)):** the sort menu on the Models page has **Size (largest first)**, which puts the models whose files take the most space first. A ZIP counts once, not again for the files inside it. The Folders view sorts its files by size too.
+
 ### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
 
 - **New Model as a guest ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** when you aren't logged in, **New Model** opens the login dialog with "Log in to create a model.", and the New Model dialog opens after you log in. If the login runs out while the dialog is open, saving says so instead of failing quietly.

@@ -808,6 +808,8 @@ const App = {
         data.files.sort((a,b) => a.name.localeCompare(b.name));
       } else if (sortMode === 'updated' || sortMode === 'created') {
         data.files.sort((a,b) => (b.mtime || 0) - (a.mtime || 0));
+      } else if (sortMode === 'size') {
+        data.files.sort((a,b) => (b.size || 0) - (a.size || 0));
       }
 
       const foldersHtml = data.folders.map(f => UI.folderCard(f)).join('');
@@ -860,6 +862,8 @@ const App = {
           data.files.sort((a,b) => a.name.localeCompare(b.name));
         } else if (sortMode === 'updated' || sortMode === 'created') {
           data.files.sort((a,b) => (b.mtime || 0) - (a.mtime || 0));
+        } else if (sortMode === 'size') {
+          data.files.sort((a,b) => (b.size || 0) - (a.size || 0));
         }
 
         const foldersHtml = data.folders.map(f => UI.folderCard(f)).join('');

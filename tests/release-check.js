@@ -2048,6 +2048,28 @@ async function runStoreOnlyTests() {
       assert(uploadsTemp().length === 0, 'Temporary uploads were left behind');
     });
 
+    await check('Sort by size: the models list sorts largest first, counting a ZIP once and not its contents again', async () => {
+      const make = async (name, files) => {
+        const m = await api('/api/models', { method: 'POST', body: { name } });
+        assert(m.status === 201, `Create ${name} failed: ${m.status}`);
+        const up = await upload(m.data.id, files);
+        assert(up.status === 201, `Upload for ${name} failed: ${up.status} ${JSON.stringify(up.data)}`);
+        return m.data.id;
+      };
+      const pad = (label, bytes) => makeStl(label, 3) + ' '.repeat(bytes);
+      const small = await make('Sizetest Small', [['small.stl', pad('small', 2000)]]);
+      const big = await make('Sizetest Big', [['big.stl', pad('big', 60000)], ['big.png', TINY_PNG]]);
+      // The STL inside packs to almost nothing, so the ZIP is small even though its contents are big.
+      const zipped = await make('Sizetest Zipped', [['packed.zip', makeZip({ 'packed.stl': pad('packed', 300000) })]]);
+      const medium = await make('Sizetest Medium', [['medium.stl', pad('medium', 20000)]]);
+      const res = await api('/api/models?search=Sizetest&sort=size&limit=100');
+      assert(res.status === 200, `Sorting by size failed: ${res.status} ${JSON.stringify(res.data)}`);
+      const order = (res.data.models || res.data).map(m => m.id);
+      assert(JSON.stringify(order) === JSON.stringify([big, medium, small, zipped]), `Expected Big, Medium, Small, Zipped, got ${JSON.stringify((res.data.models || res.data).map(m => m.name))}`);
+      const comp = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
+      assert(/<option value="size">Size \(largest first\)<\/option>/.test(comp), 'The sort menu has no "Size (largest first)" option');
+    });
+
     await check('Store only: the Folders view shows only LayerLoft\'s library and refuses disk paths', async () => {
       const root = await api('/api/browse');
       assert(root.status === 200 && root.data.currentPath === '@store', `Root is not the store: ${JSON.stringify(root.data).slice(0, 200)}`);

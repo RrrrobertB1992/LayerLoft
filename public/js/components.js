@@ -1234,6 +1234,7 @@ const UI = {
           <option value="created">Date Created</option>
           <option value="name">Name</option>
           <option value="prints">Most Printed</option>
+          <option value="size">Size (largest first)</option>
         </select>
         <select class="filter-select" id="filter-limit" onchange="App.handleFilter()">
           <option value="24">24 per page</option>
