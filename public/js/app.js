@@ -2310,8 +2310,12 @@ const App = {
         await API.syncModelProjects(modelId, selectedProjectIds);
         this.toast('Collections updated successfully');
         this.closeModal();
+        const onCollection = location.hash.match(/^#\/projects\/(\d+)/);
         if (location.hash.startsWith('#/models/')) {
           this.renderModelDetail(modelId);
+        } else if (onCollection) {
+          // On a collection's page the model may have just been taken out of it.
+          this.renderProjectDetail(onCollection[1]);
         } else {
           this.fetchAndRenderModels();
         }
@@ -2812,7 +2816,7 @@ const App = {
       if (prog) {
         const cur = st.current ? ` - ${UI.esc(st.current)}` : '';
         prog.innerHTML = st.running
-          ? `Importing: ${st.foldersScanned || 0} folders scanned, ${st.imported || 0} imported, ${st.duplicates || 0} already in the library, ${st.skipped || 0} skipped${cur}`
+          ? `Importing: ${UI.countOf(st.foldersScanned, 'folder')} scanned, ${st.imported || 0} imported, ${st.duplicates || 0} already in the library, ${st.skipped || 0} skipped${cur}`
           : '';
       }
       if (start) start.disabled = !!st.running;
