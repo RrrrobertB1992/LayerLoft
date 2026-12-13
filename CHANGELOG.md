@@ -1,0 +1,57 @@
+# Changelog
+
+Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerloft) lists only the latest changes; this file keeps the older ones. Each entry links to the pull request with the full details.
+
+## LayerLoft
+
+### December 12, 2026: models in LayerLoft's own store
+
+LayerLoft now keeps every model in its own store and sorts it automatically, instead of scanning a library folder the way GyroidVault did.
+
+- **Hash store ([#7](https://github.com/RrrrobertB1992/LayerLoft/pull/7)):** each model lives in `data/store/<xx>/<sha256>/` with its files, thumbnails and a `meta.json`. A file already in the store is not copied twice.
+- **Import from a folder or USB drive ([#8](https://github.com/RrrrobertB1992/LayerLoft/pull/8)):** **Import Folder** on the Models page copies models from any folder the server can read. The source is only read, never changed.
+- **Automatic sorting ([#9](https://github.com/RrrrobertB1992/LayerLoft/pull/9)):** keyword rules in `data/sorting-rules.json` give each new model a category and tags. Models no rule matches go to `Unsorted`, and **Sort Unsorted models** sorts them again after the rules change.
+- **Folders view for the store ([#10](https://github.com/RrrrobertB1992/LayerLoft/pull/10)):** the Folders page shows the store as LayerLoft Library, with one folder per category and one per model.
+- **Rebuild the database ([#11](https://github.com/RrrrobertB1992/LayerLoft/pull/11)):** `npm run rebuild` restores the models in the database from their `meta.json` files.
+- **Everything goes into the store ([#12](https://github.com/RrrrobertB1992/LayerLoft/pull/12)):** uploads and files sent from a slicer go into the store and are sorted. The old library folder is off unless `USE_LIBRARY_FOLDER=true`, and **Copy into the store** moves models a GyroidVault install found there into the store, without changing the originals.
+- **Database upgrades ([#6](https://github.com/RrrrobertB1992/LayerLoft/pull/6)):** the database is upgraded by numbered migrations, with a `.bak` copy saved before each upgrade.
+
+### Fork setup
+
+- Renamed GyroidVault to LayerLoft ([#1](https://github.com/RrrrobertB1992/LayerLoft/pull/1)), and renamed the Docker compose file and Unraid workflow ([#3](https://github.com/RrrrobertB1992/LayerLoft/pull/3)).
+- CI runs `npm test` on every pull request ([#2](https://github.com/RrrrobertB1992/LayerLoft/pull/2)).
+- Added `start.sh` and `update.sh` ([#4](https://github.com/RrrrobertB1992/LayerLoft/pull/4)).
+- Added `AGENTS.md` and `CLAUDE.md` with the rules for working on this repository ([#5](https://github.com/RrrrobertB1992/LayerLoft/pull/5)).
+
+## GyroidVault (before the fork)
+
+LayerLoft was forked from [GyroidVault](https://github.com/TeeCodeDev/GyroidVault) v2.5.0 by TeeCodeDev. These are GyroidVault's release notes for the versions before the fork, as they appeared in its README. The pull request numbers in them refer to the GyroidVault repository. Older releases are in GyroidVault's git history.
+
+### v2.5.0
+
+- 🛡️ **Unmounted Storage & Disk Sync Protection (PR #90):** Prevents database purging when library paths, network shares (NFS/SMB), or NAS arrays (Unraid/TrueNAS) are unmounted, inaccessible, or empty during sync. (Contributed by [@zampierilucas](https://github.com/zampierilucas))
+- 🖥️ **Full-Height 3D Studio Canvas (PR #88):** Responsive `.viewer-fill` canvas scaling on desktop, 1440p, and 4K displays (`max(400px, calc(100vh - 424px))`), eliminating wasted space while preserving mobile usability. (Contributed by [@zampierilucas](https://github.com/zampierilucas))
+- 🎯 **Intuitive 3D Orbit Controls (PR #89):** Auto-rotation immediately stops upon mouse drag, zoom, or pan interaction, preventing model angle drift. (Contributed by [@zampierilucas](https://github.com/zampierilucas))
+- 🧪 **47 Automated Pre-Release Verification Tests:** Full end-to-end and static safety coverage across all core functionality, security headers, and regression guards.
+
+### v2.4.0
+
+- 🤖 **Native Model Context Protocol (MCP) Server:** Built-in zero-dependency MCP server operating over Server-Sent Events (`/api/mcp/sse`) and stdio (`npm run mcp`). AI assistants like Claude Desktop and Cursor can search models, inspect specs, retrieve slicer links, and manage model metadata directly. Includes a dedicated Settings configuration tab with 1-click client configs.
+- 🎨 **3MF Multi-Color Studio & Parts Drawer:** Support for embedded multi-color filament paints and vertex colors in 3MF models. Features an 'Original 3MF Colors' palette swatch and an interactive Parts Drawer with individual mesh visibility toggles (`👁️`) for multi-body assemblies.
+- 🏷️ **Smart Model Versions Hierarchy:** Automatic detection of newer iterations, an amber alert banner on older versions linking to the latest release, `LATEST`/`NEWER`/`OLDER` version badges, and model cards that navigate directly to the newest release.
+- 💾 **1-Click Backup Restore (`POST /api/system/restore`):** Direct web-based restore from previously exported `.zip` archives, complete with SQLite database validation and automatic `.bak` safety backups.
+- 📐 **Gallery Grid Density & Customizable Badges:** Choose between *Compact*, *Comfortable*, and *Large* grid densities in UI Settings, alongside granular toggles for format badges, file counts, and print status.
+- ⚡ **Automatic 3D Thumbnail Snapshots:** Automatically generates canvas snapshots for models without cover images, plus a batch thumbnail scanner in Maintenance settings.
+- ✍️ **Multi-line Print Tips:** Preserves linebreaks and formatted paragraphs in model print tips (`white-space: pre-wrap; word-break: break-word;`).
+- ☀️ **Light Mode Polish:** High-contrast enhancements across Settings category lists, 3D Studio part dropdowns, and sidebar active navigation.
+
+### v2.3.0
+
+- 🎨 **Customizable UI & Themes:** Dedicated *User Interface* tab in Settings with 6 visual themes (Dark Glass, Slate, Midnight, Light, OLED High Contrast, Cyberpunk) and 6 vibrant accent colors with instant live switching.
+- ⚙️ **Granular Module Toggles & Landing View:** Tailor your sidebar and workspace. Toggle categories, collections, tags, favorites, browse explorer, statistics, format pills, print history, or printers off if you don't use them. Choose your landing view (Models, Browse, Collections).
+- 🔑 **OpenID Connect (OIDC) Single Sign-On (SSO):** Native SSO for Keycloak, Authentik, Authelia, and Okta with auto-provisioning and role mapping.
+- 📂 **Library Scan Modes (Folder Mode vs. File Mode):** Choose between grouping subfolders into unified multi-part models (assemblies) or indexing standalone 3D files with automatic companion image/gcode pairing, plus native root-file grouping.
+- 🌙 **Spin-Down Friendly Disk Sync (NAS / Unraid):** Fully configurable library disk sync interval, or set to 0 to completely disable periodic disk wakeups for sleeping hard drives.
+- 🖨️ **Creality Print Slicer Integration:** 1-click slicing deep-link support (`crealityprint://`) alongside OrcaSlicer, Bambu Studio, Elegoo Slicer, and Cura.
+- 💬 **Model & Folder Name Tooltips:** Hovering over truncated model or folder names now displays their full title instantly.
+- 🛡️ **1-Click SQLite & Thumbnail Backup:** Instant single-click `.zip` archive download of your database and custom thumbnails for secure offsite backup.
