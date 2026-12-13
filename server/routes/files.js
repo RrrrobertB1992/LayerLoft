@@ -48,6 +48,7 @@ router.get('/:id/stream', (req, res, next) => {
           '.stl': 'model/stl',
           '.3mf': 'model/3mf',
           '.obj': 'model/obj',
+          '.mtl': 'model/mtl',
           '.step': 'model/step',
           '.stp': 'model/step',
           '.f3d': 'application/octet-stream',

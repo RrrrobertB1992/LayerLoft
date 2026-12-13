@@ -20,6 +20,7 @@ LayerLoft now keeps every model in its own store and sorts it for you, instead o
 - ⬆️ **Uploads and slicer sends go into the store too:** **Copy into the store** also brings models from a GyroidVault install into the store without changing the originals.
 - 🔒 **Your own files are never changed:** the old library folder scan and sync are gone, along with `USE_LIBRARY_FOLDER`. LayerLoft only writes to its own store, uploads and database, and never changes, moves or deletes the files you import from.
 - 🔢 **Its own version numbers:** this is LayerLoft 3.0.0, the first version with LayerLoft's own number instead of GyroidVault's 2.5.0. The number goes up with every change, and [CHANGELOG.md](CHANGELOG.md) says what each version changed.
+- 🎨 **OBJ colors:** an OBJ's `.mtl` file is kept with the model, loose or inside a ZIP, and the grid preview and 3D viewer show its colors.
 - 🔁 **Safer database upgrades:** a `.bak` copy is saved before each upgrade, and a failed upgrade stops the server instead of leaving a half-upgraded database.
 
 Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANGELOG.md](CHANGELOG.md).
@@ -53,7 +54,7 @@ Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANG
 
 ## Core Features
 
-- **3D Interactive Studio:** Smooth WebGL rendering for STL and 3MF files with isometric presets, wireframe, X-ray inspection, and 1-click thumbnail snapshot generation (`Cover`).
+- **3D Interactive Studio:** Smooth WebGL rendering for STL, 3MF and OBJ files (with the colors from an OBJ's `.mtl` file) with isometric presets, wireframe, X-ray inspection, and 1-click thumbnail snapshot generation (`Cover`).
 - **Interactive G-Code Previewer:** Inspect toolpaths layer by layer with live layer counts, Z-heights, auto-centered camera framing, and nozzle/bed temperature readouts.
 - **Scale Ready for 2TB+ Libraries:** Optimized SQLite indexing and throttled batch disk writes handle tens of thousands of models without UI lag or memory exhaustion.
 - **Moonraker & Klipper Integration:** Connect your 3D printers and upload sliced G-Code files straight to your printer with a single click.

@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.1.0 (December 13, 2026): OBJ colors from .mtl files
+
+- **OBJ colors ([#28](https://github.com/RrrrobertB1992/LayerLoft/pull/28)):** `.mtl` files are kept with a model: uploads and New Model take them, Import Folder brings them along with their OBJ, and a `.mtl` inside a ZIP is listed. The grid preview and the 3D viewer read the `.mtl` that an OBJ names with `mtllib` and show its colors. Only the colors are used, not texture pictures. An OBJ without its `.mtl` still shows in the viewer color. A `.mtl` file alone is not a model.
+
 ### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
 
 - **New Model as a guest ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** when you aren't logged in, **New Model** opens the login dialog with "Log in to create a model.", and the New Model dialog opens after you log in. If the login runs out while the dialog is open, saving says so instead of failing quietly.

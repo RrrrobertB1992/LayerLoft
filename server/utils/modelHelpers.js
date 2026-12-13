@@ -28,6 +28,27 @@ function getFileUrl(file) {
 }
 
 /**
+ * The .mtl files an OBJ can take its colors from, for the 3D preview: the ones in the
+ * same ZIP as the OBJ, or the loose ones when the OBJ is loose, those in the OBJ's own
+ * folder first. The viewer picks the one the OBJ names with "mtllib".
+ */
+function mtlFilesForObj(objFileId) {
+  const obj = get('SELECT id, model_id, filename, original_name, library_path, archive_entry_path, file_type FROM files WHERE id = ?', [objFileId]);
+  if (!obj || obj.file_type !== 'obj') return [];
+  const rows = all("SELECT id, filename, original_name, library_path, archive_entry_path, is_archive_entry FROM files WHERE model_id = ? AND (file_type = 'mtl' OR lower(filename) LIKE '%.mtl') ORDER BY id", [obj.model_id]);
+  const containerOf = f => (f.library_path && f.library_path.includes('::')) ? f.library_path.split('::')[0] : '';
+  const relOf = f => String(f.archive_entry_path || f.original_name || f.filename || '').replace(/\\/g, '/');
+  const dirOf = f => path.posix.dirname(relOf(f));
+  const container = containerOf(obj);
+  const dir = dirOf(obj);
+  return rows
+    .filter(f => containerOf(f) === container)
+    .sort((a, b) => (dirOf(b) === dir) - (dirOf(a) === dir))
+    .slice(0, 20)
+    .map(f => ({ name: path.posix.basename(relOf(f)), url: getFileUrl(f) }));
+}
+
+/**
  * Generates the thumbnail URL, checking uploads and folder paths
  */
 function getThumbUrl(thumbnail, folderPath = null) {
@@ -186,6 +207,7 @@ module.exports = {
   getZipEntryBuffer,
   getFileUrl,
   getThumbUrl,
+  mtlFilesForObj,
   deleteModelInternal,
   ownUploadPath,
   removeOwnUpload,
