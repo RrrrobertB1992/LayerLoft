@@ -2339,7 +2339,7 @@ const App = {
       const model = await API.getSharedModel(slug);
       this.el.innerHTML = UI.publicModelDetail(model);
       
-      const stlFile = model.files.find(f => f.file_type === 'stl') || model.files.find(f => f.file_type === '3mf') || model.files.find(f => f.file_type === 'step');
+      const stlFile = model.files.find(f => f.file_type === 'stl') || model.files.find(f => f.file_type === '3mf') || model.files.find(f => f.file_type === 'step') || model.files.find(f => f.file_type === 'obj');
       if (stlFile && typeof Viewer !== 'undefined') {
         setTimeout(() => {
           Viewer.create('public-viewer', stlFile.url, stlFile.file_type);
@@ -2383,9 +2383,10 @@ const App = {
         ${UI.modelDetail(model, hasPrinters)}`;
       // Initialize 3D viewer using chosen 3D preview file or first stl/3mf
       const files = model.files || [];
-      const cadFiles = files.filter(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'step');
+      const cadFiles = files.filter(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'step' || f.file_type === 'obj');
+      // With no preview file chosen, an OBJ is only shown when the model has nothing else to show.
       const previewCadFile = (model.preview_file_id && cadFiles.find(f => f.id === model.preview_file_id)) ||
-        cadFiles[0];
+        cadFiles.find(f => f.file_type !== 'obj') || cadFiles[0];
 
       if (previewCadFile && typeof Viewer !== 'undefined') {
         const stlUrl = `${previewCadFile.url || '/uploads/'+previewCadFile.filename}?t=${Date.now()}`;
@@ -2461,7 +2462,7 @@ const App = {
       return;
     }
 
-    const is3D = file.type === 'stl' || file.type === '3mf' || file.type === 'step';
+    const is3D = file.type === 'stl' || file.type === '3mf' || file.type === 'step' || file.type === 'obj';
     const isGcode = file.type === 'gcode';
     const meta = file.metadata || {};
 
@@ -2781,7 +2782,7 @@ const App = {
     this.previewKeyHandler = (e) => { if (e.key === 'Escape') this.closePreviewFileModal(); };
     document.addEventListener('keydown', this.previewKeyHandler);
     
-    const resolvedType = fileType || (name.toLowerCase().endsWith('.3mf') ? '3mf' : (name.toLowerCase().endsWith('.gcode') || name.toLowerCase().endsWith('.bgcode') ? 'gcode' : 'stl'));
+    const resolvedType = fileType || (name.toLowerCase().endsWith('.3mf') ? '3mf' : (name.toLowerCase().endsWith('.obj') ? 'obj' : (name.toLowerCase().endsWith('.gcode') || name.toLowerCase().endsWith('.bgcode') ? 'gcode' : 'stl')));
 
     setTimeout(() => {
       Viewer.create('full-preview-viewer', url, resolvedType);
@@ -3290,7 +3291,7 @@ const App = {
     if (event && event.stopPropagation) event.stopPropagation();
     try {
       const model = await API.getModel(modelId);
-      const stlFile = (model.files || []).find(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'gcode');
+      const stlFile = (model.files || []).find(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'gcode') || (model.files || []).find(f => f.file_type === 'obj');
       if (stlFile) {
         const fileUrl = stlFile.url || `/uploads/${stlFile.filename}`;
         this.openBrowseFileModal(encodeURIComponent(JSON.stringify({

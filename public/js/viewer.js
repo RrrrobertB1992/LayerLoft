@@ -100,6 +100,66 @@ const Viewer = {
     });
   },
 
+  // The name of the loader that reads a file, for the "[Viewer] Using loader:" log.
+  // It follows the same file-type choice as loadGeometryPromise, so an OBJ or STEP
+  // file is not logged as read by the STL loader.
+  loaderNameFor(fileUrl, fileType = null) {
+    const url = String(fileUrl || '');
+    const type = fileType ? String(fileType).toLowerCase() : null;
+    const is = (ext, re) => type ? type === ext : re.test(url);
+    if (type === 'gcode' || type === 'bgcode' || (!type && /\.b?gcode(\?|$)/i.test(url))) return 'GCodePreview';
+    if (is('step', /\.(step|stp)(\?|$)/i)) return 'STEP worker (occt-import-js)';
+    if (is('obj', /\.obj(\?|$)/i)) return THREE.OBJLoader ? 'OBJLoader' : 'Unknown';
+    if (is('3mf', /\.3mf(\?|$)/i)) {
+      const cls = THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader;
+      return cls ? (cls.name || '3MFLoader') : 'Unknown';
+    }
+    return THREE.STLLoader ? (THREE.STLLoader.name || 'STLLoader') : 'Unknown';
+  },
+
+  // Turns what THREE.OBJLoader returns into an object the viewer and the grid
+  // thumbnails can show. Slicers read OBJ Z-up like STL, so it is turned the same
+  // way. Colors written on the vertices ("v x y z r g b") are kept. Materials named
+  // in a .mtl file are not loaded: the mesh gets the viewer color, so an OBJ whose
+  // .mtl is missing still shows. Lines and points in the file are left out.
+  buildObjObject(group, colorHex = 0x00ccee) {
+    const inner = new THREE.Group();
+    const meshes = [];
+    let hasNativeColors = false;
+    group.traverse(child => {
+      if (!child.isMesh || !child.geometry) return;
+      const geometry = child.geometry;
+      const pos = geometry.attributes && geometry.attributes.position;
+      if (!pos || pos.count < 3) return;
+      const vertexColors = Boolean(geometry.attributes.color);
+      if (vertexColors) hasNativeColors = true;
+      if (!geometry.attributes.normal) geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
+        color: vertexColors ? 0xffffff : colorHex,
+        vertexColors,
+        specular: 0x333355,
+        shininess: 35,
+        flatShading: false,
+        side: THREE.DoubleSide
+      }));
+      mesh.name = child.name || '';
+      inner.add(mesh);
+      meshes.push(mesh);
+    });
+    if (meshes.length === 0) throw new Error('No displayable geometry in this OBJ file');
+
+    // Real-world size, measured before the Z-up → Y-up rotation (as for STL).
+    const rawSize = new THREE.Vector3();
+    const box = new THREE.Box3().setFromObject(inner);
+    box.getSize(rawSize);
+    inner.position.sub(box.getCenter(new THREE.Vector3()));
+
+    const object = new THREE.Group();
+    object.add(inner);
+    object.rotation.x = -Math.PI / 2;
+    return { object, rawSize, hasNativeColors, meshes };
+  },
+
   create(containerId, fileUrl, fileType = null, meta = {}) {
     const container = document.getElementById(containerId);
     if (!container || typeof THREE === 'undefined') return;
@@ -227,7 +287,7 @@ const Viewer = {
       THREE.fflate = fflate; 
     }
     const loaderClass = is3MF ? (THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader) : (THREE.STLLoader);
-    console.log('[Viewer] Using loader:', loaderClass?.name || 'Unknown');
+    console.log('[Viewer] Using loader:', Viewer.loaderNameFor(fileUrl, fileType));
     if (!loaderClass) return;
     const loader = new loaderClass();
 
@@ -282,7 +342,7 @@ const Viewer = {
     scene.add(grid);
 
     // Multi-part assembly setup
-    const modelFiles = (meta?.modelFiles || []).filter(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'step');
+    const modelFiles = (meta?.modelFiles || []).filter(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'step' || f.file_type === 'obj');
     let activePartVal = meta?.activeFileId ? String(meta.activeFileId) : (modelFiles.length > 1 ? 'all' : (modelFiles[0] ? String(modelFiles[0].id) : null));
     const partPalette = [0x00ccee, 0xf97316, 0x10b981, 0x8b5cf6, 0xeab308, 0xec4899, 0x38bdf8, 0xa855f7];
 
@@ -352,7 +412,7 @@ const Viewer = {
 
         <!-- Color Palette -->
         <div style="display:flex;align-items:center;gap:4px">
-          <div class="viewer-swatch" id="${containerId}-swatch-orig" data-color="original" style="background:conic-gradient(from 0deg, #ff0055, #ffaa00, #22cc88, #00d4ff, #8800ff, #ff0055);display:none;box-shadow:0 0 6px rgba(0,212,255,0.4)" title="Original 3MF Colors"></div>
+          <div class="viewer-swatch" id="${containerId}-swatch-orig" data-color="original" style="background:conic-gradient(from 0deg, #ff0055, #ffaa00, #22cc88, #00d4ff, #8800ff, #ff0055);display:none;box-shadow:0 0 6px rgba(0,212,255,0.4)" title="Original Colors"></div>
           <div class="viewer-swatch active" data-color="#00ccee" style="background:#00ccee" title="Cyan"></div>
           <div class="viewer-swatch" data-color="#f97316" style="background:#f97316" title="Orange"></div>
           <div class="viewer-swatch" data-color="#10b981" style="background:#10b981" title="Green"></div>
@@ -526,6 +586,8 @@ const Viewer = {
       }
       targetObject.traverse((child) => {
         if (child.isMesh && child.material) {
+          // Colors on the vertices would tint the picked color; "original" brings them back.
+          if (child.material.vertexColors) child.material.vertexColors = false;
           child.material.color.set(hex);
           child.material.needsUpdate = true;
         }
@@ -644,6 +706,28 @@ const Viewer = {
       if (type === 'step' || /\.(step|stp)(\?|$)/i.test(url)) {
         return Viewer.loadStepGeometry(url, colorHex, setStatus)
           .then(({ object, rawSize }) => ({ object, rawSize, is3MF: false }));
+      }
+      if (type === 'obj' || (!type && /\.obj(\?|$)/i.test(url))) {
+        return new Promise((resolve, reject) => {
+          if (!THREE.OBJLoader) return reject(new Error('Loader not found'));
+          new THREE.OBJLoader().load(
+            url,
+            (group) => {
+              try {
+                const built = Viewer.buildObjObject(group, colorHex);
+                built.meshes.forEach(m => {
+                  smoothGeometryNormals(m.geometry);
+                  if (built.hasNativeColors) { try { m.userData.origMaterial = m.material.clone(); } catch(e){} }
+                });
+                resolve({ ...built, is3MF: false });
+              } catch (err) {
+                reject(err);
+              }
+            },
+            undefined,
+            reject
+          );
+        });
       }
       return new Promise((resolve, reject) => {
         const is3D3MF = type === '3mf' || url.toLowerCase().includes('.3mf');
@@ -874,7 +958,7 @@ const Viewer = {
           const drawerCount = container.querySelector(`#${containerId}-parts-count`);
           const drawerList = container.querySelector(`#${containerId}-parts-list`);
 
-          if (loaded.is3MF && loaded.hasNativeColors && origSwatch) {
+          if (loaded.hasNativeColors && origSwatch) {
             origSwatch.style.display = 'inline-block';
             setModelColor('original');
           } else if (origSwatch) {
@@ -1087,11 +1171,13 @@ const Viewer = {
         // A file inside a ZIP is streamed from /api/files/<id>/stream, a URL with no
         // extension, so the card passes the file's type. Fall back to the URL otherwise.
         const fileType = target.dataset.fileType;
+        const isOBJ = fileType ? fileType === 'obj' : /\.obj(\?|$)/i.test(url);
         const is3MF = fileType ? fileType === '3mf' : url.toLowerCase().includes('.3mf');
-        const loaderClass = is3MF ? (THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader) : THREE.STLLoader;
+        const loaderClass = isOBJ ? THREE.OBJLoader : (is3MF ? (THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader) : THREE.STLLoader);
         if (!loaderClass) continue;
         const loader = new loaderClass();
-        const object = await new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+        let object = await new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+        if (isOBJ) object = Viewer.buildObjObject(object).object;
         
         // Remove previous objects
         while(scene.children.length > 0){ 
@@ -1108,7 +1194,7 @@ const Viewer = {
         let maxDim = 0;
         let modelCenterY = 0;
 
-        if (is3MF) {
+        if (is3MF || isOBJ) {
           const box = new THREE.Box3().setFromObject(object);
           const size = new THREE.Vector3();
           box.getSize(size);

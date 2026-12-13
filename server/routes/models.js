@@ -151,6 +151,7 @@ router.get('/', (req, res) => {
     const printCountByModel = {};
     const stlByModel = {};
     const mfByModel = {};
+    const objByModel = {};
     const previewFileById = {};
 
     if (modelIds.length) {
@@ -173,11 +174,12 @@ router.get('/', (req, res) => {
       const printCounts = all(`SELECT model_id, COUNT(*) as print_count FROM print_history WHERE model_id IN (${placeholders}) GROUP BY model_id`, modelIds);
       printCounts.forEach(r => { printCountByModel[r.model_id] = r.print_count; });
 
-      // Most-recent stl/3mf per model, in one pass (newest-first)
-      const previewCandidates = all(`SELECT id, model_id, filename, library_path, file_type, is_archive_entry, uploaded_at FROM files WHERE model_id IN (${placeholders}) AND file_type IN ('stl','3mf') ORDER BY uploaded_at DESC`, modelIds);
+      // Most-recent stl/3mf/obj per model, in one pass (newest-first)
+      const previewCandidates = all(`SELECT id, model_id, filename, library_path, file_type, is_archive_entry, uploaded_at FROM files WHERE model_id IN (${placeholders}) AND file_type IN ('stl','3mf','obj') ORDER BY uploaded_at DESC`, modelIds);
       previewCandidates.forEach(f => {
         if (f.file_type === 'stl' && !stlByModel[f.model_id]) stlByModel[f.model_id] = f;
         if (f.file_type === '3mf' && !mfByModel[f.model_id]) mfByModel[f.model_id] = f;
+        if (f.file_type === 'obj' && !objByModel[f.model_id]) objByModel[f.model_id] = f;
         previewFileById[f.id] = f;
       });
 
@@ -185,7 +187,7 @@ router.get('/', (req, res) => {
       const previewIds = [...new Set(rawModels.map(m => m.preview_file_id).filter(id => id != null && !previewFileById[id]))];
       if (previewIds.length) {
         const pPlaceholders = previewIds.map(() => '?').join(',');
-        const extraPreview = all(`SELECT id, filename, library_path, file_type, is_archive_entry FROM files WHERE id IN (${pPlaceholders}) AND file_type IN ('stl','3mf')`, previewIds);
+        const extraPreview = all(`SELECT id, filename, library_path, file_type, is_archive_entry FROM files WHERE id IN (${pPlaceholders}) AND file_type IN ('stl','3mf','obj')`, previewIds);
         extraPreview.forEach(f => { previewFileById[f.id] = f; });
       }
     }
@@ -195,6 +197,8 @@ router.get('/', (req, res) => {
       const stlFallback = stlByModel[m.id];
       const previewFile = preview || stlFallback;
       const mfEntry = mfByModel[m.id];
+      // An OBJ is used only when the model has no STL or 3MF (or it is the chosen preview file).
+      const objEntry = objByModel[m.id];
 
       // Pass the whole file row: a file inside a ZIP is streamed by its id.
       let stl_url = null;
@@ -205,6 +209,9 @@ router.get('/', (req, res) => {
       } else if (mfEntry) {
         stl_url = getFileUrl(mfEntry);
         stl_file_type = mfEntry.file_type;
+      } else if (objEntry) {
+        stl_url = getFileUrl(objEntry);
+        stl_file_type = objEntry.file_type;
       }
       
       let thumb_url = getThumbUrl(m.thumbnail, m.library_path);
@@ -414,7 +421,7 @@ router.put('/:id/preview-file', authenticate, (req, res) => {
         }
       }
       run('UPDATE models SET thumbnail=? WHERE id=?', [thumbName, id]);
-    } else if (file.file_type === 'stl' || file.file_type === '3mf') {
+    } else if (file.file_type === 'stl' || file.file_type === '3mf' || file.file_type === 'obj') {
       run('UPDATE models SET thumbnail=NULL WHERE id=?', [id]);
     }
 

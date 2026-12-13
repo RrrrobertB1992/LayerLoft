@@ -344,7 +344,10 @@ async function runStaticAndUiChecks() {
       { name: 'STL in a ZIP', stl_file: '/api/files/12/stream', stl_file_type: 'stl', want: 'stl' },
       { name: '3MF in the store', stl_file: '/store-files/ab/cd/files/cone.3mf', stl_file_type: '3mf', want: '3mf' },
       { name: 'STL, no type given', stl_file: '/store-files/ab/cd/files/cone.stl', want: 'stl' },
-      { name: '3MF, no type given', stl_file: '/store-files/ab/cd/files/cone.3mf', want: '3mf' }
+      { name: '3MF, no type given', stl_file: '/store-files/ab/cd/files/cone.3mf', want: '3mf' },
+      { name: 'OBJ in a ZIP', stl_file: '/api/files/13/stream', stl_file_type: 'obj', want: 'obj' },
+      { name: 'OBJ in the store', stl_file: '/store-files/ab/cd/files/cone.obj', stl_file_type: 'obj', want: 'obj' },
+      { name: 'OBJ, no type given', stl_file: '/store-files/ab/cd/files/cone.obj', want: 'obj' }
     ];
     const targets = cards.map((c, i) => {
       const html = UI.modelCard({ ...mockModel, id: 100 + i, name: c.name, thumbnail: null, stl_file: c.stl_file, stl_file_type: c.stl_file_type });
@@ -359,7 +362,7 @@ async function runStaticAndUiChecks() {
     const loader = type => class { load(url, onLoad, onProgress, onError) { used.push({ type, url }); onError(new Error('stop here')); } };
     // Anything else three.js is asked for: an object that accepts every call.
     const any = new Proxy(function () {}, { get: () => any, apply: () => any, construct: () => any });
-    const THREE = new Proxy({}, { get: (t, k) => k === 'STLLoader' ? loader('stl') : (k === 'ThreeMFLoader' ? loader('3mf') : any) });
+    const THREE = new Proxy({}, { get: (t, k) => k === 'STLLoader' ? loader('stl') : (k === 'ThreeMFLoader' ? loader('3mf') : (k === 'OBJLoader' ? loader('obj') : any)) });
     const viewerSandbox = { THREE, console: { log() {}, warn() {}, error() {} }, document: { querySelectorAll: sel => sel === '.stl-thumb-target' ? targets : [] }, Math };
     vm.createContext(viewerSandbox);
     vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8')}\nthis.__Viewer = Viewer;`, viewerSandbox);
@@ -369,6 +372,63 @@ async function runStaticAndUiChecks() {
     targets.forEach((t, i) => {
       assert(used[i].url === t.dataset.stlUrl && used[i].type === t.want, `${t.name}: ${t.dataset.stlUrl} went to the ${used[i].type.toUpperCase()} loader, expected ${t.want.toUpperCase()}`);
     });
+  });
+
+  await check('Viewer: the "Using loader" log names the loader that really reads the file (OBJ, 3MF, STEP, G-code, STL)', () => {
+    const sandbox = { console: { log() {}, warn() {}, error() {} } };
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/STLLoader.js', 'public/js/vendor/3MFLoader.js', 'public/js/vendor/OBJLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    const viewerSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8');
+    vm.runInContext(`${viewerSrc}\nthis.__Viewer = Viewer;`, sandbox);
+    const V = sandbox.__Viewer;
+    assert(viewerSrc.includes("console.log('[Viewer] Using loader:', Viewer.loaderNameFor(fileUrl, fileType));"), 'Expected Viewer.create to log the loader from Viewer.loaderNameFor');
+    const cases = [
+      ['OBJ in a ZIP', '/api/files/13/stream', 'obj', 'OBJLoader'],
+      ['OBJ, no type given', '/store/ab/cone.obj', null, 'OBJLoader'],
+      ['3MF in a ZIP', '/api/files/12/stream', '3mf', 'ThreeMFLoader'],
+      ['3MF, no type given', '/store/ab/part.3mf', null, 'ThreeMFLoader'],
+      ['STEP', '/api/files/14/stream', 'step', 'STEP worker (occt-import-js)'],
+      ['STP, no type given', '/store/ab/part.stp', null, 'STEP worker (occt-import-js)'],
+      ['G-code', '/store/ab/print.gcode', null, 'GCodePreview'],
+      ['STL', '/api/files/11/stream', 'stl', 'STLLoader'],
+      ['STL, no type given', '/store/ab/part.stl', null, 'STLLoader'],
+    ];
+    for (const [label, url, type, expected] of cases) {
+      const got = V.loaderNameFor(url, type);
+      assert(got === expected, `${label}: expected the log to name ${expected}, got ${got}`);
+    }
+  });
+
+  await check('OBJ: the viewer and grid previews load OBJ files with the vendored three.js OBJLoader (upright, vertex colors kept, a missing .mtl does not stop it)', () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert(indexHtml.includes('<script src="/js/vendor/OBJLoader.js"></script>'), 'Expected index.html to load the vendored OBJLoader.js');
+    // Run the real three.js, its OBJLoader and viewer.js; nothing here needs WebGL.
+    const sandbox = { console: { log() {}, warn() {}, error() {} } };
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/OBJLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8')}\nthis.__Viewer = Viewer;`, sandbox);
+    const { THREE, __Viewer: V } = sandbox;
+    assert(THREE && THREE.OBJLoader, 'THREE.OBJLoader is missing after loading the vendored OBJLoader.js');
+    const build = text => V.buildObjObject(new THREE.OBJLoader().parse(text));
+    const sizeOf = obj => new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+
+    // A Z-up part 10 x 20 x 30 mm that names a .mtl file which is not there.
+    const plain = build('mtllib missing.mtl\nv 0 0 0\nv 10 0 0\nv 0 20 0\nv 0 0 30\nusemtl red\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n');
+    assert(plain.meshes.length === 1, `Expected 1 mesh, got ${plain.meshes.length}`);
+    assert(plain.rawSize.x === 10 && plain.rawSize.y === 20 && plain.rawSize.z === 30, `Expected a raw size of 10 x 20 x 30 mm, got ${plain.rawSize.toArray()}`);
+    const shown = sizeOf(plain.object);
+    assert(Math.abs(shown.y - 30) < 1e-6 && Math.abs(shown.z - 20) < 1e-6, `Expected the OBJ turned Z-up like an STL (30 mm tall), got ${shown.toArray()}`);
+    const center = new THREE.Box3().setFromObject(plain.object).getCenter(new THREE.Vector3());
+    assert(center.length() < 1e-6, `Expected the OBJ centred on the origin, got ${center.toArray()}`);
+    assert(!plain.hasNativeColors && plain.meshes[0].material.vertexColors === false, 'An OBJ with no vertex colors should not use vertex colors');
+    assert(plain.meshes[0].material.color.getHex() === 0x00ccee, `Expected the viewer color on an OBJ whose .mtl is missing, got ${plain.meshes[0].material.color.getHexString()}`);
+
+    const colored = build('v 0 0 0 1 0 0\nv 1 0 0 0 1 0\nv 0 1 0 0 0 1\nf 1 2 3\n');
+    assert(colored.hasNativeColors && colored.meshes[0].material.vertexColors === true && colored.meshes[0].geometry.attributes.color, 'Expected the vertex colors of an OBJ to be kept');
+
+    let err = null;
+    try { build('v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2 3\np 1\n'); } catch (e) { err = e; }
+    assert(err && /No displayable geometry/.test(err.message), `An OBJ with only lines and points should say it has nothing to show, got ${err && err.message}`);
   });
 
   await check('3D Viewer responsive height (.viewer-fill) & auto-rotate stop on drag (PR #88 & #89 guards)', () => {
@@ -1051,6 +1111,34 @@ async function runHashLibraryTests() {
       assert(stlZip.data.status === 'imported', JSON.stringify(stlZip.data));
       const stlCard = (await listModels()).find(m => m.id === stlZip.data.model_id);
       assert(stlCard && stlCard.stl_file_type === 'stl', `Expected stl_file_type stl for an STL inside a ZIP, got ${stlCard && stlCard.stl_file_type}`);
+    });
+
+    await check('Models grid: a model with only an OBJ, loose or inside a ZIP, gets its preview URL and the file type obj; an STL still comes first unless the OBJ is the chosen preview', async () => {
+      const objText = label => `# ${label}\nmtllib ${label}.mtl\nv 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nusemtl red\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n`;
+      const loose = await importFiles([['Obj Cone/cone.obj', objText('obj-cone')]], { name: 'OBJ cone' });
+      assert(loose.data.status === 'imported', JSON.stringify(loose.data));
+      const looseCard = (await listModels()).find(m => m.id === loose.data.model_id);
+      assert(looseCard && looseCard.stl_file && looseCard.stl_file_type === 'obj', `Expected an OBJ preview on the card, got ${looseCard && looseCard.stl_file} (${looseCard && looseCard.stl_file_type})`);
+      const looseRes = await fetch(base + looseCard.stl_file, { headers: { Cookie: session.cookie } });
+      assert(looseRes.status === 200 && (await looseRes.text()).includes('# obj-cone'), `Grid preview URL did not serve the OBJ (${looseRes.status})`);
+
+      const zipped = await importFiles([['obj-pack.zip', makeZip({ 'parts/barrel.obj': objText('obj-barrel'), 'readme.txt': 'barrel' })]], { name: 'OBJ pack' });
+      assert(zipped.data.status === 'imported', JSON.stringify(zipped.data));
+      const entry = (await api(`/api/models/${zipped.data.model_id}`)).data.files.find(f => f.is_archive_entry === 1 && f.filename === 'barrel.obj');
+      assert(entry && entry.file_type === 'obj', 'The OBJ inside the ZIP is not listed as an OBJ');
+      const zipCard = (await listModels()).find(m => m.id === zipped.data.model_id);
+      assert(zipCard && zipCard.stl_file === `/api/files/${entry.id}/stream` && zipCard.stl_file_type === 'obj', `Expected /api/files/${entry.id}/stream with type obj, got ${zipCard && zipCard.stl_file} (${zipCard && zipCard.stl_file_type})`);
+      const zipRes = await fetch(base + zipCard.stl_file, { headers: { Cookie: session.cookie } });
+      assert(zipRes.status === 200 && (await zipRes.text()).includes('# obj-barrel'), `Grid preview URL did not stream the OBJ from the ZIP (${zipRes.status})`);
+
+      const both = await importFiles([['Obj Peg/peg.obj', objText('obj-peg')], ['Obj Peg/peg.stl', makeStl('peg-beside-obj', 5)]], { name: 'Peg with OBJ' });
+      assert(both.data.status === 'imported', JSON.stringify(both.data));
+      const bothCard = (await listModels()).find(m => m.id === both.data.model_id);
+      assert(bothCard && bothCard.stl_file_type === 'stl', `Expected the STL to be the preview when a model has an STL and an OBJ, got ${bothCard && bothCard.stl_file_type}`);
+      const pegObj = (await api(`/api/models/${both.data.model_id}`)).data.files.find(f => f.file_type === 'obj');
+      assert((await api(`/api/models/${both.data.model_id}/preview-file`, { method: 'PUT', body: { file_id: pegObj.id } })).status === 200, 'Choosing the OBJ as the preview file failed');
+      const chosenCard = (await listModels()).find(m => m.id === both.data.model_id);
+      assert(chosenCard && chosenCard.stl_file_type === 'obj', `Expected the chosen OBJ to be the preview, got ${chosenCard && chosenCard.stl_file_type}`);
     });
 
     await check('Hash store: files are streamed, downloaded, converted to 3MF and zipped from the store', async () => {
@@ -2428,6 +2516,23 @@ async function runE2ETests() {
       assert(m.stl_file_type === '3mf', `Expected stl_file_type 3mf, got ${m.stl_file_type}`);
       const created = (proj.data.models || []).find(x => x.id === createdModelId);
       assert(created && created.stl_file_type === 'stl', `Expected stl_file_type stl for the STL model, got ${created && created.stl_file_type}`);
+    });
+
+    await check('Collection page: a model with only an uploaded OBJ gets its preview URL and the file type obj', async () => {
+      const objModel = await apiReq('/api/models', { method: 'POST', session: adminSession, body: { name: 'OBJ Only Cone' } });
+      assert((objModel.status === 200 || objModel.status === 201) && objModel.data.id, `Failed to create the OBJ model: ${JSON.stringify(objModel.data)}`);
+      const form = new FormData();
+      form.append('files', new Blob(['# uploaded-obj-cone\nv 0 0 0\nv 3 0 0\nv 0 3 0\nf 1 2 3\n'], { type: 'model/obj' }), 'cone.obj');
+      const up = await apiReq(`/api/models/${objModel.data.id}/files`, { method: 'POST', session: adminSession, body: form });
+      assert(up.status === 200 || up.status === 201, `OBJ upload failed (${up.status}): ${JSON.stringify(up.data)}`);
+      const link = await apiReq(`/api/models/${objModel.data.id}/projects`, { method: 'PUT', session: adminSession, body: { project_ids: [projectId] } });
+      assert(link.status === 200, `Adding the OBJ model to the collection failed: ${JSON.stringify(link.data)}`);
+
+      const proj = await apiReq(`/api/projects/${projectId}`, { session: adminSession });
+      const m = (proj.data.models || []).find(x => x.id === objModel.data.id);
+      assert(m && m.stl_file && m.stl_file_type === 'obj', `Expected an OBJ preview in the collection, got ${m && m.stl_file} (${m && m.stl_file_type})`);
+      const file = await apiReq(m.stl_file, { session: adminSession, raw: true });
+      assert(file.status === 200 && file.data.toString().includes('# uploaded-obj-cone'), `Preview URL ${m.stl_file} did not serve the OBJ (${file.status})`);
     });
 
     await check('Security: Unauthenticated user CANNOT delete or modify models/collections (returns 401)', async () => {
