@@ -74,6 +74,10 @@ router.get('/:id', authenticate, (req, res) => {
         (SELECT id FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf')),
         (SELECT id FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_file_id,
+      COALESCE(
+        (SELECT file_type FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf')),
+        (SELECT file_type FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
+      ) as stl_file_type,
       (SELECT filename FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_file,
       (SELECT library_path FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_library_path,
       (SELECT id FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_file_id
@@ -98,6 +102,8 @@ router.get('/:id', authenticate, (req, res) => {
         thumbnail_url: thumbUrl,
         // The model card loads its 3D preview from stl_file, as on the Models page.
         stl_file: stl_url,
+        // The card picks the 3D loader from this: a file inside a ZIP has no extension in its URL.
+        stl_file_type: m.stl_file ? m.stl_file_type : (m.mf_file ? '3mf' : null),
         stl_url,
         has_printed: (m.print_count || 0) > 0,
         file_types: m.file_types ? m.file_types.split(',') : []

@@ -336,6 +336,41 @@ async function runStaticAndUiChecks() {
     assert(viewerContent.includes('geometry.computeVertexNormals()'), 'Expected geometry.computeVertexNormals() call in smoothGeometryNormals');
   });
 
+  await check('Models grid: a card preview picks the 3MF or STL loader by the file\'s type, also for a file inside a ZIP (URL with no extension)', async () => {
+    // Render the cards the grid shows, then run Viewer.generateThumbnails on them with a
+    // stand-in three.js that records which loader got which URL.
+    const cards = [
+      { name: '3MF in a ZIP', stl_file: '/api/files/11/stream', stl_file_type: '3mf', want: '3mf' },
+      { name: 'STL in a ZIP', stl_file: '/api/files/12/stream', stl_file_type: 'stl', want: 'stl' },
+      { name: '3MF in the store', stl_file: '/store-files/ab/cd/files/cone.3mf', stl_file_type: '3mf', want: '3mf' },
+      { name: 'STL, no type given', stl_file: '/store-files/ab/cd/files/cone.stl', want: 'stl' },
+      { name: '3MF, no type given', stl_file: '/store-files/ab/cd/files/cone.3mf', want: '3mf' }
+    ];
+    const targets = cards.map((c, i) => {
+      const html = UI.modelCard({ ...mockModel, id: 100 + i, name: c.name, thumbnail: null, stl_file: c.stl_file, stl_file_type: c.stl_file_type });
+      const tag = (html.match(/<div class="model-card-placeholder stl-thumb-target"[^>]*>/) || [])[0];
+      assert(tag, `${c.name}: the card has no 3D preview target`);
+      const attr = name => { const m = tag.match(new RegExp(`${name}="([^"]*)"`)); return m ? m[1] : undefined; };
+      if (c.stl_file_type) assert(attr('data-file-type') === c.stl_file_type, `${c.name}: expected data-file-type="${c.stl_file_type}" on the card, got ${attr('data-file-type')}`);
+      return { want: c.want, name: c.name, classList: { remove: () => {} }, dataset: { stlUrl: attr('data-stl-url'), fileType: attr('data-file-type') } };
+    });
+
+    const used = [];
+    const loader = type => class { load(url, onLoad, onProgress, onError) { used.push({ type, url }); onError(new Error('stop here')); } };
+    // Anything else three.js is asked for: an object that accepts every call.
+    const any = new Proxy(function () {}, { get: () => any, apply: () => any, construct: () => any });
+    const THREE = new Proxy({}, { get: (t, k) => k === 'STLLoader' ? loader('stl') : (k === 'ThreeMFLoader' ? loader('3mf') : any) });
+    const viewerSandbox = { THREE, console: { log() {}, warn() {}, error() {} }, document: { querySelectorAll: sel => sel === '.stl-thumb-target' ? targets : [] }, Math };
+    vm.createContext(viewerSandbox);
+    vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8')}\nthis.__Viewer = Viewer;`, viewerSandbox);
+    await viewerSandbox.__Viewer.generateThumbnails();
+
+    assert(used.length === targets.length, `Expected ${targets.length} loads, got ${used.length}`);
+    targets.forEach((t, i) => {
+      assert(used[i].url === t.dataset.stlUrl && used[i].type === t.want, `${t.name}: ${t.dataset.stlUrl} went to the ${used[i].type.toUpperCase()} loader, expected ${t.want.toUpperCase()}`);
+    });
+  });
+
   await check('3D Viewer responsive height (.viewer-fill) & auto-rotate stop on drag (PR #88 & #89 guards)', () => {
     const cssContent = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8');
     const compContent = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
@@ -997,6 +1032,25 @@ async function runHashLibraryTests() {
       assert(card && card.stl_file === `/api/files/${entry.id}/stream`, `Expected the grid preview URL /api/files/${entry.id}/stream, got ${card && card.stl_file}`);
       const res = await fetch(base + card.stl_file, { headers: { Cookie: session.cookie } });
       assert(res.status === 200 && (await res.text()).includes('solid hook-in-zip'), `Grid preview URL did not stream the STL (${res.status})`);
+    });
+
+    await check('Models grid: a model whose 3MF is inside a ZIP gets its preview URL and the file type 3mf, so the card uses the 3MF loader', async () => {
+      const zipBuf = makeZip({ 'cone_print.3mf': make3mf('cone-in-zip'), 'thumbnail.png': TINY_PNG });
+      const rz = await importFiles([['cone-parts.zip', zipBuf]], { name: 'Cone parts' });
+      assert(rz.data.status === 'imported', JSON.stringify(rz.data));
+      const entry = (await api(`/api/models/${rz.data.model_id}`)).data.files.find(f => f.is_archive_entry === 1 && f.filename === 'cone_print.3mf');
+      assert(entry, 'The 3MF inside the ZIP is not listed');
+      const card = (await listModels()).find(m => m.id === rz.data.model_id);
+      assert(card && card.stl_file === `/api/files/${entry.id}/stream`, `Expected the grid preview URL /api/files/${entry.id}/stream, got ${card && card.stl_file}`);
+      assert(card.stl_file_type === '3mf', `Expected stl_file_type 3mf for the grid card, got ${card.stl_file_type}`);
+      const res = await fetch(base + card.stl_file, { headers: { Cookie: session.cookie } });
+      const body = Buffer.from(await res.arrayBuffer());
+      assert(res.status === 200 && body.slice(0, 2).toString() === 'PK', `Grid preview URL did not stream the 3MF (${res.status})`);
+
+      const stlZip = await importFiles([['peg-pack.zip', makeZip({ 'peg.stl': makeStl('peg-in-zip', 4) })]], { name: 'Peg pack' });
+      assert(stlZip.data.status === 'imported', JSON.stringify(stlZip.data));
+      const stlCard = (await listModels()).find(m => m.id === stlZip.data.model_id);
+      assert(stlCard && stlCard.stl_file_type === 'stl', `Expected stl_file_type stl for an STL inside a ZIP, got ${stlCard && stlCard.stl_file_type}`);
     });
 
     await check('Hash store: files are streamed, downloaded, converted to 3MF and zipped from the store', async () => {
@@ -2351,6 +2405,29 @@ async function runE2ETests() {
         const file = await apiReq(m.stl_file, { session: adminSession, raw: true });
         assert(file.status === 200 && file.data.toString().startsWith('solid'), `Preview URL ${m.stl_file} of model ${id} did not serve the STL (${file.status})`);
       }
+    });
+
+    await check('Collection page: a model whose 3MF is inside a ZIP gets the file type 3mf with its preview URL', async () => {
+      const zipModel = await apiReq('/api/models', { method: 'POST', session: adminSession, body: { name: 'Zipped Cone' } });
+      assert((zipModel.status === 200 || zipModel.status === 201) && zipModel.data.id, `Failed to create the ZIP model: ${JSON.stringify(zipModel.data)}`);
+      const AdmZip = require('adm-zip');
+      const zip = new AdmZip();
+      zip.addFile('cone.3mf', make3mf('zipped-cone'));
+      const form = new FormData();
+      form.append('files', new Blob([zip.toBuffer()], { type: 'application/zip' }), 'cone.zip');
+      const up = await apiReq(`/api/models/${zipModel.data.id}/files`, { method: 'POST', session: adminSession, body: form });
+      assert(up.status === 200 || up.status === 201, `ZIP upload failed (${up.status}): ${JSON.stringify(up.data)}`);
+      const link = await apiReq(`/api/models/${zipModel.data.id}/projects`, { method: 'PUT', session: adminSession, body: { project_ids: [projectId] } });
+      assert(link.status === 200, `Adding the ZIP model to the collection failed: ${JSON.stringify(link.data)}`);
+
+      const proj = await apiReq(`/api/projects/${projectId}`, { session: adminSession });
+      assert(proj.status === 200, `GET /api/projects/${projectId} failed (${proj.status})`);
+      const m = (proj.data.models || []).find(x => x.id === zipModel.data.id);
+      assert(m, 'The ZIP model is not in the collection');
+      assert(m.stl_file && /^\/api\/files\/\d+\/stream$/.test(m.stl_file), `Expected a /api/files/<id>/stream preview URL, got ${m.stl_file}`);
+      assert(m.stl_file_type === '3mf', `Expected stl_file_type 3mf, got ${m.stl_file_type}`);
+      const created = (proj.data.models || []).find(x => x.id === createdModelId);
+      assert(created && created.stl_file_type === 'stl', `Expected stl_file_type stl for the STL model, got ${created && created.stl_file_type}`);
     });
 
     await check('Security: Unauthenticated user CANNOT delete or modify models/collections (returns 401)', async () => {

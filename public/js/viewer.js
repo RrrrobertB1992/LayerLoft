@@ -1084,7 +1084,10 @@ const Viewer = {
 
       try {
         if (typeof fflate !== 'undefined') { window.fflate = fflate; THREE.fflate = fflate; }
-        const is3MF = url.toLowerCase().includes('.3mf');
+        // A file inside a ZIP is streamed from /api/files/<id>/stream, a URL with no
+        // extension, so the card passes the file's type. Fall back to the URL otherwise.
+        const fileType = target.dataset.fileType;
+        const is3MF = fileType ? fileType === '3mf' : url.toLowerCase().includes('.3mf');
         const loaderClass = is3MF ? (THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader) : THREE.STLLoader;
         if (!loaderClass) continue;
         const loader = new loaderClass();

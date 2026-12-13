@@ -198,10 +198,13 @@ router.get('/', (req, res) => {
 
       // Pass the whole file row: a file inside a ZIP is streamed by its id.
       let stl_url = null;
+      let stl_file_type = null;
       if (previewFile) {
         stl_url = getFileUrl(previewFile);
+        stl_file_type = previewFile.file_type;
       } else if (mfEntry) {
         stl_url = getFileUrl(mfEntry);
+        stl_file_type = mfEntry.file_type;
       }
       
       let thumb_url = getThumbUrl(m.thumbnail, m.library_path);
@@ -213,6 +216,8 @@ router.get('/', (req, res) => {
         ...m,
         thumbnail: thumb_url,
         stl_file: stl_url,
+        // The card picks the 3D loader from this: a file inside a ZIP has no extension in its URL.
+        stl_file_type,
         file_count: fstats ? fstats.file_count : 0,
         file_types: fstats && fstats.file_types ? [...new Set(fstats.file_types.split(','))] : [],
         print_count,
