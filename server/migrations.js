@@ -178,6 +178,16 @@ const MIGRATIONS = [
           )
       `);
     }
+  },
+  {
+    // Who designed a model and under which license it may be shared. Both are
+    // typed in on the model page, kept in meta.json and searchable.
+    version: 6,
+    name: 'creator-license',
+    up(db) {
+      addColumnIfMissing(db, 'models', 'creator', 'TEXT');
+      addColumnIfMissing(db, 'models', 'license', 'TEXT');
+    }
   }
 ];
 

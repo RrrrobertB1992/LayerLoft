@@ -44,6 +44,8 @@ router.get('/', (req, res) => {
       const searchCats = [];
       const searchFormats = [];
       const searchUsers = [];
+      const searchCreators = [];
+      const searchLicenses = [];
 
       while ((match = tokenRegex.exec(search)) !== null) {
         const key = match[1].toLowerCase();
@@ -58,8 +60,12 @@ router.get('/', (req, res) => {
           searchCats.push(val);
         } else if (key === 'format' || key === 'ext') {
           searchFormats.push(val.toLowerCase().replace(/^\./, ''));
-        } else if (key === 'user' || key === 'creator' || key === 'author' || key === 'uploader') {
+        } else if (key === 'user' || key === 'uploader') {
           searchUsers.push(val);
+        } else if (key === 'creator' || key === 'author' || key === 'designer') {
+          searchCreators.push(val);
+        } else if (key === 'license' || key === 'licence') {
+          searchLicenses.push(val);
         }
       }
 
@@ -88,17 +94,30 @@ router.get('/', (req, res) => {
         params.push(`%${u}%`);
       });
 
+      // creator: is the model's own Creator field, and still finds the uploader as it used to.
+      searchCreators.forEach(c => {
+        conds.push("(m.creator LIKE ? OR m.user_id IN (SELECT id FROM users WHERE username LIKE ?))");
+        params.push(`%${c}%`, `%${c}%`);
+      });
+
+      searchLicenses.forEach(l => {
+        conds.push("m.license LIKE ?");
+        params.push(`%${l}%`);
+      });
+
       const freeText = search.replace(/(?:^|\s)([-+]?[a-zA-Z_]+):(?:"([^"]+)"|'([^']+)'|(\S+))/g, ' ').replace(/\s+/g, ' ').trim();
       if (freeText) {
         const s = `%${freeText}%`;
         conds.push(`(
           m.name LIKE ?
           OR m.description LIKE ?
+          OR m.creator LIKE ?
+          OR m.license LIKE ?
           OR m.category_id IN (SELECT id FROM categories WHERE name LIKE ?)
           OR m.id IN (SELECT mt.model_id FROM model_tags mt JOIN tags t ON mt.tag_id = t.id WHERE t.name LIKE ?)
           OR m.id IN (SELECT pm.model_id FROM project_models pm JOIN projects p ON pm.project_id = p.id WHERE p.name LIKE ?)
         )`);
-        params.push(s, s, s, s, s);
+        params.push(s, s, s, s, s, s, s);
       }
     }
     if (category) {
@@ -139,8 +158,9 @@ router.get('/', (req, res) => {
     const totalPages = Math.ceil(totalItems / parsedLimit);
     const offset = (parsedPage - 1) * parsedLimit;
 
-    const sortMap = { name:'m.name', created:'m.created_at', updated:'m.updated_at', prints:'print_count', files:'file_count', size:'total_size' };
-    const sqlOrder = order ? (order === 'asc' ? 'ASC' : 'DESC') : (sort === 'name' ? 'ASC' : 'DESC');
+    // Creator sorts A to Z, with models that have no creator last.
+    const sortMap = { name:'m.name', created:'m.created_at', updated:'m.updated_at', prints:'print_count', files:'file_count', size:'total_size', creator:"(COALESCE(m.creator,'')='') ASC, m.creator COLLATE NOCASE" };
+    const sqlOrder = order ? (order === 'asc' ? 'ASC' : 'DESC') : (sort === 'name' || sort === 'creator' ? 'ASC' : 'DESC');
     query += ` ORDER BY ${sortMap[sort]||'m.updated_at'} ${sqlOrder} LIMIT ? OFFSET ?`;
     params.push(parsedLimit, offset);
     
@@ -474,11 +494,18 @@ router.post('/:id/versions', authenticate, (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to create version' }); }
 });
 
+/** A Creator or License value: one line of plain text, at most 200 characters, or null. */
+function cleanCreditText(value) {
+  if (value === undefined || value === null) return null;
+  const text = String(value).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return text || null;
+}
+
 // ─── POST /api/models ─────────────────────────────────────────────────────────
 router.post('/', authenticate, requireUploader, (req, res) => {
   const userId = req.user.id;
   try {
-    let { name, description, print_tips, source_url, category_id, tags, custom_meta, parent_folder, create_subfolder, auto_rename } = req.body;
+    let { name, description, print_tips, source_url, creator, license, category_id, tags, custom_meta, parent_folder, create_subfolder, auto_rename } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
     
     let trimmedName = name.trim();
@@ -567,8 +594,8 @@ router.post('/', authenticate, requireUploader, (req, res) => {
       metaStr = typeof custom_meta === 'string' ? custom_meta : JSON.stringify(custom_meta);
     }
 
-    const r = run('INSERT INTO models (name,description,print_tips,source_url,category_id,custom_meta,user_id,library_path) VALUES (?,?,?,?,?,?,?,?)',
-      [trimmedName, description||'', print_tips||'', source_url||'', category_id||null, metaStr, userId, libPath]);
+    const r = run('INSERT INTO models (name,description,print_tips,source_url,creator,license,category_id,custom_meta,user_id,library_path) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [trimmedName, description||'', print_tips||'', source_url||'', cleanCreditText(creator), cleanCreditText(license), category_id||null, metaStr, userId, libPath]);
     if (tags?.length) { 
       for (const t of tags) {
         let tagId = t;
@@ -595,7 +622,7 @@ router.put('/:id', authenticate, (req, res) => {
     const model = get('SELECT * FROM models WHERE id=?', [id]);
     if (!model) return res.status(404).json({ error: 'Model not found' });
     if (req.user.role !== 'admin' && model.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
-    const { name, description, print_tips, source_url, category_id, tags, custom_meta } = req.body;
+    const { name, description, print_tips, source_url, creator, license, category_id, tags, custom_meta } = req.body;
     
     let metaStr = model.custom_meta;
     if (custom_meta !== undefined) {
@@ -607,8 +634,10 @@ router.put('/:id', authenticate, (req, res) => {
       cleanSourceUrl = safeUrl(source_url);
     }
 
-    run("UPDATE models SET name=?,description=?,print_tips=?,source_url=?,category_id=?,custom_meta=?,updated_at=datetime('now') WHERE id=?",
-      [name||model.name, description!==undefined?description:model.description, print_tips!==undefined?print_tips:model.print_tips, cleanSourceUrl, category_id!==undefined?category_id:model.category_id, metaStr, id]);
+    run("UPDATE models SET name=?,description=?,print_tips=?,source_url=?,creator=?,license=?,category_id=?,custom_meta=?,updated_at=datetime('now') WHERE id=?",
+      [name||model.name, description!==undefined?description:model.description, print_tips!==undefined?print_tips:model.print_tips, cleanSourceUrl,
+        creator!==undefined?cleanCreditText(creator):model.creator, license!==undefined?cleanCreditText(license):model.license,
+        category_id!==undefined?category_id:model.category_id, metaStr, id]);
     if (tags !== undefined) {
       run('DELETE FROM model_tags WHERE model_id=?', [id]);
       if (tags?.length) {
