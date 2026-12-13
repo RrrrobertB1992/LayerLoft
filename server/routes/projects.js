@@ -70,8 +70,13 @@ router.get('/:id', authenticate, (req, res) => {
         (SELECT library_path FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf')),
         (SELECT library_path FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_library_path,
+      COALESCE(
+        (SELECT id FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf')),
+        (SELECT id FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
+      ) as stl_file_id,
       (SELECT filename FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_file,
-      (SELECT library_path FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_library_path
+      (SELECT library_path FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_library_path,
+      (SELECT id FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_file_id
       FROM models m 
       JOIN project_models pm ON m.id=pm.model_id 
       LEFT JOIN categories c ON m.category_id=c.id 
@@ -79,10 +84,11 @@ router.get('/:id', authenticate, (req, res) => {
 
     project.models = project.models.map(m => {
       let stl_url = null;
+      // The id is needed for files inside a ZIP, which are streamed by id.
       if (m.stl_file) {
-        stl_url = getFileUrl({ filename: m.stl_file, library_path: m.stl_library_path });
+        stl_url = getFileUrl({ id: m.stl_file_id, filename: m.stl_file, library_path: m.stl_library_path });
       } else if (m.mf_file) {
-        stl_url = getFileUrl({ filename: m.mf_file, library_path: m.mf_library_path });
+        stl_url = getFileUrl({ id: m.mf_file_id, filename: m.mf_file, library_path: m.mf_library_path });
       }
       // Thumbnails of library and hash-store models are stored next to the model, not in uploads.
       const thumbUrl = m.thumbnail ? getThumbUrl(m.thumbnail, m.library_path) : null;
@@ -90,6 +96,8 @@ router.get('/:id', authenticate, (req, res) => {
         ...m,
         thumbnail: thumbUrl,
         thumbnail_url: thumbUrl,
+        // The model card loads its 3D preview from stl_file, as on the Models page.
+        stl_file: stl_url,
         stl_url,
         has_printed: (m.print_count || 0) > 0,
         file_types: m.file_types ? m.file_types.split(',') : []
