@@ -465,6 +465,8 @@
 
 				const componentData = {};
 				componentData[ 'objectId' ] = componentNode.getAttribute( 'objectid' ); // required
+				// LayerLoft: production extension, the object can sit in another .model file
+				componentData[ 'path' ] = productionPath( componentNode );
 
 				const transform = componentNode.getAttribute( 'transform' );
 
@@ -475,6 +477,16 @@
 				}
 
 				return componentData;
+
+			}
+
+			// LayerLoft: the p:path attribute of the 3MF production extension, as a zip
+			// entry name ("/3D/Objects/a.model" -> "3D/Objects/a.model"), or null.
+			function productionPath( node ) {
+
+				let path = node.getAttribute( 'p:path' );
+				if ( ! path && node.getAttributeNS ) path = node.getAttributeNS( 'http://schemas.microsoft.com/3dmanufacturing/production/2015/06', 'path' );
+				return path ? path.replace( /^\/+/, '' ) : null;
 
 			}
 
@@ -652,7 +664,8 @@
 
 					const itemNode = itemNodes[ i ];
 					const buildItem = {
-						objectId: itemNode.getAttribute( 'objectid' )
+						objectId: itemNode.getAttribute( 'objectid' ),
+						path: productionPath( itemNode ) // LayerLoft
 					};
 					const transform = itemNode.getAttribute( 'transform' );
 
@@ -1183,12 +1196,17 @@
 				for ( let j = 0; j < compositeData.length; j ++ ) {
 
 					const component = compositeData[ j ];
-					let build = objects[ component.objectId ];
+					// LayerLoft: a component with p:path points at an object in another .model
+					// file. Object ids are only unique inside one file, so each file keeps its own list.
+					const part = component.path ? modelPart( component.path ) : null;
+					const partObjects = part ? part.objects : objects;
+					const partModel = part ? part.model : modelData;
+					let build = partObjects[ component.objectId ];
 
 					if ( build === undefined ) {
 
-						buildObject( component.objectId, objects, modelData, textureData );
-						build = objects[ component.objectId ];
+						buildObject( component.objectId, partObjects, partModel, textureData );
+						build = partObjects[ component.objectId ];
 
 					}
 
@@ -1246,11 +1264,38 @@
 
 			}
 
+			// LayerLoft: each .model file in the 3MF gets its own object list, because
+			// object ids are only unique inside one file (production extension).
+			const objectsByPart = {};
+			let partsData = {};
+
+			function modelPart( path ) {
+
+				let key = path in partsData ? path : null;
+				if ( key === null ) {
+
+					const lower = path.toLowerCase();
+					key = Object.keys( partsData ).find( k => k.toLowerCase() === lower ) || null;
+
+				}
+
+				if ( key === null ) {
+
+					console.warn( 'THREE.3MFLoader: Model part not found:', path );
+					return null;
+
+				}
+
+				if ( ! objectsByPart[ key ] ) objectsByPart[ key ] = {};
+				return { model: partsData[ key ], objects: objectsByPart[ key ] };
+
+			}
+
 			function buildObjects( data3mf ) {
 
 				const modelsData = data3mf.model;
+				partsData = modelsData;
 				const modelRels = data3mf.modelRels;
-				const objects = {};
 				const modelsKeys = Object.keys( modelsData );
 				const textureData = {}; // evaluate model relationships to textures
 
@@ -1276,6 +1321,7 @@
 
 					const modelsKey = modelsKeys[ i ];
 					const modelData = modelsData[ modelsKey ];
+					const objects = modelPart( modelsKey ).objects;
 					const objectIds = Object.keys( modelData[ 'resources' ][ 'object' ] );
 
 					for ( let j = 0; j < objectIds.length; j ++ ) {
@@ -1287,7 +1333,7 @@
 
 				}
 
-				return objects;
+				return objectsByPart;
 
 			}
 
@@ -1303,16 +1349,32 @@
 
 			}
 
-			function build( objects, data3mf ) {
+			// LayerLoft: the 3MF unit, in millimetres, so a model saved in inches or
+			// centimetres shows at its real size.
+			const UNIT_IN_MM = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
+
+			function build( objectsByPart, data3mf ) {
 
 				const group = new THREE.Group();
 				const relationship = fetch3DModelPart( data3mf[ 'rels' ] );
-				const buildData = data3mf.model[ relationship[ 'target' ].substring( 1 ) ][ 'build' ];
+				const rootPath = relationship[ 'target' ].replace( /^\/+/, '' );
+				const root = modelPart( rootPath );
+				const rootModel = root.model;
+				const buildData = rootModel[ 'build' ] || [];
 
 				for ( let i = 0; i < buildData.length; i ++ ) {
 
 					const buildItem = buildData[ i ];
-					const object3D = objects[ buildItem[ 'objectId' ] ].clone(); // apply transform
+					const part = buildItem.path ? ( modelPart( buildItem.path ) || root ) : root;
+					let built = part.objects[ buildItem[ 'objectId' ] ];
+					if ( built === undefined ) {
+
+						buildObject( buildItem[ 'objectId' ], part.objects, part.model, {} );
+						built = part.objects[ buildItem[ 'objectId' ] ];
+
+					}
+
+					const object3D = built.clone(); // apply transform
 
 					const transform = buildItem[ 'transform' ];
 
@@ -1332,14 +1394,29 @@
 				group.traverse(c => { if (c.isMesh) hasVisibleMesh = true; });
 
 				if (!hasVisibleMesh) {
-					for (const objId in objects) {
-						const obj = objects[objId];
-						if (obj) {
-							let objHasMesh = false;
-							obj.traverse(c => { if (c.isMesh) objHasMesh = true; });
-							if (objHasMesh) group.add(obj.clone());
+					for (const partKey in objectsByPart) {
+						const objects = objectsByPart[partKey];
+						for (const objId in objects) {
+							const obj = objects[objId];
+							if (obj) {
+								let objHasMesh = false;
+								obj.traverse(c => { if (c.isMesh) objHasMesh = true; });
+								if (objHasMesh) group.add(obj.clone());
+							}
 						}
 					}
+				}
+
+				const unitScale = UNIT_IN_MM[ String( rootModel.unit || 'millimeter' ).toLowerCase() ] || 1;
+				if ( unitScale !== 1 ) {
+
+					// Scaled inside a wrapper, so code that sets the returned group's own
+					// scale (the viewer fits models to its view that way) keeps the unit.
+					group.scale.setScalar( unitScale );
+					const wrapper = new THREE.Group();
+					wrapper.add( group );
+					return wrapper;
+
 				}
 
 				return group;
@@ -1347,8 +1424,7 @@
 			}
 
 			const data3mf = loadDocument( data );
-			const objects = buildObjects( data3mf );
-			return build( objects, data3mf );
+			return build( buildObjects( data3mf ), data3mf );
 
 		}
 

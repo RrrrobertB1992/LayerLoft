@@ -1003,6 +1003,52 @@ async function runStaticAndUiChecks() {
     assert(parse(noColours) === null, 'A slicer 3MF without filament colors should be left to the 3MFLoader');
   });
 
+  await check('3MFLoader: objects in other .model files keep their build scale, object ids are per file, and the 3MF unit is used', () => {
+    const sandbox = { console: { log() {}, warn() {}, error() {} }, TextDecoder, Uint8Array, DOMParser: MiniXmlParser };
+    sandbox.self = sandbox;
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/fflate.js', 'public/js/vendor/3MFLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    const { THREE } = sandbox;
+    const NS = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"';
+    const rels = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>';
+    // A box mesh of the given size, from 0 to size on each axis.
+    const box = (size) => `<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="${size}" y="0" z="0"/><vertex x="0" y="${size}" z="0"/><vertex x="0" y="0" z="${size}"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/><triangle v1="0" v2="1" v3="3"/></triangles></mesh>`;
+    const load = (entries) => {
+      const buf = makeZip({ '_rels/.rels': rels, ...entries });
+      return new THREE.ThreeMFLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+    };
+    const sizeOf = (object) => { const v = new THREE.Vector3(); new THREE.Box3().setFromObject(object).getSize(v); return [v.x, v.y, v.z].map(n => Math.round(n * 100) / 100); };
+
+    // OrcaSlicer / Bambu Studio layout without slicer colors: the mesh sits in
+    // 3D/Objects/, the root object only points at it, and the build item scales it to 0.45.
+    const orca = load({
+      '3D/3dmodel.model': `<model unit="millimeter" ${NS} requiredextensions="p"><resources><object id="2" type="model"><components><component p:path="/3D/Objects/Duck.stl_27.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object></resources><build><item objectid="2" transform="0.45 0 0 0 0.45 0 0 0 0.45 111 115 22.5"/></build></model>`,
+      '3D/Objects/Duck.stl_27.model': `<model unit="millimeter" ${NS}><resources><object id="1" type="model">${box(100)}</object></resources><build/></model>`
+    });
+    assert(JSON.stringify(sizeOf(orca)) === '[45,45,45]', `A scaled object in 3D/Objects should be 45 mm, got ${sizeOf(orca)}`);
+
+    // Two parts in two files, both with object id 1: each keeps its own mesh and its own transform.
+    const twoFiles = load({
+      '3D/3dmodel.model': `<model ${NS}><resources><object id="3" type="model"><components><component p:path="/3D/Objects/a.model" objectid="1"/></components></object><object id="4" type="model"><components><component p:path="/3D/Objects/b.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 10"/></components></object></resources><build><item objectid="3"/><item objectid="4" transform="2 0 0 0 2 0 0 0 2 50 0 0"/></build></model>`,
+      '3D/Objects/a.model': `<model ${NS}><resources><object id="1" type="model">${box(10)}</object></resources><build/></model>`,
+      '3D/Objects/b.model': `<model ${NS}><resources><object id="1" type="model">${box(5)}</object></resources><build/></model>`
+    });
+    const parts = twoFiles.children.map(sizeOf).map(s => s.join('x'));
+    assert(parts.join(' ') === '10x10x10 10x10x10', `Each part should come from its own file and keep its transform, got ${parts.join(' ')}`);
+    const second = new THREE.Box3().setFromObject(twoFiles.children[1]);
+    assert(Math.round(second.min.x) === 50 && Math.round(second.min.z) === 20, `The second part is in the wrong place: ${second.min.x}, ${second.min.z}`);
+
+    // A plain one-file 3MF works as before.
+    const plain = load({ '3D/3dmodel.model': `<model ${NS}><resources><object id="1" type="model">${box(20)}</object></resources><build><item objectid="1" transform="0.5 0 0 0 0.5 0 0 0 0.5 0 0 0"/></build></model>` });
+    assert(JSON.stringify(sizeOf(plain)) === '[10,10,10]', `A plain 3MF should keep its build scale, got ${sizeOf(plain)}`);
+
+    // A 3MF saved in inches shows at its size in mm, also when the viewer sets the group's own scale.
+    const inches = load({ '3D/3dmodel.model': `<model unit="inch" ${NS}><resources><object id="1" type="model">${box(1)}</object></resources><build><item objectid="1"/></build></model>` });
+    assert(JSON.stringify(sizeOf(inches)) === '[25.4,25.4,25.4]', `A 1 inch 3MF should be 25.4 mm, got ${sizeOf(inches)}`);
+    inches.scale.set(2, 2, 2);
+    assert(JSON.stringify(sizeOf(inches)) === '[50.8,50.8,50.8]', `Setting the returned group's scale should keep the unit, got ${sizeOf(inches)}`);
+  });
+
   await check('Card SVG quick actions, model detail collection badges & maintenance filters render correctly', async () => {
     // 1. UI.modelCard quick-actions and tooltips (Issue #82)
     const cardHtml = UI.modelCard(mockModel);
@@ -1506,6 +1552,54 @@ function makeStl(label, size = 1) {
 }
 // A valid 1x1 PNG.
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+/**
+ * A very small XML DOM for running the 3MFLoader in Node: elements with
+ * nodeName, attributes, getAttribute, querySelector(All) by tag name (with
+ * descendant "a b" selectors) and textContent. Only what the loader uses.
+ */
+class MiniXmlParser {
+  parseFromString(text) {
+    const makeEl = (name, attrs, parent) => ({
+      nodeName: name, attributes: attrs, children: [], parentNode: parent, text: '',
+      getAttribute(n) { const a = this.attributes.find(x => x.name === n); return a ? a.value : null; },
+      get textContent() { return this.text + this.children.map(c => c.textContent).join(''); },
+      querySelectorAll(sel) {
+        const steps = sel.trim().split(/\s+/);
+        let found = [this];
+        for (const step of steps) {
+          const next = [];
+          for (const root of found) {
+            const walk = (el) => { for (const c of el.children) { if (c.nodeName === step && !next.includes(c)) next.push(c); walk(c); } };
+            walk(root);
+          }
+          found = next;
+        }
+        return found;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    });
+    const doc = makeEl('#document', [], null);
+    let current = doc;
+    const re = /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<\/([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
+    let m;
+    while ((m = re.exec(text))) {
+      if (m[1]) { current = current.parentNode || doc; continue; }
+      if (m[2]) {
+        const attrs = [];
+        const ar = /([^\s=]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
+        let a;
+        while ((a = ar.exec(m[3] || ''))) attrs.push({ name: a[1], value: (a[3] !== undefined ? a[3] : a[4]).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') });
+        const el = makeEl(m[2], attrs, current);
+        current.children.push(el);
+        if (!m[4]) current = el;
+        continue;
+      }
+      if (m[5] && current !== doc) current.text += m[5];
+    }
+    doc.documentElement = doc.children[0];
+    return doc;
+  }
+}
 function make3mf(label) {
   const zip = new AdmZip();
   zip.addFile('[Content_Types].xml', Buffer.from('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'));

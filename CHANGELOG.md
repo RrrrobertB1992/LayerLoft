@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.11.1 (December 13, 2026): 3MF files keep their size
+
+- **3MF size ([#40](https://github.com/RrrrobertB1992/LayerLoft/pull/40)):** 3MF files saved by OrcaSlicer or Bambu Studio keep their mesh in a separate file inside the 3MF, under `3D/Objects/`. When such a file had no slicer colors for LayerLoft to read, the 3D viewer lost the scale and position the file gives it and showed the mesh at its original size, so a duck scaled to 45 mm showed 100 mm tall. The 3MF reader now follows those links, keeps each file's objects apart (two files can both have an object 1), and applies the scale. 3MF files saved in inches, centimetres or another unit now show at their real size in mm too.
+
 ### 3.11.0 (December 13, 2026): Two ways to restore a backup
 
 - **Restore choice ([#39](https://github.com/RrrrobertB1992/LayerLoft/pull/39)):** **Restore Database** in **Settings → System & Storage** now asks how to restore. **Database only** works as before and leaves the store alone. **Database and store info** also writes each stored model's `meta.json` again from the restored database, so names, categories and tags match the backup and `npm run rebuild` can't bring back changes the restore rolled back. Models added after the backup are moved into the store's `.restored-away` folder, together with copies of the `meta.json` files that were replaced, so nothing is deleted. **Check Library** leaves that folder out. The restore API takes `mode` (`databaseOnly`, the default, or `databaseAndStore`).
