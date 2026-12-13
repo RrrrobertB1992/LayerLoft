@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.9.0 (December 13, 2026): Sort by size
+
+- **Sort by size ([#33](https://github.com/RrrrobertB1992/LayerLoft/pull/33)):** the sort menu on the Models page has **Size (largest first)**, which puts the models whose files take the most space first. A ZIP counts once, not again for the files inside it. The Folders view sorts its files by size too.
+
 ### 3.8.0 (December 13, 2026): Painted 3MF colors
 
 - **Painted 3MF colors ([#32](https://github.com/RrrrobertB1992/LayerLoft/pull/32)):** the 3D viewer and the grid previews now show the colors of OrcaSlicer, Bambu Studio and PrusaSlicer 3MF projects: each part in its filament's color, and the colors painted on with the slicer's paint tool. Modifiers, negative parts and support blockers or enforcers are left out because they aren't printed. A project in one filament shows in the viewer's color as before, and the 3MF is never changed.

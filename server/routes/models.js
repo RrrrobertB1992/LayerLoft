@@ -16,11 +16,14 @@ router.get('/', (req, res) => {
     const { search, category, tag, format, user, printed, sort = 'updated', order, project_id, page = 1, limit = 24 } = req.query;
     const needsFileCountSort = sort === 'files';
     const needsPrintCountSort = sort === 'prints';
+    // Size = the model's files on disk. A file inside a ZIP is already counted in the ZIP.
+    const needsSizeSort = sort === 'size';
     let query = `SELECT m.*, c.name as category_name, c.color as category_color, u.username as uploader_name,
       (SELECT id FROM models WHERE parent_id=m.id ORDER BY created_at DESC, id DESC LIMIT 1) as latest_version_id,
       (SELECT COUNT(*) FROM models WHERE parent_id=m.id) as version_count
       ${needsFileCountSort ? ',(SELECT COUNT(*) FROM files WHERE model_id=m.id) as file_count' : ''}
       ${needsPrintCountSort ? ',(SELECT COUNT(*) FROM print_history WHERE model_id=m.id) as print_count' : ''}
+      ${needsSizeSort ? ',(SELECT COALESCE(SUM(file_size),0) FROM files WHERE model_id=m.id AND COALESCE(is_archive_entry,0)=0) as total_size' : ''}
       FROM models m
       LEFT JOIN categories c ON m.category_id=c.id
       LEFT JOIN users u ON m.user_id=u.id`;
@@ -136,7 +139,7 @@ router.get('/', (req, res) => {
     const totalPages = Math.ceil(totalItems / parsedLimit);
     const offset = (parsedPage - 1) * parsedLimit;
 
-    const sortMap = { name:'m.name', created:'m.created_at', updated:'m.updated_at', prints:'print_count', files:'file_count' };
+    const sortMap = { name:'m.name', created:'m.created_at', updated:'m.updated_at', prints:'print_count', files:'file_count', size:'total_size' };
     const sqlOrder = order ? (order === 'asc' ? 'ASC' : 'DESC') : (sort === 'name' ? 'ASC' : 'DESC');
     query += ` ORDER BY ${sortMap[sort]||'m.updated_at'} ${sqlOrder} LIMIT ? OFFSET ?`;
     params.push(parsedLimit, offset);

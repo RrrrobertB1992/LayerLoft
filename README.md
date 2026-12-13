@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 📏 **Sort by size:** the Models page can list the largest models first.
 - 🎨 **Painted 3MF colors:** OrcaSlicer, Bambu Studio and PrusaSlicer projects show their filament and painted colors in the 3D viewer and the grid previews.
 - ℹ️ **3MF project info:** the model page shows the title, designer, license, description and the program that saved a 3MF, the way G-code details are shown.
 - 🖼️ **3MF project pictures:** pictures saved in a 3MF project, such as OrcaSlicer's Model Pictures, show on the model page too.
