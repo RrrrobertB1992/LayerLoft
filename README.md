@@ -21,6 +21,7 @@ LayerLoft now keeps every model in its own store and sorts it for you, instead o
 - 🔒 **Your own files are never changed:** the old library folder scan and sync are gone, along with `USE_LIBRARY_FOLDER`. LayerLoft only writes to its own store, uploads and database, and never changes, moves or deletes the files you import from.
 - 🔢 **Its own version numbers:** this is LayerLoft 3.0.0, the first version with LayerLoft's own number instead of GyroidVault's 2.5.0. The number goes up with every change, and [CHANGELOG.md](CHANGELOG.md) says what each version changed.
 - 🎨 **OBJ colors:** an OBJ's `.mtl` file is kept with the model, loose or inside a ZIP, and the grid preview and 3D viewer show its colors. A `.mtl` with the same file name as the OBJ (`cube.obj` and `cube.mtl`) goes with that OBJ.
+- 🧍 **Models stand upright:** 3MF and OBJ models no longer lie on their side. For a file that is still the wrong way up, the **Upright** button in the 3D viewer turns it and remembers it.
 - 🖼️ **Cover pictures from ZIP files:** a model that comes as a ZIP gets the `thumbnail.png` (or another picture) inside it as its cover, when it has no other picture.
 - ☕ **Your own support link:** the Support buttons stay hidden until you set a page under **Settings → User Interface → Support Link**; they no longer point at GyroidVault's Ko-fi page.
 - 🔁 **Safer database upgrades:** a `.bak` copy is saved before each upgrade, and a failed upgrade stops the server instead of leaving a half-upgraded database.

@@ -19,7 +19,7 @@ const Viewer = {
   // worker: the ~7.6 MB wasm is fetched here and nowhere else, so it only costs
   // anything when someone actually opens a STEP file, and a heavy part tying up
   // OpenCascade for a while does not lock up the tab.
-  loadStepGeometry(url, colorHex = 0x00ccee, onProgress = null) {
+  loadStepGeometry(url, colorHex = 0x00ccee, onProgress = null, upAxis = 'z') {
     return new Promise((resolve, reject) => {
       let worker;
       try {
@@ -69,15 +69,16 @@ const Viewer = {
           }
 
           // Real-world millimetres, measured before the Z-up → Y-up rotation.
-          const rawSize = new THREE.Vector3();
+          const fileSize = new THREE.Vector3();
           const modelBox = new THREE.Box3().setFromObject(inner);
-          modelBox.getSize(rawSize);
+          modelBox.getSize(fileSize);
+          const rawSize = Viewer.bedSize(fileSize, upAxis);
           inner.position.sub(modelBox.getCenter(new THREE.Vector3()));
 
           // CAD is Z-up, the viewer world is Y-up.
           const object = new THREE.Group();
           object.add(inner);
-          object.rotation.x = -Math.PI / 2;
+          Viewer.orientUp(object, upAxis);
 
           finish(resolve, { object, rawSize });
         } catch (err) {
@@ -211,13 +212,36 @@ const Viewer = {
     return true;
   },
 
+  // Which way is up in a file. The viewer world is Y-up. STL, STEP and 3MF are
+  // Z-up (the 3MF specification says so). An OBJ has no rule, and most programs
+  // (Blender, SketchUp, Meshmixer, scanners) write it Y-up, so an OBJ is read Y-up.
+  // A file that is the other way round keeps the up axis set for it with the
+  // Upright button (upAxis 'y' or 'z' in the file's metadata).
+  defaultUpAxis(fileType) {
+    return String(fileType || '').toLowerCase() === 'obj' ? 'y' : 'z';
+  },
+
+  upAxisFor(fileType, upAxis = null) {
+    return upAxis === 'y' || upAxis === 'z' ? upAxis : Viewer.defaultUpAxis(fileType);
+  },
+
+  // Turns an object read from a file so its up axis points up in the viewer.
+  orientUp(object, upAxis) {
+    object.rotation.set(upAxis === 'y' ? 0 : -Math.PI / 2, 0, 0);
+    return object;
+  },
+
+  // A size measured in the file's own axes, as width × depth × height on the bed.
+  bedSize(size, upAxis) {
+    return upAxis === 'y' ? new THREE.Vector3(size.x, size.z, size.y) : size;
+  },
+
   // Turns what THREE.OBJLoader returns into an object the viewer and the grid
-  // thumbnails can show. Slicers read OBJ Z-up like STL, so it is turned the same
-  // way. Colors written on the vertices ("v x y z r g b") are kept. With
+  // thumbnails can show. It is turned so its up axis (Y unless set) points up. Colors written on the vertices ("v x y z r g b") are kept. With
   // useMaterialColors (the OBJ was read with its .mtl), the .mtl colors are kept too.
   // Without a .mtl the mesh gets the viewer color, so an OBJ whose .mtl is missing
   // still shows. Lines and points in the file are left out.
-  buildObjObject(group, colorHex = 0x00ccee, { useMaterialColors = false, materialNames = null } = {}) {
+  buildObjObject(group, colorHex = 0x00ccee, { useMaterialColors = false, materialNames = null, upAxis = null } = {}) {
     const inner = new THREE.Group();
     const meshes = [];
     let hasNativeColors = false;
@@ -244,15 +268,17 @@ const Viewer = {
     });
     if (meshes.length === 0) throw new Error('No displayable geometry in this OBJ file');
 
-    // Real-world size, measured before the Z-up → Y-up rotation (as for STL).
-    const rawSize = new THREE.Vector3();
+    // Real-world size, measured before the object is turned upright.
+    const fileSize = new THREE.Vector3();
     const box = new THREE.Box3().setFromObject(inner);
-    box.getSize(rawSize);
+    box.getSize(fileSize);
     inner.position.sub(box.getCenter(new THREE.Vector3()));
 
+    const up = Viewer.upAxisFor('obj', upAxis);
+    const rawSize = Viewer.bedSize(fileSize, up);
     const object = new THREE.Group();
     object.add(inner);
-    object.rotation.x = -Math.PI / 2;
+    Viewer.orientUp(object, up);
     return { object, rawSize, hasNativeColors, meshes };
   },
 
@@ -474,6 +500,12 @@ const Viewer = {
               <span>Cover</span>
             </button>
           ` : ''}
+          ${modelId && meta?.canEdit ? `
+            <button class="viewer-tool-btn" id="${containerId}-btn-upright" style="display:none" title="Lying on its side? Turn this file the other way up (Y-up or Z-up). LayerLoft remembers it; the file is not changed.">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="20" x2="12" y2="4"/><polyline points="6 10 12 4 18 10"/><line x1="5" y1="20" x2="19" y2="20"/></svg>
+              <span>Upright</span>
+            </button>
+          ` : ''}
           <button class="viewer-tool-btn" id="${containerId}-btn-fullscreen" title="Fullscreen 3D Studio">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
           </button>
@@ -605,6 +637,14 @@ const Viewer = {
       };
     }
 
+    // Wire up the Upright button: turns the shown file the other way up (Y-up or
+    // Z-up) and saves that for the file, for a file that lies on its side.
+    const uprightBtn = container.querySelector(`#${containerId}-btn-upright`);
+    let uprightFile = null;
+    const showUpright = (file) => {
+      uprightFile = file && file.id && ['stl', '3mf', 'obj', 'step'].includes(file.file_type) ? file : null;
+      if (uprightBtn) uprightBtn.style.display = uprightFile ? '' : 'none';
+    };
     // Camera Angle Presets
     const viewButtons = container.querySelectorAll('.viewer-bottom-dock [data-view]');
     const setCameraView = (viewName) => {
@@ -798,14 +838,15 @@ const Viewer = {
     };
 
     // Geometry Loader Helper
-    const loadGeometryPromise = (url, type, colorHex = 0x00ccee, mtlFiles = []) => {
+    // upAxis is the up axis set for the file ('y' or 'z'), or null for its type's default.
+    const loadGeometryPromise = (url, type, colorHex = 0x00ccee, mtlFiles = [], upAxis = null) => {
       if (type === 'step' || /\.(step|stp)(\?|$)/i.test(url)) {
-        return Viewer.loadStepGeometry(url, colorHex, setStatus)
+        return Viewer.loadStepGeometry(url, colorHex, setStatus, Viewer.upAxisFor('step', upAxis))
           .then(({ object, rawSize }) => ({ object, rawSize, is3MF: false }));
       }
       if (type === 'obj' || (!type && /\.obj(\?|$)/i.test(url))) {
         return Viewer.loadObjGroup(url, mtlFiles).then(({ group, usesMtl, materialNames }) => {
-          const built = Viewer.buildObjObject(group, colorHex, { useMaterialColors: usesMtl, materialNames });
+          const built = Viewer.buildObjObject(group, colorHex, { useMaterialColors: usesMtl, materialNames, upAxis });
           built.meshes.forEach(m => {
             smoothGeometryNormals(m.geometry);
             if (built.hasNativeColors) { try { m.userData.origMaterial = m.material.clone(); } catch(e){} }
@@ -840,9 +881,14 @@ const Viewer = {
                   }
                 }
               });
+              // Real-world size, measured before the model is turned upright.
               const box = new THREE.Box3().setFromObject(object);
               box.getSize(rawSize);
-              resolve({ object, rawSize, is3MF: true, hasNativeColors, meshes });
+              // A 3MF is Z-up, the viewer world is Y-up: stand it up like an STL.
+              const up = Viewer.upAxisFor('3mf', upAxis);
+              const upright = Viewer.orientUp(new THREE.Group(), up);
+              upright.add(object);
+              resolve({ object: upright, rawSize: Viewer.bedSize(rawSize, up), is3MF: true, hasNativeColors, meshes });
             } else {
               const geometry = object;
               smoothGeometryNormals(geometry);
@@ -857,8 +903,9 @@ const Viewer = {
                 flatShading: false,
               });
               const mesh = new THREE.Mesh(geometry, material);
-              mesh.rotation.x = -Math.PI / 2;
-              resolve({ object: mesh, rawSize, is3MF: false });
+              const up = Viewer.upAxisFor('stl', upAxis);
+              Viewer.orientUp(mesh, up);
+              resolve({ object: mesh, rawSize: Viewer.bedSize(rawSize, up), is3MF: false });
             }
           },
           undefined,
@@ -885,6 +932,7 @@ const Viewer = {
       const dimsEl = container.querySelector(`#${containerId}-dims`);
       const footerEl = container.parentElement.querySelector('.detail-stage-footer');
       setStatus(null);
+      showUpright(null);
 
       try {
         if (selection === 'all' && modelFiles.length > 1) {
@@ -896,7 +944,7 @@ const Viewer = {
             modelFiles.map((f, idx) => {
               const u = `${f.url || '/uploads/'+f.filename}?t=${Date.now()}`;
               const col = partPalette[idx % partPalette.length];
-              return loadGeometryPromise(u, f.file_type, col, f.mtl_files || []).catch(err => {
+              return loadGeometryPromise(u, f.file_type, col, f.mtl_files || [], f.up_axis || null).catch(err => {
                 console.warn('Failed to load part:', f.filename, err);
                 return null;
               });
@@ -1006,7 +1054,9 @@ const Viewer = {
           const singleType = singleFile ? singleFile.file_type : fileType;
 
           const singleMtl = singleFile ? (singleFile.mtl_files || []) : (meta?.mtlFiles || []);
-          const loaded = await loadGeometryPromise(singleUrl, singleType, new THREE.Color(currentColorHex).getHex(), singleMtl);
+          const singleUp = singleFile ? (singleFile.up_axis || null) : (meta?.upAxis || null);
+          showUpright(singleFile);
+          const loaded = await loadGeometryPromise(singleUrl, singleType, new THREE.Color(currentColorHex).getHex(), singleMtl, singleUp);
           
           if (loaded.is3MF) {
             const box = new THREE.Box3().setFromObject(loaded.object);
@@ -1155,6 +1205,29 @@ const Viewer = {
       }
     };
 
+    // The Upright button re-renders the shown file, so it is wired after renderPartSelection.
+    if (uprightBtn) {
+      uprightBtn.onclick = async () => {
+        if (!uprightFile) return;
+        const file = uprightFile;
+        const next = Viewer.upAxisFor(file.file_type, file.up_axis) === 'y' ? 'z' : 'y';
+        uprightBtn.disabled = true;
+        try {
+          // The type's own default is saved as "no setting".
+          const res = await API.setFileUpAxis(file.id, next === Viewer.defaultUpAxis(file.file_type) ? null : next);
+          file.up_axis = res ? res.up_axis : null;
+          await renderPartSelection(String(file.id));
+          if (typeof App !== 'undefined' && App.toast) {
+            App.toast(`${file.original_name || 'This file'} is now shown ${next === 'y' ? 'Y' : 'Z'}-up`);
+          }
+        } catch (e) {
+          if (typeof App !== 'undefined' && App.toast) App.toast(e.message || 'Could not save the up axis', 'error');
+        } finally {
+          uprightBtn.disabled = false;
+        }
+      };
+    }
+
     // Wire up Part Selector Dropdown
     const partSelectEl = container.querySelector(`#${containerId}-part-select`);
     if (partSelectEl) {
@@ -1258,6 +1331,8 @@ const Viewer = {
         const fileType = target.dataset.fileType;
         const isOBJ = fileType ? fileType === 'obj' : /\.obj(\?|$)/i.test(url);
         const is3MF = fileType ? fileType === '3mf' : url.toLowerCase().includes('.3mf');
+        // The up axis set for the file, if any (see upAxisFor).
+        const setUp = target.dataset.upAxis || null;
         const loaderClass = isOBJ ? THREE.OBJLoader : (is3MF ? (THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader) : THREE.STLLoader);
         if (!loaderClass) continue;
         let object;
@@ -1266,10 +1341,16 @@ const Viewer = {
           let mtlFiles = [];
           try { mtlFiles = JSON.parse(target.dataset.mtlFiles || '[]'); } catch (e) { mtlFiles = []; }
           const { group, usesMtl, materialNames } = await Viewer.loadObjGroup(url, mtlFiles);
-          object = Viewer.buildObjObject(group, undefined, { useMaterialColors: usesMtl, materialNames }).object;
+          object = Viewer.buildObjObject(group, undefined, { useMaterialColors: usesMtl, materialNames, upAxis: setUp }).object;
         } else {
           const loader = new loaderClass();
           object = await new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+          if (is3MF) {
+            // A 3MF is Z-up, the viewer world is Y-up: stand it up like an STL.
+            const upright = Viewer.orientUp(new THREE.Group(), Viewer.upAxisFor('3mf', setUp));
+            upright.add(object);
+            object = upright;
+          }
         }
         
         // Remove previous objects
@@ -1321,8 +1402,9 @@ const Viewer = {
           const scale = 60 / maxDim;
           mesh.scale.set(scale, scale, scale);
           
-          mesh.rotation.x = -Math.PI / 2;
-          modelCenterY = (size.z * scale) / 2;
+          const up = Viewer.upAxisFor('stl', setUp);
+          Viewer.orientUp(mesh, up);
+          modelCenterY = ((up === 'y' ? size.y : size.z) * scale) / 2;
           mesh.position.y = modelCenterY;
           scene.add(mesh);
         }
