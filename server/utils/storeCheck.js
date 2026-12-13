@@ -121,7 +121,8 @@ async function runCheckNow() {
   const top = await readdirSafe(root);
   if (top === null) throw new Error(`The store folder ${root} can't be read`);
   for (const p of top) {
-    if (p.name === '.staging' || OS_JUNK.has(p.name)) continue;
+    // .staging holds imports in progress; .restored-away is what a database restore set aside.
+    if (p.name === '.staging' || p.name === store.RESTORED_AWAY_DIR || OS_JUNK.has(p.name)) continue;
     const prefixDir = path.join(root, p.name);
     if (!p.isDirectory() || !PREFIX_RE.test(p.name)) {
       add(report, 'unknownEntries', { path: p.name });

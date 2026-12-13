@@ -3124,6 +3124,62 @@ async function runStoreOnlyTests() {
       assert(none.status === 200 && none.data.pictures.length === 0 && none.data.skipped === 0, `A 3MF without pictures gave: ${JSON.stringify(none.data)}`);
       assert((await api(`/api/files/${files.find(f => f.file_type === 'stl').id}/3mf-pictures`)).status === 404, 'An STL should have no 3MF pictures');
     });
+
+    await check('Restore: "Database only" leaves the store info alone; "Database and store info" rolls meta.json back and sets later models aside', async () => {
+      const keepStl = makeStl('restore-keep', 4);
+      const laterStl = makeStl('restore-later', 6);
+      const keep = (await api('/api/models', { method: 'POST', body: { name: 'Before Restore' } })).data;
+      await upload(keep.id, [['keep.stl', keepStl]]);
+      const backup = await api('/api/system/backup', { raw: true });
+      assert(backup.status === 200, `Backup failed: ${backup.status}`);
+      const renamed = await api(`/api/models/${keep.id}`, { method: 'PUT', body: { name: 'After Backup' } });
+      assert(renamed.status === 200, `Rename failed: ${renamed.status} ${JSON.stringify(renamed.data)}`);
+      assert(readMeta(sha256(keepStl)).name === 'After Backup', 'The rename did not reach meta.json');
+      const later = (await api('/api/models', { method: 'POST', body: { name: 'Added Later' } })).data;
+      await upload(later.id, [['later.stl', laterStl]]);
+      const laterHash = sha256(laterStl);
+      assert(fs.existsSync(hashDir(laterHash)), 'The later model is not in the store');
+
+      const restore = async mode => {
+        const form = new FormData();
+        if (mode) form.append('mode', mode);
+        form.append('backup', new Blob([backup.data]), 'backup.zip');
+        const res = await api('/api/system/restore', { method: 'POST', body: form });
+        session = await loginSession(base, 'onlyadmin', 'Password123!');
+        return res;
+      };
+
+      const bad = await restore('wholeStore');
+      assert(bad.status === 400, `An unknown mode should be refused: ${bad.status} ${JSON.stringify(bad.data)}`);
+
+      const storeBefore = snapshotTree(storeDir);
+      const dbOnly = await restore('databaseOnly');
+      assert(dbOnly.status === 200 && dbOnly.data.mode === 'databaseOnly' && !dbOnly.data.store, `Database-only restore failed: ${dbOnly.status} ${JSON.stringify(dbOnly.data)}`);
+      assert(JSON.stringify(snapshotTree(storeDir)) === JSON.stringify(storeBefore), 'A database-only restore changed the store');
+      assert(readMeta(sha256(keepStl)).name === 'After Backup', 'A database-only restore changed meta.json');
+      const names = (await api('/api/models?limit=500')).data.models.map(m => m.name);
+      assert(names.includes('Before Restore') && !names.includes('Added Later'), `The database was not restored: ${JSON.stringify(names)}`);
+
+      const noMode = await restore(null);
+      assert(noMode.status === 200 && noMode.data.mode === 'databaseOnly', `With no mode the restore should be database only: ${JSON.stringify(noMode.data)}`);
+
+      const both = await restore('databaseAndStore');
+      assert(both.status === 200 && both.data.mode === 'databaseAndStore', `Store restore failed: ${both.status} ${JSON.stringify(both.data)}`);
+      assert(both.data.store.movedAway === 1 && both.data.store.failed === 0 && both.data.store.updated > 0, `Unexpected store result: ${JSON.stringify(both.data.store)}`);
+      assert(/Store: info of \d+ models? rolled back, 1 model not in the backup set aside/.test(both.data.message), `The message should say what happened to the store: ${both.data.message}`);
+      assert(readMeta(sha256(keepStl)).name === 'Before Restore', `meta.json was not rolled back: ${readMeta(sha256(keepStl)).name}`);
+      assert(!fs.existsSync(hashDir(laterHash)), 'The model added after the backup is still in the store');
+      const away = both.data.store.keptIn;
+      assert(away && away.startsWith(path.join(path.resolve(storeDir), '.restored-away') + path.sep), `Set-aside folder in the wrong place: ${away}`);
+      const moved = path.join(away, 'models', laterHash.slice(0, 2), laterHash);
+      assert(fs.readFileSync(path.join(moved, 'files', 'later.stl'), 'utf8') === laterStl, 'The set-aside model lost its file');
+      const oldMeta = JSON.parse(fs.readFileSync(path.join(away, 'meta', `${sha256(keepStl)}.json`), 'utf8'));
+      assert(oldMeta.name === 'After Backup', 'The replaced meta.json was not kept');
+
+      const report = await runLibraryCheck();
+      assert(!(report.unknownEntries || []).some(e => /restored-away/.test(e.path)), `Library check reports the set-aside folder: ${JSON.stringify(report.unknownEntries)}`);
+      assert(!(report.notInLibrary || []).some(e => e.hash === laterHash), 'Library check still sees the set-aside model');
+    });
   } finally {
     await server.stop();
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}

@@ -146,6 +146,12 @@ router.post('/system/restore', authenticate, restoreUpload.single('backup'), asy
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ error: 'No backup file uploaded' });
     }
+    // databaseOnly (default, as before) or databaseAndStore, which also rolls back
+    // the store's per-model meta.json files to match the restored database.
+    const mode = req.body && req.body.mode ? String(req.body.mode) : 'databaseOnly';
+    if (mode !== 'databaseOnly' && mode !== 'databaseAndStore') {
+      return res.status(400).json({ error: 'Unknown restore mode: use databaseOnly or databaseAndStore' });
+    }
 
     const zip = new AdmZip(req.file.buffer);
     const entries = zip.getEntries();
@@ -193,8 +199,25 @@ router.post('/system/restore', authenticate, restoreUpload.single('backup'), asy
     // Re-initialize database connection with the new DB
     await initDatabase();
 
-    logger.info(`[Restore] Admin "${req.user.username}" successfully restored database and ${extractedUploadsCount} uploads from backup`);
-    res.json({ success: true, message: extractedUploadsCount ? `Database and ${extractedUploadsCount} picture${extractedUploadsCount === 1 ? '' : 's'} restored successfully` : 'Database restored successfully', uploadsRestored: extractedUploadsCount });
+    let message = extractedUploadsCount ? `Database and ${extractedUploadsCount} picture${extractedUploadsCount === 1 ? '' : 's'} restored successfully` : 'Database restored successfully';
+    const response = { success: true, mode, uploadsRestored: extractedUploadsCount };
+    if (mode === 'databaseAndStore') {
+      // Roll the store's meta.json files back too, so `npm run rebuild` can't bring back
+      // what the restore took away. Models the restored database doesn't know are moved aside.
+      const { matchStoreToDb } = require('../utils/store');
+      const s = await matchStoreToDb();
+      response.store = { updated: s.updated, movedAway: s.movedAway, failed: s.failed, missingFolders: s.missingFolders, keptIn: s.keptIn };
+      const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+      message += `. Store: info of ${plural(s.updated, 'model')} rolled back`;
+      if (s.movedAway) message += `, ${plural(s.movedAway, 'model')} not in the backup set aside`;
+      if (s.failed) message += `, ${plural(s.failed, 'model')} could not be updated`;
+      if (s.keptIn) message += ` (old copies kept in ${s.keptIn})`;
+      if (s.errors.length) logger.warn(`[Restore] Store could not be matched for ${s.errors.length} folders: ${s.errors.map(e => `${e.dir}: ${e.error}`).join('; ')}`);
+    }
+    response.message = message;
+
+    logger.info(`[Restore] Admin "${req.user.username}" restored the database (${mode}) and ${extractedUploadsCount} uploads from backup`);
+    res.json(response);
   } catch (err) {
     logger.error(`[Restore] Failed to restore backup: ${err.message}`);
     res.status(500).json({ error: 'Failed to restore backup archive: ' + err.message });

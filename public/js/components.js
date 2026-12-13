@@ -2185,7 +2185,17 @@ const UI = {
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
             <div>
               <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Restore Database</div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database, and puts back any pictures from the backup's <code>uploads</code>. Model files and cover images in the store are not changed. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database, and puts back any pictures from the backup's <code>uploads</code>. Model files and cover images in the store are never changed. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
+              <div id="restore-mode-choice" style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-width: 580px;">
+                <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
+                  <input type="radio" name="restore-mode" value="databaseOnly" checked style="margin-top: 3px;">
+                  <span><strong style="color: var(--text-primary)">Database only.</strong> The store's model info files (<code>meta.json</code>) keep today's names, categories and tags, so <code>npm run rebuild</code> can bring back models and changes made after the backup.</span>
+                </label>
+                <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
+                  <input type="radio" name="restore-mode" value="databaseAndStore" style="margin-top: 3px;">
+                  <span><strong style="color: var(--text-primary)">Database and store info.</strong> Also rolls each model's <code>meta.json</code> back to match the backup. Models added after the backup are moved into the store's <code>.restored-away</code> folder, with copies of the replaced <code>meta.json</code> files, so nothing is deleted.</span>
+                </label>
+              </div>
             </div>
             <div>
               <input type="file" id="backup-restore-file" accept=".zip" style="display: none;" onchange="App.handleBackupRestore(event)">
