@@ -394,6 +394,9 @@ router.put('/:id/preview-file', authenticate, (req, res) => {
     // If file has a thumbnail or is an image, update model thumbnail; if 3D, clear old snapshot so 3D preview renders
     if (file.thumbnail) {
       run('UPDATE models SET thumbnail=? WHERE id=?', [file.thumbnail, id]);
+    } else if (file.file_type === 'image' && model.content_hash && model.library_path && file.library_path && file.library_path.startsWith(model.library_path + path.sep)) {
+      // An image in the hash store is used where it is, so meta.json can point at it.
+      run('UPDATE models SET thumbnail=? WHERE id=?', [path.relative(model.library_path, file.library_path).split(path.sep).join('/'), id]);
     } else if (file.file_type === 'image') {
       let thumbName = file.filename;
       if (file.library_path && fs.existsSync(file.library_path) && !fs.existsSync(path.join(UPLOADS_DIR, thumbName))) {
@@ -410,6 +413,7 @@ router.put('/:id/preview-file', authenticate, (req, res) => {
       run('UPDATE models SET thumbnail=NULL WHERE id=?', [id]);
     }
 
+    if (model.content_hash) require('../utils/store').syncMetaFromDb(id);
     res.json({ success: true, preview_file_id: file.id });
   } catch (e) {
     console.error(e);
@@ -451,33 +455,26 @@ router.post('/', authenticate, requireUploader, (req, res) => {
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
     
     let trimmedName = name.trim();
-    let safeName = trimmedName.replace(/[<>:"/\\|?*]/g, '').trim() || `model_${Date.now()}`;
-    
-    // Strict path confinement check on parent_folder
-    let basePath = LIBRARY_PATH;
-    if (parent_folder) {
-      const confined = validatePathConfinement(LIBRARY_PATH, parent_folder);
-      if (!confined) return res.status(400).json({ error: 'Invalid parent folder path' });
-      basePath = confined;
-    }
 
-    let libPath = create_subfolder !== false && create_subfolder !== 'false' ? path.join(basePath, safeName) : basePath;
-    const confinedLib = validatePathConfinement(LIBRARY_PATH, path.relative(LIBRARY_PATH, libPath));
-    if (!confinedLib) return res.status(400).json({ error: 'Invalid model folder path' });
-    libPath = confinedLib;
+    // New models live in LayerLoft's own store: their files go there when they are
+    // uploaded, so no folder is made in the library folder. In the Folders view,
+    // "@store/<category>" is a category: a model made there gets that category.
+    if (parent_folder && String(parent_folder).startsWith('@store') && !category_id) {
+      try {
+        const parsed = require('../utils/storeBrowse').parse(String(parent_folder));
+        if (parsed && parsed.category && parsed.category.id) category_id = parsed.category.id;
+      } catch (e) { /* not a category folder */ }
+    }
+    const libPath = null;
 
     if (source_url) {
       source_url = safeUrl(source_url);
     }
 
-    // Check if model with this name or library_path already exists
-    const existingModel = get('SELECT id, name, library_path FROM models WHERE name = ? OR library_path = ?', [trimmedName, libPath]);
+    // Check if a model with this name already exists
+    const existingModel = get('SELECT id, name FROM models WHERE name = ?', [trimmedName]);
     if (existingModel) {
-      const isAvailable = (candidate) => {
-        const safe = candidate.replace(/[<>:"/\\|?*]/g, '').trim();
-        const p = create_subfolder !== false && create_subfolder !== 'false' ? path.join(basePath, safe) : basePath;
-        return !get('SELECT id FROM models WHERE name = ? OR library_path = ?', [candidate, p]);
-      };
+      const isAvailable = (candidate) => !get('SELECT id FROM models WHERE name = ?', [candidate]);
 
       const suggestions = [];
       const currentYear = new Date().getFullYear();
@@ -536,17 +533,6 @@ router.post('/', authenticate, requireUploader, (req, res) => {
       }
 
       trimmedName = primarySuggestion;
-      safeName = trimmedName.replace(/[<>:"/\\|?*]/g, '').trim();
-      libPath = create_subfolder !== false && create_subfolder !== 'false' ? path.join(basePath, safeName) : basePath;
-      const reconfined = validatePathConfinement(LIBRARY_PATH, path.relative(LIBRARY_PATH, libPath));
-      if (!reconfined) return res.status(400).json({ error: 'Invalid model folder path' });
-      libPath = reconfined;
-    }
-
-    try {
-      if (!fs.existsSync(libPath)) fs.mkdirSync(libPath, { recursive: true });
-    } catch (dirErr) {
-      console.warn('Could not create library folder for model:', dirErr);
     }
 
     let metaStr = '{}';
@@ -611,6 +597,7 @@ router.put('/:id', authenticate, (req, res) => {
         }
       }
     }
+    if (model.content_hash) require('../utils/store').syncMetaFromDb(id);
     res.json(get('SELECT * FROM models WHERE id=?', [id]));
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to update model' }); }
 });
@@ -710,38 +697,86 @@ router.post('/bulk-update', authenticate, (req, res) => {
         }
       }
     }
+    require('../utils/store').syncMetaForModels(ids);
     res.json({ success: true, count: ids.length });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed bulk update' }); }
 });
 
+function looksExecutable(filePath) {
+  try {
+    const buffer = Buffer.alloc(4);
+    const fd = fs.openSync(filePath, 'r');
+    fs.readSync(fd, buffer, 0, 4, 0);
+    fs.closeSync(fd);
+    const hex = buffer.toString('hex').toUpperCase();
+    // MZ = 4D5A, ELF = 7F454C46, Script = 2321 (#!...)
+    return hex.startsWith('4D5A') || hex.startsWith('7F454C46') || hex.startsWith('2321');
+  } catch (e) {
+    return false;
+  }
+}
+
+function removeTempUploads(files) {
+  for (const f of files || []) fs.promises.unlink(f.path).catch(() => {});
+}
+
+async function uploadIntoStore(req, res, model) {
+  const store = require('../utils/store');
+  const newFiles = [];
+  for (const file of req.files) {
+    if (looksExecutable(file.path)) {
+      console.error(`[SECURITY] Blocked upload of ${file.originalname}: Executable magic bytes detected`);
+      continue;
+    }
+    newFiles.push({ path: file.path, relPath: path.basename(file.originalname) });
+  }
+  try {
+    if (!newFiles.length) return res.status(400).json({ error: 'None of the uploaded files can be added' });
+    const result = await store.adoptModel(model.id, { newFiles, source: { kind: 'upload', names: newFiles.map(f => f.relPath) } });
+    if (result.status === 'duplicate') {
+      return res.status(200).json({
+        duplicate: true,
+        model_id: result.modelId,
+        name: result.name,
+        added: result.added,
+        removed_model_id: result.removedModelId || null,
+        message: `This model is already in your library as "${result.name}".` + (result.added ? ` ${result.added} new file(s) were added to it.` : '')
+      });
+    }
+    if (result.status !== 'stored') {
+      return res.status(409).json({ error: `These files could not be added: ${result.reason}.` });
+    }
+    const ids = result.newFileIds || [];
+    const rows = ids.length
+      ? all(`SELECT id, model_id, filename, original_name, file_type, file_size, metadata, library_path, thumbnail FROM files WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id`, ids)
+      : [];
+    return res.status(201).json(rows);
+  } finally {
+    removeTempUploads(req.files);
+  }
+}
+
 // ─── POST /api/models/:id/files ───────────────────────────────────────────────
-router.post('/:id/files', authenticate, upload.array('files', 20), (req, res) => {
+router.post('/:id/files', authenticate, upload.array('files', 20), async (req, res) => {
   try {
     const id = Number(req.params.id);
     const model = get('SELECT * FROM models WHERE id=?', [id]);
-    if (!model) return res.status(404).json({ error: 'Model not found' });
-    if (req.user.role !== 'admin' && model.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!model) { removeTempUploads(req.files); return res.status(404).json({ error: 'Model not found' }); }
+    if (req.user.role !== 'admin' && model.user_id !== req.user.id) { removeTempUploads(req.files); return res.status(403).json({ error: 'Forbidden' }); }
     if (!req.files?.length) return res.status(400).json({ error: 'No files uploaded' });
+
+    // A model that is not in the store yet (a new one, or one from the old library
+    // folder) moves into the store with these files. Its existing files are copied,
+    // never moved, and nothing changes in the database until the copy is complete.
+    if (!model.content_hash) return await uploadIntoStore(req, res, model);
     const { parseGcodeMetadata, extractGcodeThumbnail } = require('../utils/gcode');
     const { extract3mfThumbnail } = require('../utils/3mf');
     const { extractF3dThumbnail } = require('../utils/f3d');
     const uploaded = [];
 
-    // Ensure model has a library directory
-    let libPath = model.library_path;
-    if (!libPath || !fs.existsSync(libPath)) {
-      const safeName = model.name.replace(/[<>:"/\\|?*]/g, '').trim() || `model_${id}`;
-      let basePath = LIBRARY_PATH;
-      if (req.body.parent_folder) {
-        const confined = validatePathConfinement(LIBRARY_PATH, req.body.parent_folder);
-        if (!confined) return res.status(400).json({ error: 'Invalid parent folder path' });
-        basePath = confined;
-      }
-      libPath = req.body.create_subfolder !== 'false' ? path.join(basePath, safeName) : basePath;
-      const confinedLib = validatePathConfinement(LIBRARY_PATH, path.relative(LIBRARY_PATH, libPath));
-      if (!confinedLib) return res.status(400).json({ error: 'Invalid model library path' });
-      libPath = confinedLib;
-      if (!fs.existsSync(libPath)) fs.mkdirSync(libPath, { recursive: true });
+    // Only models in the store get this far. Their folder is store/ab/<hash>/.
+    const libPath = require('../utils/store').hashDirFor(model.content_hash);
+    if (path.resolve(model.library_path || '') !== libPath) {
       run('UPDATE models SET library_path=? WHERE id=?', [libPath, id]);
       model.library_path = libPath;
     }
@@ -889,7 +924,10 @@ router.post('/:id/files', authenticate, upload.array('files', 20), (req, res) =>
     run("UPDATE models SET updated_at=datetime('now') WHERE id=?", [id]);
     if (inStore) require('../utils/store').syncMetaFromDb(id);
     res.status(201).json(uploaded);
-  } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to upload files' }); }
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) res.status(500).json({ error: 'Failed to upload files: ' + e.message });
+  }
 });
 
 // ─── POST /api/models/:id/thumbnail ───────────────────────────────────────────

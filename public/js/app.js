@@ -745,7 +745,7 @@ const App = {
     const toolbar = UI.toolbar(this.cache.categories, this.cache.tags, this.cache.users);
     this.el.innerHTML = `
       <div class="page-header">
-        <div><h1 class="page-title">Browse Library</h1><p class="page-subtitle">Explore your files on disk</p></div>
+        <div><h1 class="page-title">Browse Library</h1><p class="page-subtitle">Your library by category, and your folders on disk</p></div>
       </div>
       ${toolbar}
       <div id="browse-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; min-height:36px;"></div>
@@ -772,7 +772,8 @@ const App = {
         headerEl.innerHTML = `
           <div style="flex:1;display:flex;align-items:center;gap:12px">
             ${UI.breadcrumbs(data.currentPath)}
-            ${this.currentUser ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder('${data.currentPath}')">+ New Folder</button>` : ''}
+            ${this.currentUser && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder('${data.currentPath}')">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
+            ${data.virtual && data.model_id ? `<button class="btn btn-secondary btn-sm" onclick="App.navigate('/models/${data.model_id}')">Open model page</button>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:12px">
             <span style="font-size:0.85rem;color:var(--text-muted);white-space:nowrap" id="browse-counter">Showing ${data.folders.length} Folders / ${fileCount} Files</span>
@@ -903,7 +904,7 @@ const App = {
   },
 
   async handleCreateFolder(parentPath) {
-    const name = prompt('Enter new folder name:');
+    const name = prompt(String(parentPath || '').startsWith('@store') ? 'Enter new category name:' : 'Enter new folder name:');
     if (!name) return;
     try {
       await API.createFolder(parentPath, name);
@@ -2635,12 +2636,55 @@ const App = {
 
   // ─── Folder / USB import ──────────────────────────────────────────────
   folderImportTimer: null,
+  sortingRules: null,
 
   async openFolderImport() {
     let status = null;
+    let rules = null;
     try { status = await API.getFolderImportStatus(); } catch (e) { /* not admin or offline */ }
-    this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(status));
+    let adopt = null;
+    try { rules = await API.getSortingRules(); } catch (e) { /* not admin or offline */ }
+    try { adopt = await API.getAdoptLibraryStatus(); } catch (e) { /* not admin or offline */ }
+    this.sortingRules = rules;
+    this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(status, rules, adopt));
     if (status && status.running) this.monitorFolderImport();
+    if (adopt && adopt.running) this.monitorAdoptLibrary();
+  },
+
+  async adoptLibrary() {
+    const btn = document.getElementById('adopt-library-btn');
+    if (btn) btn.disabled = true;
+    try {
+      await API.startAdoptLibrary();
+      this.monitorAdoptLibrary();
+    } catch (err) {
+      if (err.status === 409) this.monitorAdoptLibrary();
+      else {
+        this.toast('Copying could not start: ' + err.message, 'error');
+        if (btn) btn.disabled = false;
+      }
+    }
+  },
+
+  monitorAdoptLibrary() {
+    clearInterval(this.adoptLibraryTimer);
+    const tick = async () => {
+      let st;
+      try { st = await API.getAdoptLibraryStatus(); } catch (e) { return; }
+      const box = document.getElementById('adopt-library-info');
+      if (box) box.innerHTML = UI.adoptLibraryInfo(st);
+      if (!st.running) {
+        clearInterval(this.adoptLibraryTimer);
+        this.adoptLibraryTimer = null;
+        if (st.finishedAt) {
+          this.toast(`Copied ${st.stored} model(s) into the store. ${st.skipped + st.duplicates + st.failed} left where they are.`);
+          await this.loadCache();
+          if (location.hash === '#/models' || location.hash.startsWith('#/models?')) this.fetchAndRenderModels();
+        }
+      }
+    };
+    tick();
+    this.adoptLibraryTimer = setInterval(tick, 1500);
   },
 
   async handleFolderImport(e) {
@@ -2658,6 +2702,22 @@ const App = {
       } else {
         this.toast('Import could not start: ' + err.message, 'error');
       }
+    }
+  },
+
+  async sortUnsortedModels() {
+    const btn = document.getElementById('sort-unsorted-btn');
+    if (btn) btn.disabled = true;
+    try {
+      const r = await API.sortUnsortedModels();
+      this.sortingRules = r.rules || this.sortingRules;
+      this.toast(`Sorted ${r.sorted} of ${r.checked} unsorted models. ${r.stillUnsorted} still unsorted.`);
+      await this.loadCache();
+      if (location.hash === '#/models' || location.hash.startsWith('#/models?')) this.fetchAndRenderModels();
+    } catch (err) {
+      this.toast('Sorting failed: ' + err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   },
 
@@ -2684,6 +2744,8 @@ const App = {
       if (start) start.disabled = !!st.running;
       if (input) input.disabled = !!st.running;
       if (stop) stop.style.display = st.running ? '' : 'none';
+      const sortBtn = document.getElementById('sort-unsorted-btn');
+      if (sortBtn) sortBtn.disabled = !!st.running;
     };
     const poll = async () => {
       try {
@@ -2698,7 +2760,7 @@ const App = {
             this.toast(`Import finished: ${st.imported || 0} imported, ${st.duplicates || 0} already in the library${st.filesAdded ? ` (${st.filesAdded} new files added to them)` : ''}, ${st.skipped || 0} skipped, ${st.failed || 0} failed.`, st.failed ? 'error' : 'success');
           }
           if (document.getElementById('folder-import-form')) {
-            this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(st));
+            this.openModal('Import from a Folder or USB Drive', UI.folderImportForm(st, this.sortingRules));
           }
           await this.loadCache();
           if (location.hash === '#/models' || location.hash.startsWith('#/models?')) {
@@ -3027,14 +3089,10 @@ const App = {
     this.pendingFiles = [];
     let formHtml = UI.modelForm(null, this.cache.categories, this.cache.tags);
     
-    if (this.libraryViewMode === 'folder' && this.currentBrowsePath) {
-      const folderOptionsHtml = `
-        <div class="form-group">
-          <input type="hidden" name="parent_folder" value="${this.currentBrowsePath}">
-          <label><input type="checkbox" name="create_subfolder" value="true" checked> Create subfolder for this model</label>
-        </div>
-      `;
-      // Inject before form-actions
+    // New models go into LayerLoft's own store. Made from a category folder in the
+    // Folders view, they get that category.
+    if (this.libraryViewMode === 'folder' && this.currentBrowsePath && this.currentBrowsePath.startsWith('@store/')) {
+      const folderOptionsHtml = `<input type="hidden" name="parent_folder" value="${UI.esc(this.currentBrowsePath)}">`;
       formHtml = formHtml.replace('<div class="form-actions">', folderOptionsHtml + '<div class="form-actions">');
     }
     
@@ -3198,9 +3256,18 @@ const App = {
               parent_folder: data.parent_folder,
               create_subfolder: data.create_subfolder
             };
-            await API.uploadFiles(model.id, this.pendingFiles, uploadOpts, (p) => {
+            const result = await API.uploadFiles(model.id, this.pendingFiles, uploadOpts, (p) => {
               if (progress) progress.innerHTML = UI.uploadProgressBox(p);
             });
+            if (result && result.duplicate) {
+              // The same model is already in the library: the files went to it instead.
+              this.toast(result.message || 'This model is already in your library');
+              this.pendingFiles = [];
+              this.closeModal();
+              await this.loadCache();
+              this.navigate(`/models/${result.model_id}`);
+              return;
+            }
             this.toast(`Model created with ${this.pendingFiles.length} file(s)`);
           } catch (ue) {
             this.toast('Model created but file upload failed: ' + ue.message, 'error');
@@ -3341,9 +3408,15 @@ const App = {
     if (progress) progress.innerHTML = UI.uploadProgressBox({ percent: 0, loaded: 0, total: totalSize, speed: 0, etaSec: 0 });
     
     try {
-      await API.uploadFiles(modelId, files, {}, (p) => {
+      const result = await API.uploadFiles(modelId, files, {}, (p) => {
         if (progress) progress.innerHTML = UI.uploadProgressBox(p);
       });
+      if (result && result.duplicate) {
+        this.toast(result.message || 'This model is already in your library');
+        this.closeModal();
+        this.navigate(`/models/${result.model_id}`);
+        return;
+      }
       this.toast(`${files.length} file(s) uploaded`);
       this.closeModal();
       this.renderModelDetail(modelId);
