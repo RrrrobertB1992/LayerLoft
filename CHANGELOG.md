@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.2.0 (December 13, 2026): 3MF project pictures
+
+- **3MF project pictures ([#31](https://github.com/RrrrobertB1992/LayerLoft/pull/31)):** the **3MF Project Info** panel now shows the pictures saved in a 3MF project, such as OrcaSlicer's and Bambu Studio's Model Pictures. The first five show as tiles, the rest behind a button, and a tile opens the full picture. Only PNG, JPEG and WebP pictures up to 4 MB are shown. Slicer plate previews and the designer's profile picture are left out, and the 3MF is never changed.
+
 ### 3.1.0 (December 13, 2026): 3MF project info
 
 - **3MF project info ([#30](https://github.com/RrrrobertB1992/LayerLoft/pull/30)):** a model page now shows a **3MF Project Info** panel for each 3MF file, the way G-code details are shown: title, designer, license, copyright, created and modified dates, the program that saved it, and the description as plain text (links and pictures in it are never loaded). The 3MF file is only read, never changed.
