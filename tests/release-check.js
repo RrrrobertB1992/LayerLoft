@@ -368,6 +368,122 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('Guests get the login dialog for New Model, and it opens once they are logged in (UI bug 1)', async () => {
+    const saved = {
+      user: App.currentUser, openModal: App.openModal, showCreateModel: App.showCreateModel,
+      toast: App.toast, updateUserNav: App.updateUserNav, loadCache: App.loadCache,
+      route: App.route, renderSidebarCollections: App.renderSidebarCollections,
+      login: API.login, FormData: sandbox.FormData
+    };
+    let opened = null;
+    try {
+      App.openModal = (title, content) => { opened = { title, content }; };
+      App.currentUser = null;
+      await App.showCreateModel();
+      assert(opened && opened.title === 'Login', 'A guest who presses New Model should get the login dialog');
+      assert(opened.content.includes('login-notice') && opened.content.includes('Log in to create a model.'), 'The login dialog should say why it opened');
+      assert(typeof App.afterLogin === 'function', 'The New Model dialog should be waiting for the login');
+
+      // Closing the login dialog drops what was waiting for it.
+      App.closeModal();
+      assert(App.afterLogin === null, 'Closing the login dialog should forget the New Model dialog');
+
+      // Log in from that dialog: the New Model dialog opens after the login.
+      App.currentUser = null;
+      await App.showCreateModel();
+      const calls = [];
+      App.showCreateModel = async () => { calls.push('createModel'); };
+      App.toast = () => {};
+      App.updateUserNav = () => {};
+      App.loadCache = async () => { calls.push('loadCache'); };
+      App.renderSidebarCollections = () => { calls.push('collections'); };
+      App.route = () => { calls.push('route'); };
+      API.login = async () => ({ csrfToken: 'token', user: { id: 2, username: 'joey', role: 'user' } });
+      sandbox.FormData = class { get() { return 'x'; } };
+      await App.handleLogin({ preventDefault() {}, target: {} });
+      assert(App.currentUser && App.currentUser.username === 'joey', 'The login should have worked');
+      assert(calls.join(',') === 'loadCache,collections,route,createModel', `After the login: reload, show the collections in the sidebar, then open New Model. Got: ${calls.join(',')}`);
+      assert(App.afterLogin === null, 'Nothing should stay waiting after the login');
+
+      // A plain login (no New Model waiting) opens nothing extra.
+      calls.length = 0;
+      App.showLogin();
+      assert(!/login-notice/.test(opened.content), 'A plain login dialog has no notice line');
+      await App.handleLogin({ preventDefault() {}, target: {} });
+      assert(!calls.includes('createModel'), 'A plain login should not open New Model');
+
+      // The notice is shown as text, never as HTML.
+      const escaped = UI.loginForm(false, {}, '<b>x</b>');
+      assert(escaped.includes('&lt;b&gt;x&lt;/b&gt;') && !escaped.includes('<b>x</b>'), 'The login notice should be escaped');
+    } finally {
+      App.currentUser = saved.user; App.openModal = saved.openModal; App.showCreateModel = saved.showCreateModel;
+      App.toast = saved.toast; App.updateUserNav = saved.updateUserNav; App.loadCache = saved.loadCache;
+      App.route = saved.route; App.renderSidebarCollections = saved.renderSidebarCollections;
+      API.login = saved.login; sandbox.FormData = saved.FormData; App.afterLogin = null;
+    }
+
+    // A request that comes back "not logged in" says so, so New Model can tell the user.
+    const savedFetch = sandbox.fetch;
+    sandbox.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) });
+    let err = null;
+    try { await API.request('/api/models', { method: 'POST', body: '{}' }); } catch (e) { err = e; } finally { sandbox.fetch = savedFetch; }
+    assert(err && err.status === 401, 'A 401 from the server should come back as an error with status 401');
+    const appCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
+    assert(appCode.includes("You're not logged in anymore. Log in again to create this model."), 'Create Model should tell the user when they are not logged in anymore');
+  });
+
+  await check('Dialog titles stay readable when the dialog scrolls (UI bug 2)', () => {
+    const css = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8');
+    const rule = (css.match(/\.modal-header\{[^}]*\}/) || [''])[0];
+    assert(/position:sticky/.test(rule), 'The dialog title bar should stay at the top');
+    assert(/background:/.test(rule) && /z-index:/.test(rule), 'The sticky dialog title bar needs a background and a z-index, or the form shows through it when scrolled');
+  });
+
+  await check('Import Folder shows the path of the last import, and leaves "from" out when it is unknown (UI bug 3)', () => {
+    const done = { running: false, finishedAt: '2026-12-13T10:00:00Z', imported: 2, duplicates: 0, skipped: 0, failed: 0 };
+    const withPath = UI.folderImportForm({ ...done, sourcePath: '/home/joey/Prints & STLs' }, null);
+    assert(withPath.includes('Last import from') && withPath.includes('/home/joey/Prints &amp; STLs'), 'The last import line should show the folder it came from');
+    assert(!/<code>\s*<\/code>/.test(withPath), 'The path should not be in an empty code tag');
+    const noPath = UI.folderImportForm({ ...done, sourcePath: '' }, null);
+    assert(!noPath.includes('Last import from') && noPath.includes('Last import:'), 'Without a known path the line should read "Last import:" and not "Last import from :"');
+  });
+
+  await check('Sidebar categories and collections follow changes without a page reload (UI bug 4)', async () => {
+    const saved = {
+      cats: App.renderSidebarCategories, cols: App.renderSidebarCollections, toast: App.toast, route: App.route,
+      updateUserNav: App.updateUserNav, getCategories: API.getCategories, getTags: API.getTags,
+      getMaterials: API.getMaterials, logout: API.logout, user: App.currentUser
+    };
+    const calls = [];
+    try {
+      App.renderSidebarCategories = () => { calls.push('categories'); };
+      App.renderSidebarCollections = () => { calls.push('collections'); };
+      API.getCategories = async () => [{ id: 9, name: 'Unsorted' }];
+      API.getTags = async () => [];
+      API.getMaterials = async () => [];
+      App.currentUser = null;
+      await App.loadCache();
+      assert(calls.includes('categories'), 'Reloading the cache should redraw the sidebar categories');
+      assert(App.cache.categories.some(c => c.name === 'Unsorted'), 'The cache should hold the new category');
+
+      calls.length = 0;
+      App.currentUser = { id: 1, username: 'admin', role: 'admin' };
+      App.toast = () => {}; App.route = () => {}; App.updateUserNav = () => {};
+      API.logout = async () => ({});
+      await App.handleLogout();
+      assert(calls.includes('collections'), 'Logging out should hide the sidebar collections');
+    } finally {
+      App.renderSidebarCategories = saved.cats; App.renderSidebarCollections = saved.cols; App.toast = saved.toast;
+      App.route = saved.route; App.updateUserNav = saved.updateUserNav; API.getCategories = saved.getCategories;
+      API.getTags = saved.getTags; API.getMaterials = saved.getMaterials; API.logout = saved.logout; App.currentUser = saved.user;
+    }
+    const appCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
+    for (const fn of ['bulkDeleteCollections', 'bulkSetCollectionsVisibility']) {
+      const body = appCode.slice(appCode.indexOf(`async ${fn}(`), appCode.indexOf('\n  },', appCode.indexOf(`async ${fn}(`)));
+      assert(body.includes('this.renderSidebarCollections()'), `${fn} should redraw the sidebar collections`);
+    }
+  });
+
   await check('Format filter resets when changing categories or navigating without format param (Issue #76 guard)', () => {
     const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
     assert(appSrc.includes("const activeFormat = params.format || 'all';"), 'renderModels must reset activeFormat to "all" when params.format is omitted');

@@ -509,6 +509,10 @@ const App = {
       this.cache.categories = cats || [];
       this.cache.tags = tags || [];
       this.cache.materials = mats || [];
+      // The sidebar lists the categories from this cache, so it follows every
+      // change that reloads the cache (new, renamed or deleted categories, and the
+      // ones automatic sorting adds) without a page reload.
+      this.renderSidebarCategories();
       
       // Only try to fetch users if logged in
       if (this.currentUser) {
@@ -680,6 +684,8 @@ const App = {
       modal.className = 'modal';
     }
     this.initialModalFormSnapshot = null;
+    // A login dialog closed without logging in doesn't open anything later.
+    this.afterLogin = null;
   },
 
   // ─── Dashboard ────────────────────────────────────────────────────────
@@ -1385,9 +1391,12 @@ const App = {
   },
 
   // ── Auth ──
-  showLogin() { 
+  // notice: a line above the form saying why a login is needed.
+  // afterLogin: what to open once the login worked (for example the New Model dialog).
+  showLogin(notice = '', afterLogin = null) {
     const allowReg = this.publicConfig && this.publicConfig.open_registration;
-    this.openModal('Login', UI.loginForm(allowReg, this.publicConfig)); 
+    this.afterLogin = typeof afterLogin === 'function' ? afterLogin : null;
+    this.openModal('Login', UI.loginForm(allowReg, this.publicConfig, typeof notice === 'string' ? notice : ''));
   },
   showRegister(token = '') { this.openModal('Register', UI.registerForm(token)); },
   showForgotPassword() { this.openModal('Reset Password', UI.forgotPasswordForm()); },
@@ -1406,11 +1415,14 @@ const App = {
       localStorage.setItem('pv_csrf_token', res.csrfToken);
       localStorage.setItem('pv_user', JSON.stringify(res.user));
       this.currentUser = res.user;
+      const afterLogin = this.afterLogin;
       this.toast('Welcome back, ' + res.user.username);
       this.closeModal();
       this.updateUserNav();
       await this.loadCache();
+      this.renderSidebarCollections();
       this.route();
+      if (afterLogin) afterLogin();
     } catch(e) { this.toast(e.message, 'error'); }
   },
   
@@ -1745,6 +1757,7 @@ const App = {
     this.currentUser = null;
     this.toast('Logged out');
     this.updateUserNav();
+    this.renderSidebarCollections();
     this.route();
   },
   
@@ -2006,6 +2019,7 @@ const App = {
       this.toast(`Deleted ${count} collection${count > 1 ? 's' : ''}`);
       this.selectedCollectionIds = [];
       this.renderProjects();
+      this.renderSidebarCollections();
     } catch (e) {
       this.toast(e.message || 'Failed to delete collections', 'error');
     }
@@ -2019,6 +2033,7 @@ const App = {
       this.toast(`Updated ${count} collection${count > 1 ? 's' : ''} to ${visibility}`);
       this.selectedCollectionIds = [];
       this.renderProjects();
+      this.renderSidebarCollections();
     } catch (e) {
       this.toast(e.message || 'Failed to update visibility', 'error');
     }
@@ -3080,6 +3095,12 @@ const App = {
 
   // ─── Actions ──────────────────────────────────────────────────────────
   async showCreateModel() {
+    // Only logged-in users can create models. A guest gets the login dialog,
+    // and the New Model dialog opens once they are logged in.
+    if (!this.currentUser) {
+      this.showLogin('Log in to create a model.', () => this.showCreateModel());
+      return;
+    }
     await this.loadCache();
     this.pendingFiles = [];
     let formHtml = UI.modelForm(null, this.cache.categories, this.cache.tags);
@@ -3272,9 +3293,16 @@ const App = {
           this.toast('Model created');
         }
         this.closeModal();
+        // Sorting may have put the new model in a category that didn't exist yet.
+        await this.loadCache();
         this.navigate(`/models/${model.id}`);
       }
     } catch (e) {
+      if (e.status === 401) {
+        // Logged out meanwhile (or the login expired). The form stays as it is.
+        this.toast(id ? "You're not logged in anymore. Log in again to save this model." : "You're not logged in anymore. Log in again to create this model.", 'error');
+        return;
+      }
       if (e.suggested_names?.length || e.suggested_name || (e.message && e.message.includes('already exists'))) {
         const banner = document.getElementById('duplicate-warning-banner');
         const warnText = document.getElementById('duplicate-warning-text');
@@ -3414,6 +3442,7 @@ const App = {
       }
       this.toast(`${files.length} file(s) uploaded`);
       this.closeModal();
+      this.loadCache();
       this.renderModelDetail(modelId);
     } catch (e) {
       this.toast(e.message, 'error');
