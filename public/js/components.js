@@ -576,7 +576,32 @@ const UI = {
   },
 
   /** The 3MF project information of one file, in the same cells as the G-code details. */
-  threeMfInfoBlock(fileName, info) {
+  // The pictures saved in a 3MF project, as small tiles that open the full picture.
+  // The first five show at once, the rest behind a button.
+  threeMfPicturesBlock(fileId, pictures, skipped = 0) {
+    const list = Array.isArray(pictures) ? pictures : [];
+    if (!list.length && !skipped) return '';
+    const id = Number(fileId);
+    const tile = p => `
+                    <a href="/api/files/${id}/3mf-pictures/${Number(p.index)}" target="_blank" rel="noopener noreferrer" title="${this.escapeHtml(p.name)} (${this.formatSize(p.size)})" style="display:block; aspect-ratio:1; background:var(--bg-input); border-radius:var(--radius-sm); overflow:hidden">
+                      <img src="/api/files/${id}/3mf-pictures/${Number(p.index)}" alt="${this.escapeHtml(p.name)}" loading="lazy" style="width:100%; height:100%; object-fit:cover; display:block">
+                    </a>`;
+    const grid = 'display:grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap:8px';
+    const first = list.slice(0, 5).map(tile).join('');
+    const rest = list.slice(5);
+    const more = rest.length ? `
+                  <button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="this.nextElementSibling.style.display='grid'; this.remove()">Show ${rest.length} more picture${rest.length === 1 ? '' : 's'}</button>
+                  <div style="${grid}; margin-top:8px; display:none">${rest.map(tile).join('')}</div>` : '';
+    const left = skipped ? `
+                  <div style="color:var(--text-muted); font-size:0.75rem; margin-top:8px">${Number(skipped)} picture${skipped === 1 ? ' was' : 's were'} left out: only PNG, JPEG and WebP pictures up to 4 MB are shown.</div>` : '';
+    return `
+                <div class="threemf-pictures" style="grid-column: span 2">
+                  <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:6px">Pictures${list.length ? ` (${list.length})` : ''}</div>
+                  ${list.length ? `<div style="${grid}">${first}</div>` : ''}${more}${left}
+                </div>`;
+  },
+
+  threeMfInfoBlock(fileName, info, picturesHtml = '') {
     const cell = (label, val, wide = false) => `
                   <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)${wide ? '; grid-column: span 2' : ''}">
                     <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">${label}</div>
@@ -597,13 +622,14 @@ const UI = {
                     <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Description</div>
                     <div class="threemf-description" style="font-size:0.8rem; line-height:1.45; white-space:pre-line; word-break:break-word; max-height:180px; overflow:auto; margin-top:2px">${this.escapeHtml(info.description)}</div>
                   </div>` : '';
-    if (!cells.length && !description) return '';
+    if (!cells.length && !description && !picturesHtml) return '';
     return `
               <div style="padding:16px; border-bottom:1px solid var(--border)">
                 <div style="font-weight:600; margin-bottom:10px; word-break:break-all; font-size: 0.9rem;">${this.escapeHtml(fileName)}</div>
                 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; font-size:0.85rem;">
                   ${cells.join('')}
                   ${description}
+                  ${picturesHtml}
                 </div>
               </div>`;
   },
