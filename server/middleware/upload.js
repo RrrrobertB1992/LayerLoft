@@ -18,6 +18,14 @@ const storage = multer.diskStorage({
 
 const ALLOWED_EXTENSIONS = ['.stl', '.gcode', '.bgcode', '.3mf', '.obj', '.mtl', '.step', '.stp', '.f3d', '.scad', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.txt', '.md', '.zip'];
 
+// An upload LayerLoft turns down: the error handler answers 400 with this message.
+function uploadRefused(message) {
+  const err = new Error(message);
+  err.status = 400;
+  err.expose = true;
+  return err;
+}
+
 const fileFilter = (req, file, cb) => {
   const ext = path.extname(file.originalname).toLowerCase();
   
@@ -27,11 +35,11 @@ const fileFilter = (req, file, cb) => {
   const hasDangerousExt = parts.slice(0, -1).some(part => dangerousExtensions.includes(part));
   
   if (hasDangerousExt) {
-    cb(new Error(`Double extension or dangerous intermediate extension detected in "${file.originalname}".`), false);
+    cb(uploadRefused(`Double extension or dangerous intermediate extension detected in "${file.originalname}".`), false);
   } else if (ALLOWED_EXTENSIONS.includes(ext)) {
     cb(null, true);
   } else {
-    cb(new Error(`File type ${ext} is not supported.`), false);
+    cb(uploadRefused(`File type ${ext || '(none)'} is not supported.`), false);
   }
 };
 
@@ -46,8 +54,12 @@ const getFileType = (filename) => {
   return typeMap[ext] || 'other';
 };
 
-const upload = multer({ storage, fileFilter, limits: { fileSize: 500 * 1024 * 1024 } });
+// Browsers send file names as UTF-8. Without defParamCharset, multer reads them
+// as Latin-1, and "Ünicode.stl" became "Ãnicode.stl".
+const MULTER_NAME_OPTIONS = { defParamCharset: 'utf8' };
+
+const upload = multer({ storage, fileFilter, limits: { fileSize: 500 * 1024 * 1024 }, ...MULTER_NAME_OPTIONS });
 
 function setUploadsDir(dir) { UPLOADS_DIR = dir; }
 
-module.exports = { upload, getFileType, setUploadsDir, ALLOWED_EXTENSIONS };
+module.exports = { upload, getFileType, setUploadsDir, ALLOWED_EXTENSIONS, MULTER_NAME_OPTIONS };

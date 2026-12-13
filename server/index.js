@@ -5,6 +5,7 @@ const fs = require('fs');
 const helmet = require('helmet');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
+const multer = require('multer');
 const jwt = require('jsonwebtoken');
 
 // Centralized configuration and logging
@@ -191,6 +192,15 @@ app.get('*', (req, res) => {
 });
 
 app.use((err, req, res, next) => {
+  // Errors meant for the person: a refused upload, a file over the size limit,
+  // a request body that isn't valid JSON. Say what went wrong instead of a 500.
+  if (err instanceof multer.MulterError) {
+    const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    return res.status(status).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than the 500 MB upload limit.' : err.message });
+  }
+  if (err && err.expose && Number.isInteger(err.status) && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ error: err.message });
+  }
   logger.error('Server', 'Unhandled route error:', err);
   res.status(500).json({ error: 'Internal server error' });
 });

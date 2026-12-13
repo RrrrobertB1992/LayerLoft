@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.0.1 (December 13, 2026): Upload file names and error messages
+
+- **Accented file names ([#42](https://github.com/RrrrobertB1992/LayerLoft/pull/42)):** files whose names have letters like Ü, ë or Ø kept a garbled name after uploading (`Ünicode.stl` became `Ãnicode.stl`), because the upload reader took the browser's UTF-8 names for Latin-1. Uploads, Import Folder, slicer sends and Restore Database now read them as UTF-8. Files uploaded before keep their garbled name until you rename them.
+- **Clear upload errors ([#42](https://github.com/RrrrobertB1992/LayerLoft/pull/42)):** a file type LayerLoft doesn't take (like `.exe`), a dangerous double extension, a file over the 500 MB limit or a request with broken JSON now answers with what went wrong (400, or 413 for the size), instead of "Internal server error".
+
 ### 4.0.0 (December 13, 2026): Package updates, Node.js 20 or newer
 
 - **Node.js 20 or newer ([#41](https://github.com/RrrrobertB1992/LayerLoft/pull/41)):** LayerLoft now needs Node.js 20 or newer, because the updated `nodemailer` does. `start.sh` stops with a message on Node.js 18, and `package.json` lists the requirement under `engines`. If you run Node.js 18, install Node.js 20 or newer before updating. That's why this is a major version. A new test makes sure `start.sh`, `package.json` and the README always ask for at least the Node.js version every installed package needs.

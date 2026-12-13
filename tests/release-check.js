@@ -2771,6 +2771,29 @@ async function runStoreOnlyTests() {
       assert(dl.status === 200 && dl.data.equals(Buffer.from(binStl)), `Download of the stored STL failed: ${dl.status}`);
     });
 
+    await check('Uploads: file names keep their accents, and a refused file type or a bad request gets a clear 400 instead of a 500', async () => {
+      const m = await api('/api/models', { method: 'POST', body: { name: 'Ünicode names' } });
+      assert(m.status === 201, `Create failed: ${m.status}`);
+      const up = await upload(m.data.id, [['Ünicode tëst Ørca.stl', makeStl('unicode-name', 3)]]);
+      assert(up.status === 201, `Upload failed: ${up.status} ${JSON.stringify(up.data)}`);
+      const d = (await api(`/api/models/${m.data.id}`)).data;
+      const names = d.files.map(f => `${f.filename} | ${f.original_name}`);
+      assert(d.files.length === 1 && d.files[0].filename === 'Ünicode tëst Ørca.stl', `The file name lost its accents: ${names}`);
+      const before = uploadsTemp().length;
+      const exe = await upload(m.data.id, [['tool.exe', 'MZ']]);
+      assert(exe.status === 400 && /\.exe is not supported/.test(exe.data && exe.data.error), `A refused file type should answer 400 with the reason: ${exe.status} ${JSON.stringify(exe.data)}`);
+      const dbl = await upload(m.data.id, [['model.php.stl', 'solid x\nendsolid x\n']]);
+      assert(dbl.status === 400 && /dangerous/i.test(dbl.data && dbl.data.error), `A dangerous double extension should answer 400: ${dbl.status} ${JSON.stringify(dbl.data)}`);
+      assert(uploadsTemp().length === before, 'A refused upload left a temporary file behind');
+      const badJson = await fetch(`${base}/api/models/${m.data.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: session.cookie, 'X-CSRF-Token': session.csrfToken }, body: '{"name":' });
+      assert(badJson.status === 400, `Broken JSON should answer 400, got ${badJson.status}`);
+      const restoreName = new FormData();
+      restoreName.append('mode', 'nonsense');
+      restoreName.append('backup', new Blob(['x']), 'Sauvegarde été.zip');
+      const r = await api('/api/system/restore', { method: 'POST', body: restoreName });
+      assert(r.status === 400, `Restore with a bad mode should still answer 400: ${r.status}`);
+    });
+
     await check('Store only: uploading a model that is already there adds only the new files to it and keeps no empty copy', async () => {
       const m = await api('/api/models', { method: 'POST', body: { name: 'Bin Again', tags: ['NEW:second'] } });
       const up = await upload(m.data.id, [['bin_copy.stl', binStl], ['extra_lid.stl', makeStl('lid', 2)]]);
