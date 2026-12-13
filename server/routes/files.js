@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const fs = require('fs');
+const { read3mfProjectInfo } = require('../utils/3mfProject');
 
 const { get, all, run } = require('../database');
 const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
@@ -95,6 +96,36 @@ router.get('/:id/stream', (req, res, next) => {
     authenticate(req, res, doStream);
   } else {
     doStream();
+  }
+});
+
+// ─── GET /api/files/:id/3mf-info ─────────────────────────────────────────────
+// The project information saved inside a 3MF: title, designer, description,
+// license, copyright, dates and the program that saved it. Only reads the file.
+router.get('/:id/3mf-info', (req, res) => {
+  const doRead = () => {
+    try {
+      const file = get('SELECT * FROM files WHERE id=?', [Number(req.params.id)]);
+      if (!file || file.file_type !== '3mf') return res.status(404).json({ error: '3MF file not found' });
+      const privateProjects = all('SELECT p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="private"', [file.model_id]);
+      if (privateProjects.length > 0) {
+        if (!req.user || (req.user.role !== 'admin' && !privateProjects.some(p => p.user_id === req.user.id))) {
+          return res.status(403).json({ error: 'Access denied to private file' });
+        }
+      }
+      const result = read3mfProjectInfo(file);
+      if (result.error) return res.status(422).json({ error: result.error });
+      res.json({ file_id: file.id, info: result.info });
+    } catch (e) {
+      console.error('3MF info error:', e);
+      res.status(500).json({ error: 'Failed to read the 3MF information' });
+    }
+  };
+
+  if (getSettingBool('require_login_to_view')) {
+    authenticate(req, res, doRead);
+  } else {
+    doRead();
   }
 });
 

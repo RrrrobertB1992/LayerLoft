@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.6.0 (December 13, 2026): 3MF project info
+
+- **3MF project info ([#30](https://github.com/RrrrobertB1992/LayerLoft/pull/30)):** a model page now shows a **3MF Project Info** panel for each 3MF file, the way G-code details are shown: title, designer, license, copyright, created and modified dates, the program that saved it, and the description as plain text (links and pictures in it are never loaded). The 3MF file is only read, never changed.
+
 ### 3.5.0 (December 13, 2026): Models stand upright
 
 - **Models stand upright ([#29](https://github.com/RrrrobertB1992/LayerLoft/pull/29)):** 3MF files no longer lie on their side in the grid preview and the 3D viewer: a 3MF is Z-up like an STL, and LayerLoft now stands it up the same way. OBJ files are read Y-up, the way most programs write them, instead of Z-up. A file that is still the wrong way up gets an **Upright** button in the 3D viewer, which turns it the other way and remembers that for the file (in the database and its `meta.json`; the file itself is not changed). A file's own Preview button in the Files list shows it the same way, with its Upright button. The size shown in the viewer is width × depth × height for every type. The database upgrade (migration 5) removes the grid's saved pictures of 3MF and OBJ models, so they are drawn again standing up; pictures a slicer saved in a 3MF and images of your own are kept. An older LayerLoft can't open the database afterwards.
