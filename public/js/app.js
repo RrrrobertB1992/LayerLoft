@@ -986,7 +986,8 @@ const App = {
       const statsCounter = document.getElementById('library-summary-stats');
       if (statsCounter) {
         const sizeStr = response.totalStorageBytes ? ` • ${UI.formatSize(response.totalStorageBytes)}` : '';
-        statsCounter.textContent = `${response.totalItems || 0} models${sizeStr}`;
+        const count = response.totalItems || 0;
+        statsCounter.textContent = `${count} ${count === 1 ? 'model' : 'models'}${sizeStr}`;
       }
 
       const grid = document.getElementById('models-grid');
@@ -2404,7 +2405,11 @@ const App = {
       const stlFile = model.files.find(f => f.file_type === 'stl') || model.files.find(f => f.file_type === '3mf') || model.files.find(f => f.file_type === 'step') || model.files.find(f => f.file_type === 'obj');
       if (stlFile && typeof Viewer !== 'undefined') {
         setTimeout(() => {
-          Viewer.create('public-viewer', stlFile.url, stlFile.file_type);
+          // The file's .mtl colors and its saved up axis (set with Upright).
+          Viewer.create('public-viewer', stlFile.url, stlFile.file_type, {
+            mtlFiles: stlFile.mtl_files || [],
+            upAxis: stlFile.up_axis || null
+          });
         }, 100);
       }
     } catch (e) {

@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const { get, all, run } = require('../database');
 const { authenticate } = require('../middleware/auth');
 const { safeInt } = require('../middleware/security');
-const { getFileUrl } = require('../utils/modelHelpers');
+const { getFileUrl, mtlFilesForObj, upAxisOf } = require('../utils/modelHelpers');
 const store = require('../utils/store');
 
 // ─── CATEGORIES ─────────────────────────────────────────────────────────────
@@ -158,13 +158,14 @@ router.get('/shares/:slug', (req, res) => {
     
     const model = get('SELECT m.*,c.name as category_name,c.color as category_color FROM models m LEFT JOIN categories c ON m.category_id=c.id WHERE m.id=?', [share.model_id]);
     model.share_slug = req.params.slug;
-    model.files = all('SELECT * FROM files WHERE model_id=? ORDER BY uploaded_at DESC', [model.id]).map(f => {
-      const base = getFileUrl(f);
-      return {
-        ...f,
-        url: base + (base.includes('?') ? '&' : '?') + 'share=' + encodeURIComponent(req.params.slug)
-      };
-    });
+    const shared = url => url + (url.includes('?') ? '&' : '?') + 'share=' + encodeURIComponent(req.params.slug);
+    model.files = all('SELECT * FROM files WHERE model_id=? ORDER BY uploaded_at DESC', [model.id]).map(f => ({
+      ...f,
+      url: shared(getFileUrl(f)),
+      // The viewer shows an OBJ's .mtl colors and a file's saved up axis here too.
+      ...(f.file_type === 'obj' ? { mtl_files: mtlFilesForObj(f.id).map(m => ({ ...m, url: shared(m.url) })) } : {}),
+      up_axis: upAxisOf(f)
+    }));
     res.json(model);
   } catch (e) {
     console.error(e);

@@ -1874,6 +1874,27 @@ async function runHashLibraryTests() {
       assert(left.length === 2 && left.includes(path.basename(shot2.data.thumbnail)) && left.includes('thumb_1700000000000_keep01.png'), `Expected the new picture and the slicer picture only, got ${left.join(', ')}`);
     });
 
+    await check('Shared page: an OBJ comes with its .mtl colors and its up axis, readable with the share link', async () => {
+      const objText = 'mtllib kite.mtl\nusemtl red\nv 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n';
+      const res = await importFiles([['Kite/kite.obj', objText], ['Kite/kite.mtl', 'newmtl red\nKd 1 0 0\n']], { name: 'Shared Kite' });
+      assert(res.data.status === 'imported', JSON.stringify(res.data));
+      const id = res.data.model_id;
+      const objRow = (await api(`/api/models/${id}`)).data.files.find(f => f.file_type === 'obj');
+      const set = await api(`/api/files/${objRow.id}/up-axis`, { method: 'PUT', body: { up_axis: 'z' } });
+      assert(set.status === 200, `Setting Z-up failed: ${set.status}`);
+      const share = await api('/api/shares', { method: 'POST', body: { model_id: id, expires_days: 1 } });
+      assert(share.data && share.data.slug, `Share create failed: ${JSON.stringify(share.data)}`);
+      const pub = await fetch(`${base}/api/shares/${share.data.slug}`).then(r => r.json());
+      const obj = pub.files.find(f => f.file_type === 'obj');
+      assert(obj.up_axis === 'z', `The shared OBJ should keep its up axis, got ${obj.up_axis}`);
+      assert(Array.isArray(obj.mtl_files) && obj.mtl_files.length === 1, `The shared OBJ should list its .mtl, got ${JSON.stringify(obj.mtl_files)}`);
+      assert(obj.mtl_files[0].url.includes(`share=${share.data.slug}`), `The .mtl address should carry the share link: ${obj.mtl_files[0].url}`);
+      const mtl = await fetch(`${base}${obj.mtl_files[0].url}`);
+      assert(mtl.status === 200 && /Kd 1 0 0/.test(await mtl.text()), `A visitor should be able to read the .mtl, got ${mtl.status}`);
+      const app = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
+      assert(/Viewer\.create\('public-viewer'[^)]*\{\s*mtlFiles:[^}]*upAxis:/.test(app), 'The shared page should pass the .mtl files and up axis to the viewer');
+    });
+
     await check('Hash store: files are streamed, downloaded, converted to 3MF and zipped from the store', async () => {
       const detail = await api(`/api/models/${coneId}`);
       const main = detail.data.files.find(f => f.original_name === 'Cone/cone.stl');
@@ -2664,6 +2685,12 @@ async function runStoreOnlyTests() {
       assert(res.status === 200, `Sorting by size failed: ${res.status} ${JSON.stringify(res.data)}`);
       const order = (res.data.models || res.data).map(m => m.id);
       assert(JSON.stringify(order) === JSON.stringify([big, medium, small, zipped]), `Expected Big, Medium, Small, Zipped, got ${JSON.stringify((res.data.models || res.data).map(m => m.name))}`);
+      // The size next to the count is that of the models found, the ZIP counted once.
+      let expected = 0;
+      for (const id of order) {
+        for (const f of (await api(`/api/models/${id}`)).data.files) if (!f.is_archive_entry) expected += f.file_size || 0;
+      }
+      assert(res.data.totalStorageBytes === expected, `The size shown should be that of the models found (${expected}), got ${res.data.totalStorageBytes}`);
       const comp = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
       assert(/<option value="size">Size \(largest first\)<\/option>/.test(comp), 'The sort menu has no "Size (largest first)" option');
     });
