@@ -2319,7 +2319,7 @@ async function runE2ETests() {
       assert(browseCat.status === 403, `Viewer browse bulk-category should be 403, got ${browseCat.status}`);
 
       const viewerSync = await apiReq('/api/library/sync', { method: 'POST', session: viewerSession });
-      assert(viewerSync.status === 410, `Viewer POST /api/library/sync should find the route gone (410), got ${viewerSync.status}`);
+      assert(viewerSync.status === 403, `Viewer POST /api/library/sync should be 403, got ${viewerSync.status}`);
     });
 
     await check('Security: Admin request without CSRF token is rejected (returns 403)', async () => {
