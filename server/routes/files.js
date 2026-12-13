@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const fs = require('fs');
-const { read3mfProjectInfo } = require('../utils/3mfProject');
+const { read3mfProjectInfo, list3mfPictures, read3mfPicture } = require('../utils/3mfProject');
 
 const { get, all, run } = require('../database');
 const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
@@ -102,7 +102,9 @@ router.get('/:id/stream', (req, res, next) => {
 // ─── GET /api/files/:id/3mf-info ─────────────────────────────────────────────
 // The project information saved inside a 3MF: title, designer, description,
 // license, copyright, dates and the program that saved it. Only reads the file.
-router.get('/:id/3mf-info', (req, res) => {
+// Runs read(file) for a 3MF file row, with the same login and private
+// collection checks as downloads.
+function with3mfFile(req, res, label, read) {
   const doRead = () => {
     try {
       const file = get('SELECT * FROM files WHERE id=?', [Number(req.params.id)]);
@@ -113,12 +115,10 @@ router.get('/:id/3mf-info', (req, res) => {
           return res.status(403).json({ error: 'Access denied to private file' });
         }
       }
-      const result = read3mfProjectInfo(file);
-      if (result.error) return res.status(422).json({ error: result.error });
-      res.json({ file_id: file.id, info: result.info });
+      read(file);
     } catch (e) {
-      console.error('3MF info error:', e);
-      res.status(500).json({ error: 'Failed to read the 3MF information' });
+      console.error(`3MF ${label} error:`, e);
+      res.status(500).json({ error: `Failed to read the 3MF ${label}` });
     }
   };
 
@@ -127,6 +127,42 @@ router.get('/:id/3mf-info', (req, res) => {
   } else {
     doRead();
   }
+}
+
+router.get('/:id/3mf-info', (req, res) => {
+  with3mfFile(req, res, 'information', (file) => {
+    const result = read3mfProjectInfo(file);
+    if (result.error) return res.status(422).json({ error: result.error });
+    res.json({ file_id: file.id, info: result.info });
+  });
+});
+
+// ─── GET /api/files/:id/3mf-pictures[/:index] ────────────────────────────────
+// The pictures saved in a 3MF project (Auxiliaries/Model Pictures and the like),
+// PNG, JPEG or WebP up to 4 MB each. Slicer plate previews are not included.
+router.get('/:id/3mf-pictures', (req, res) => {
+  with3mfFile(req, res, 'pictures', (file) => {
+    const result = list3mfPictures(file);
+    if (result.error) return res.status(422).json({ error: result.error });
+    res.json({
+      file_id: file.id,
+      pictures: result.pictures.map((p, index) => ({ index, name: p.name, folder: p.folder, size: p.size, type: p.type })),
+      skipped: result.skipped
+    });
+  });
+});
+
+router.get('/:id/3mf-pictures/:index', (req, res) => {
+  with3mfFile(req, res, 'picture', (file) => {
+    const index = /^\d+$/.test(req.params.index) ? Number(req.params.index) : -1;
+    const result = index >= 0 ? read3mfPicture(file, index) : { status: 404, error: 'Picture not found' };
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.setHeader('Content-Type', `image/${result.type}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(result.data);
+  });
 });
 
 // ─── GET /api/files/:id/download/:filename? ──────────────────────────────────
