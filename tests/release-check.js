@@ -56,6 +56,153 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg || 'Assertion failed');
 }
 
+// ─── update.sh: stops a running LayerLoft server before updating ────────────
+
+async function runUpdateScriptTests() {
+  console.log('\n\x1b[1m[update.sh] Stopping a running server before an update\x1b[0m');
+  if (process.platform === 'win32') {
+    console.log('  (skipped on Windows: update.sh is a shell script)');
+    return;
+  }
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-update-'));
+  const originDir = path.join(tmpRoot, 'origin.git');
+  const seedDir = path.join(tmpRoot, 'seed');
+  const workDir = path.join(tmpRoot, 'LayerLoft');
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
+    GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid',
+    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'
+  };
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' }).trim();
+  const children = [];
+
+  // A stand-in for the server: writes its pid file like server/utils/serverLock.js,
+  // listens on PORT, and on SIGTERM saves (a marker file) and removes the pid file.
+  const fakeServer = `
+const fs = require('fs'), path = require('path'), http = require('http');
+const dataDir = path.resolve(process.env.DATA_DIR || 'data');
+fs.mkdirSync(dataDir, { recursive: true });
+const pidFile = path.join(dataDir, 'layerloft.pid');
+if (!process.env.NO_PID_FILE) fs.writeFileSync(pidFile, String(process.pid));
+http.createServer((q, r) => r.end('ok')).listen(Number(process.env.PORT), () => console.log('listening'));
+process.on('SIGTERM', () => {
+  fs.writeFileSync(path.join(dataDir, 'saved-on-stop'), String(process.pid));
+  try { fs.unlinkSync(pidFile); } catch (e) {}
+  process.exit(0);
+});
+`;
+
+  function freePort() {
+    return new Promise((resolve, reject) => {
+      const s = http.createServer();
+      s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+      s.on('error', reject);
+    });
+  }
+
+  function startFake(env) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['server/index.js'], { cwd: workDir, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      children.push(child);
+      child.exited = new Promise(r => child.on('exit', () => r()));
+      const timer = setTimeout(() => reject(new Error('fake server did not start')), 10000);
+      child.stdout.on('data', d => { if (String(d).includes('listening')) { clearTimeout(timer); resolve(child); } });
+      child.on('exit', () => { clearTimeout(timer); reject(new Error('fake server exited early')); });
+    });
+  }
+
+  function isRunning(pid) {
+    try { process.kill(pid, 0); return true; } catch (e) { return false; }
+  }
+
+  function runUpdate(args, env) {
+    return new Promise(resolve => {
+      const child = spawn('sh', ['update.sh', ...args], { cwd: workDir, env: { ...gitEnv, ...env } });
+      let out = '';
+      child.stdout.on('data', d => { out += d; });
+      child.stderr.on('data', d => { out += d; });
+      child.on('exit', code => resolve({ code, out }));
+    });
+  }
+
+  try {
+    git(tmpRoot, 'init', '--quiet', '--bare', '-b', 'main', originDir);
+    fs.mkdirSync(path.join(seedDir, 'server'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT_DIR, 'update.sh'), path.join(seedDir, 'update.sh'));
+    fs.writeFileSync(path.join(seedDir, 'server', 'index.js'), fakeServer);
+    fs.writeFileSync(path.join(seedDir, 'start.sh'), '#!/usr/bin/env sh\necho started > started.txt\n');
+    fs.writeFileSync(path.join(seedDir, '.gitignore'), 'data/\nmydata/\n.env\nstarted.txt\n');
+    fs.writeFileSync(path.join(seedDir, 'version.txt'), 'one\n');
+    fs.chmodSync(path.join(seedDir, 'update.sh'), 0o755);
+    fs.chmodSync(path.join(seedDir, 'start.sh'), 0o755);
+    git(seedDir, 'init', '--quiet', '-b', 'main');
+    git(seedDir, 'add', '-A');
+    git(seedDir, 'commit', '--quiet', '-m', 'one');
+    git(seedDir, 'remote', 'add', 'origin', originDir);
+    git(seedDir, 'push', '--quiet', 'origin', 'main');
+    git(tmpRoot, 'clone', '--quiet', originDir, workDir);
+    // A newer main to update to.
+    fs.writeFileSync(path.join(seedDir, 'version.txt'), 'two\n');
+    git(seedDir, 'commit', '--quiet', '-am', 'two');
+    git(seedDir, 'push', '--quiet', 'origin', 'main');
+
+    await check('update.sh stops the running server gently (DATA_DIR and PORT from .env), updates, then starts with --start', async () => {
+      const port = await freePort();
+      fs.writeFileSync(path.join(workDir, '.env'), `PORT=${port}\nDATA_DIR="./mydata" # data folder\n`);
+      const server = await startFake({ PORT: String(port), DATA_DIR: 'mydata' });
+      const res = await runUpdate(['--start'], {});
+      assert(res.code === 0, `update.sh should succeed, exit ${res.code}: ${res.out}`);
+      assert(!isRunning(server.pid), 'The old server should have been stopped');
+      assert(fs.readFileSync(path.join(workDir, 'mydata', 'saved-on-stop'), 'utf8') === String(server.pid), 'The server should have stopped through its SIGTERM handler (saving first)');
+      assert(/LayerLoft stopped/.test(res.out), `Output should say the server was stopped: ${res.out}`);
+      assert(fs.readFileSync(path.join(workDir, 'version.txt'), 'utf8') === 'two\n', 'The update should have happened after the stop');
+      assert(fs.existsSync(path.join(workDir, 'started.txt')), '--start should run ./start.sh after the update');
+    });
+
+    await check('update.sh leaves a process alone when a stale pid file names a program that is not LayerLoft', async () => {
+      const decoy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      children.push(decoy);
+      await new Promise(r => setTimeout(r, 200));
+      fs.mkdirSync(path.join(workDir, 'mydata'), { recursive: true });
+      fs.writeFileSync(path.join(workDir, 'mydata', 'layerloft.pid'), String(decoy.pid));
+      fs.rmSync(path.join(workDir, 'started.txt'), { force: true });
+      const res = await runUpdate([], {});
+      assert(res.code === 0, `update.sh should succeed, exit ${res.code}: ${res.out}`);
+      assert(isRunning(decoy.pid), 'A process that is not LayerLoft must never be stopped');
+      assert(/not LayerLoft/.test(res.out) && /left alone/.test(res.out), `Output should say the process was left alone: ${res.out}`);
+      assert(!fs.existsSync(path.join(workDir, 'started.txt')), 'Without --start, update.sh should not start LayerLoft');
+      decoy.kill();
+      fs.rmSync(path.join(workDir, 'mydata', 'layerloft.pid'), { force: true });
+    });
+
+    await check('update.sh with no server running just updates', async () => {
+      const res = await runUpdate([], {});
+      assert(res.code === 0, `update.sh should succeed, exit ${res.code}: ${res.out}`);
+      assert(!/Stopping/.test(res.out), `Nothing should be stopped: ${res.out}`);
+    });
+
+    const hasPortTool = ['lsof', 'ss'].some(t => { try { execFileSync('sh', ['-c', `command -v ${t}`], { stdio: 'ignore' }); return true; } catch (e) { return false; } });
+    if (hasPortTool) {
+      await check('update.sh finds a LayerLoft server from this folder by its port when there is no pid file', async () => {
+        const port = await freePort();
+        fs.writeFileSync(path.join(workDir, '.env'), `PORT=${port}\n`);
+        const server = await startFake({ PORT: String(port), NO_PID_FILE: '1' });
+        const res = await runUpdate([], {});
+        assert(res.code === 0, `update.sh should succeed, exit ${res.code}: ${res.out}`);
+        assert(!isRunning(server.pid), `The server on port ${port} should have been stopped: ${res.out}`);
+        assert(/LayerLoft was stopped for the update/.test(res.out), `Output should say to start it again: ${res.out}`);
+      });
+    } else {
+      console.log('  (port check skipped: neither lsof nor ss is installed)');
+    }
+  } finally {
+    for (const c of children) { try { c.kill('SIGKILL'); } catch (e) {} }
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 // ─── 1. STATIC SYNTAX & TEMPLATE LITERAL CHECKS ─────────────────────────────
 
 function getJsFiles(dir) {
@@ -484,6 +631,33 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('Support buttons are hidden until a support link is set, and only show http(s) links', () => {
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    for (const f of ['public/index.html', 'public/js/components.js', 'public/js/app.js']) {
+      assert(!fs.readFileSync(path.join(ROOT_DIR, f), 'utf8').includes('D1D51ZGUNL'), `${f} still has GyroidVault's Ko-fi page`);
+    }
+    const card = /<a id="sidebar-support-link"[^>]*>/.exec(html);
+    assert(card && /style="display:none"/.test(card[0]) && !/href=/.test(card[0]), 'The sidebar Support card should start hidden and without a link');
+
+    const saved = App.publicConfig;
+    try {
+      App.publicConfig = {};
+      assert(!/Buy me a Coffee/.test(UI.aboutSection({ currentVersion: '3.0.0' })), 'About shows a Support button without a support link');
+      assert(!/Support LayerLoft Development/.test(UI.whatsNewModal('3.0.0', [])), 'What\'s New shows the Support box without a support link');
+
+      App.publicConfig = { support_url: 'javascript:alert(1)' };
+      assert(App.supportUrl() === '' && !/javascript:/.test(UI.aboutSection({ currentVersion: '3.0.0' })), 'A non-http support link must not be used');
+
+      App.publicConfig = { support_url: 'https://ko-fi.com/example' };
+      assert(/href="https:\/\/ko-fi\.com\/example"[^>]*>[\s\S]*?Buy me a Coffee/.test(UI.aboutSection({ currentVersion: '3.0.0' })), 'About should show the Support button with the link');
+      assert(/Support LayerLoft Development[\s\S]*href="https:\/\/ko-fi\.com\/example"/.test(UI.whatsNewModal('3.0.0', [])), 'What\'s New should show the Support box with the link');
+    } finally {
+      App.publicConfig = saved;
+    }
+    const form = UI.uiSettingsForm({ support_url: 'https://example.com/?a="b"' });
+    assert(form.includes('name="support_url"') && form.includes('value="https://example.com/?a=&quot;b&quot;"'), 'User Interface settings should have an escaped support link field');
+  });
+
   await check('Format filter resets when changing categories or navigating without format param (Issue #76 guard)', () => {
     const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
     assert(appSrc.includes("const activeFormat = params.format || 'all';"), 'renderModels must reset activeFormat to "all" when params.format is omitted');
@@ -582,7 +756,7 @@ async function runStaticAndUiChecks() {
     }
   });
 
-  await check('OBJ: the viewer and grid previews load OBJ files with the vendored three.js OBJLoader (upright, vertex colors kept, a missing .mtl does not stop it)', () => {
+  await check('OBJ: the viewer and grid previews load OBJ files with the vendored three.js OBJLoader (upright Y-up, vertex colors kept, a missing .mtl does not stop it)', () => {
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
     assert(indexHtml.includes('<script src="/js/vendor/OBJLoader.js"></script>'), 'Expected index.html to load the vendored OBJLoader.js');
     // Run the real three.js, its OBJLoader and viewer.js; nothing here needs WebGL.
@@ -595,12 +769,12 @@ async function runStaticAndUiChecks() {
     const build = text => V.buildObjObject(new THREE.OBJLoader().parse(text));
     const sizeOf = obj => new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
 
-    // A Z-up part 10 x 20 x 30 mm that names a .mtl file which is not there.
-    const plain = build('mtllib missing.mtl\nv 0 0 0\nv 10 0 0\nv 0 20 0\nv 0 0 30\nusemtl red\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n');
+    // A Y-up part, 10 mm wide, 30 mm tall (its Y) and 20 mm deep, that names a .mtl file which is not there.
+    const plain = build('mtllib missing.mtl\nv 0 0 0\nv 10 0 0\nv 0 30 0\nv 0 0 20\nusemtl red\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n');
     assert(plain.meshes.length === 1, `Expected 1 mesh, got ${plain.meshes.length}`);
-    assert(plain.rawSize.x === 10 && plain.rawSize.y === 20 && plain.rawSize.z === 30, `Expected a raw size of 10 x 20 x 30 mm, got ${plain.rawSize.toArray()}`);
+    assert(plain.rawSize.x === 10 && plain.rawSize.y === 20 && plain.rawSize.z === 30, `Expected a size of 10 x 20 x 30 mm (width x depth x height), got ${plain.rawSize.toArray()}`);
     const shown = sizeOf(plain.object);
-    assert(Math.abs(shown.y - 30) < 1e-6 && Math.abs(shown.z - 20) < 1e-6, `Expected the OBJ turned Z-up like an STL (30 mm tall), got ${shown.toArray()}`);
+    assert(Math.abs(shown.y - 30) < 1e-6 && Math.abs(shown.z - 20) < 1e-6, `Expected the OBJ read Y-up (30 mm tall), got ${shown.toArray()}`);
     const center = new THREE.Box3().setFromObject(plain.object).getCenter(new THREE.Vector3());
     assert(center.length() < 1e-6, `Expected the OBJ centred on the origin, got ${center.toArray()}`);
     assert(!plain.hasNativeColors && plain.meshes[0].material.vertexColors === false, 'An OBJ with no vertex colors should not use vertex colors');
@@ -612,6 +786,111 @@ async function runStaticAndUiChecks() {
     let err = null;
     try { build('v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2 3\np 1\n'); } catch (e) { err = e; }
     assert(err && /No displayable geometry/.test(err.message), `An OBJ with only lines and points should say it has nothing to show, got ${err && err.message}`);
+  });
+
+  await check('Viewer: models stand upright (STL, STEP and 3MF Z-up, OBJ Y-up), and the Upright setting of a file turns it the other way', () => {
+    const sandbox = { console: { log() {}, warn() {}, error() {} } };
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/OBJLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    const viewerSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8');
+    vm.runInContext(`${viewerSrc}\nthis.__Viewer = Viewer;`, sandbox);
+    const { THREE, __Viewer: V } = sandbox;
+    const sizeOf = obj => new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+
+    for (const [type, want] of [['stl', 'z'], ['3mf', 'z'], ['step', 'z'], ['obj', 'y'], ['OBJ', 'y']]) {
+      assert(V.upAxisFor(type) === want, `Expected ${type} files to be read ${want.toUpperCase()}-up, got ${V.upAxisFor(type)}`);
+    }
+    assert(V.upAxisFor('obj', 'z') === 'z' && V.upAxisFor('3mf', 'y') === 'y', 'A file\'s own up axis should win over its type\'s');
+    assert(V.upAxisFor('stl', 'sideways') === 'z', 'An unknown up axis should fall back to the type\'s');
+
+    // A box 10 wide, 20 deep and 30 tall, as a Z-up file (STL, 3MF) has it: it stands 30 mm tall.
+    const zBox = () => new THREE.Mesh(new THREE.BoxGeometry(10, 20, 30));
+    const zShown = sizeOf(V.orientUp(new THREE.Group().add(zBox()), 'z'));
+    assert(Math.abs(zShown.y - 30) < 1e-6, `Expected a Z-up file to stand 30 mm tall, got ${zShown.toArray()}`);
+    const ySet = sizeOf(V.orientUp(new THREE.Group().add(zBox()), 'y'));
+    assert(Math.abs(ySet.y - 20) < 1e-6, `Expected the same file set to Y-up to be 20 mm tall, got ${ySet.toArray()}`);
+    // Turning an object twice must not add up: Upright sets the rotation, it doesn't add to it.
+    const twice = V.orientUp(V.orientUp(new THREE.Group(), 'z'), 'z');
+    assert(Math.abs(twice.rotation.x + Math.PI / 2) < 1e-9, `orientUp should set the rotation, got ${twice.rotation.x}`);
+    const bed = V.bedSize(new THREE.Vector3(10, 30, 20), 'y');
+    assert(bed.x === 10 && bed.y === 20 && bed.z === 30, `A Y-up size should be shown as width x depth x height, got ${bed.toArray()}`);
+
+    // A Z-up OBJ (exported from a slicer, say) set to Z-up with the Upright button stands up too.
+    const zObj = V.buildObjObject(new THREE.OBJLoader().parse('v 0 0 0\nv 10 0 0\nv 0 20 0\nv 0 0 30\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n'), 0x00ccee, { upAxis: 'z' });
+    const zObjShown = sizeOf(zObj.object);
+    assert(Math.abs(zObjShown.y - 30) < 1e-6 && zObj.rawSize.z === 30, `Expected the Z-up OBJ to stand 30 mm tall, got ${zObjShown.toArray()}`);
+
+    // The 3MF paths (viewer and grid) stand the model up, and every 3D path takes the file's own setting.
+    assert((viewerSrc.match(/Viewer\.upAxisFor\('3mf'/g) || []).length === 2, 'Expected the viewer and the grid to stand a 3MF up');
+    assert(/data-up-axis/.test(fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8')), 'Expected the model card to pass the file\'s up axis to the grid preview');
+    assert(/upAxis: setUp/.test(viewerSrc) && /up_axis \|\| null/.test(viewerSrc), 'Expected the grid and the viewer to use the file\'s own up axis');
+  });
+
+  await check('OBJ: the colors of the .mtl file an OBJ names are used in the viewer and grid previews (vendored three.js MTLLoader)', async () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert(indexHtml.includes('<script src="/js/vendor/MTLLoader.js"></script>'), 'Expected index.html to load the vendored MTLLoader.js');
+    const files = {
+      '/f/cube.obj': 'mtllib Cube Parts.mtl\nv 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nusemtl red\nf 1 2 3\nusemtl blue\nf 1 2 4\nf 1 3 4\n',
+      '/f/Cube Parts.mtl': 'newmtl red\nKd 1 0 0\nmap_Kd red.png\nnewmtl blue\nKd 0 0 1\nbump blue_bump.png\n'
+    };
+    const fetched = [];
+    const fetch = async url => { fetched.push(url); const t = files[url]; return { ok: t !== undefined, status: t !== undefined ? 200 : 404, text: async () => t }; };
+    const sandbox = { console: { log() {}, warn() {}, error() {} }, fetch };
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/OBJLoader.js', 'public/js/vendor/MTLLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8')}\nthis.__Viewer = Viewer;`, sandbox);
+    const { THREE, __Viewer: V } = sandbox;
+    assert(THREE.MTLLoader, 'THREE.MTLLoader is missing after loading the vendored MTLLoader.js');
+
+    // Picking the .mtl: by the name after "mtllib" (folders and case ignored), else the only one.
+    const pick = (text, list) => { const p = V.pickMtlFile(text, list); return p ? p.name : null; };
+    const two = [{ name: 'a.mtl', url: '/a' }, { name: 'Cube Parts.mtl', url: '/b' }];
+    assert(pick('mtllib Cube Parts.mtl\n', two) === 'Cube Parts.mtl', 'A .mtl name with a space should be found');
+    assert(pick('mtllib materials/A.MTL\n', two) === 'a.mtl', 'The folder and case in "mtllib" should not matter');
+    assert(pick('mtllib gone.mtl\n', [two[0]]) === 'a.mtl', 'With one .mtl and no matching name, that one should be used');
+    assert(pick('mtllib gone.mtl\n', two) === null, 'With several .mtl files and no matching name, none should be guessed');
+    assert(pick('v 0 0 0\n', two) === null, 'An OBJ without "mtllib" should get no .mtl');
+    // A .mtl with the OBJ's own file name (same_name from the server) goes with it when "mtllib" doesn't name one that is there.
+    const named = [{ name: 'b.mtl', url: '/b' }, { name: 'Cube.mtl', url: '/c', same_name: true }];
+    assert(pick('v 0 0 0\n', named) === 'Cube.mtl', 'An OBJ without "mtllib" should get the .mtl with its own file name');
+    assert(pick('mtllib exported.mtl\n', named) === 'Cube.mtl', 'A renamed OBJ whose "mtllib" names a missing file should get the .mtl with its own file name');
+    assert(pick('mtllib b.mtl\n', named) === 'b.mtl', 'The .mtl that "mtllib" names should still come first');
+
+    const { group, usesMtl } = await V.loadObjGroup('/f/cube.obj', two.map(f => f.name === 'Cube Parts.mtl' ? { ...f, url: '/f/Cube Parts.mtl' } : f));
+    assert(usesMtl, 'Expected the OBJ to be read with its .mtl');
+    assert(fetched.join('|') === '/f/cube.obj|/f/Cube Parts.mtl', `Picture maps in the .mtl should not be loaded, fetched: ${fetched.join(', ')}`);
+    const built = V.buildObjObject(group, 0x00ccee, { useMaterialColors: true });
+    const mesh = built.meshes[0];
+    const colors = Array.from(mesh.geometry.attributes.color.array).map(x => Math.round(x));
+    assert(built.hasNativeColors && mesh.material.vertexColors === true, 'Expected the .mtl colors to be shown as the model\'s own colors');
+    assert(colors.slice(0, 9).join() === '1,0,0,1,0,0,1,0,0' && colors.slice(9, 27).join() === '0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1', `Expected the first face red and the others blue, got ${colors.join()}`);
+
+    // Same file name, no "mtllib" and no "usemtl": the only material of the .mtl colors the OBJ.
+    files['/f/vase.obj'] = 'v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n';
+    files['/f/vase.mtl'] = 'newmtl glaze\nKd 0 1 0\n';
+    const vase = await V.loadObjGroup('/f/vase.obj', [{ name: 'vase.mtl', url: '/f/vase.mtl', same_name: true }]);
+    const vaseBuilt = V.buildObjObject(vase.group, 0x00ccee, { useMaterialColors: vase.usesMtl, materialNames: vase.materialNames });
+    const vaseColors = Array.from(vaseBuilt.meshes[0].geometry.attributes.color.array).map(x => Math.round(x));
+    assert(vase.usesMtl && vaseColors.join() === '0,1,0,0,1,0,0,1,0', `Expected the vase green from vase.mtl, got ${vaseColors.join()}`);
+
+    // A part whose material the .mtl doesn't have keeps the viewer color instead of turning white.
+    files['/f/mixed.obj'] = 'mtllib mixed.mtl\nv 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nusemtl red\nf 1 2 3\nusemtl unknown\nf 1 2 4\n';
+    files['/f/mixed.mtl'] = 'newmtl red\nKd 1 0 0\n';
+    const mixed = await V.loadObjGroup('/f/mixed.obj', [{ name: 'mixed.mtl', url: '/f/mixed.mtl', same_name: true }]);
+    const mixedBuilt = V.buildObjObject(mixed.group, 0x0000ff, { useMaterialColors: mixed.usesMtl, materialNames: mixed.materialNames });
+    const mixedColors = Array.from(mixedBuilt.meshes[0].geometry.attributes.color.array).map(x => Math.round(x));
+    assert(mixedColors.slice(0, 9).join() === '1,0,0,1,0,0,1,0,0' && mixedColors.slice(9).join() === '0,0,1,0,0,1,0,0,1', `Expected red, then the viewer color for the unknown material, got ${mixedColors.join()}`);
+
+    fetched.length = 0;
+    const missing = await V.loadObjGroup('/f/cube.obj', [{ name: 'Cube Parts.mtl', url: '/f/gone.mtl' }]);
+    assert(!missing.usesMtl, 'A .mtl that can\'t be loaded should only cost the colors');
+    const plain = V.buildObjObject(missing.group);
+    assert(plain.meshes[0].material.color.getHex() === 0x00ccee && !plain.hasNativeColors, 'Without its .mtl the OBJ should get the viewer color');
+
+    const card = UI.modelCard({ ...mockModel, id: 900, thumbnail: null, stl_file: '/api/files/9/stream', stl_file_type: 'obj', mtl_files: [{ name: 'a "b".mtl', url: '/api/files/10/stream' }] });
+    const attr = (card.match(/data-mtl-files="([^"]*)"/) || [])[1];
+    assert(attr && JSON.parse(attr.replace(/&quot;/g, '"').replace(/&amp;/g, '&'))[0].url === '/api/files/10/stream', `Expected the card to list the .mtl files, got ${attr}`);
+    assert(!UI.modelCard({ ...mockModel, id: 901, thumbnail: null, stl_file: '/x.stl', stl_file_type: 'stl' }).includes('data-mtl-files'), 'A card without .mtl files should not list any');
   });
 
   await check('3D Viewer responsive height (.viewer-fill) & auto-rotate stop on drag (PR #88 & #89 guards)', () => {
@@ -667,6 +946,7 @@ async function runStaticAndUiChecks() {
     assert(!/Scanning Engine|data\/store/.test(systemSettingsHtml), 'System settings still describe the old scanning engine or a hard-coded data/store path');
     assert(systemSettingsHtml.includes('id="system-storage-info"') && systemSettingsHtml.includes('Import Folder Grouping'), 'Expected the store info box and the Import Folder grouping choice in system settings');
     assert(/not your model files/.test(systemSettingsHtml) && systemSettingsHtml.includes('npm run rebuild'), 'Expected the backup section to say the download has no model files and how to rebuild from the store');
+    assert(systemSettingsHtml.includes('>Database Backup<') && !systemSettingsHtml.includes('Cover Image Backup') && !systemSettingsHtml.includes('Database & Thumbnails'), 'The backup should be named for what it holds: the database, not cover images');
     assert(!appCode.includes("currentVersion: '2.0.2'"), 'The About tab still shows a hard-coded version');
 
     // The old GyroidVault library folder system is gone: no scan button, no scan or sync calls, no setting for it.
@@ -946,6 +1226,56 @@ async function runMigrationTests() {
     const again = runMigrations(db);
     assert(again.applied.length === 0, `Expected no migrations on second run, got ${again.applied.join(',')}`);
     assert(Buffer.compare(before, Buffer.from(db.export())) === 0, 'Second run should not change the database');
+  });
+
+  await check('Migrations: migration 4 removes GyroidVault\'s empty default categories and keeps the rest', () => {
+    const db = buildLegacyDb();
+    // GyroidVault's six seeded categories, as an older database has them
+    for (const [name, color] of migrationsMod.GYROIDVAULT_DEFAULT_CATEGORIES) {
+      db.run('INSERT INTO categories (name, color) VALUES (?, ?)', [name, color]);
+    }
+    const figurinesId = db.exec("SELECT id FROM categories WHERE name='Figurines'")[0].values[0][0];
+    db.run("INSERT INTO models (name, category_id) VALUES ('Dragon', ?)", [figurinesId]); // Figurines holds a model
+    db.run("UPDATE categories SET color = '#ff0000' WHERE name = 'Tools'"); // Tools was recoloured by the owner
+    db.run("INSERT INTO categories (name, color) VALUES ('Miniatures & Figures', '#8b5cf6')"); // a sorting category, empty
+    runMigrations(db);
+    const names = db.exec('SELECT name FROM categories ORDER BY name')[0].values.map(r => r[0]);
+    for (const gone of ['Functional', 'Decorative', 'Mechanical', 'Other']) {
+      assert(!names.includes(gone), `Empty default category "${gone}" should be removed: ${JSON.stringify(names)}`);
+    }
+    for (const kept of ['Figurines', 'Tools', 'Legacy Tools', 'Miniatures & Figures']) {
+      assert(names.includes(kept), `"${kept}" should be kept: ${JSON.stringify(names)}`);
+    }
+    assert(count(db, `SELECT COUNT(*) FROM models WHERE name='Dragon' AND category_id=${figurinesId}`) === 1, 'The Figurines model lost its category');
+    assert(count(db, "SELECT COUNT(*) FROM models WHERE name='Legacy Wrench' AND category_id=1") === 1, 'Legacy model lost its category');
+  });
+
+  await check('Migrations: migration 5 clears the rendered (sideways) previews of 3MF and OBJ models and keeps every other thumbnail', () => {
+    const db = buildLegacyDb();
+    runMigrations(db, { migrations: MIGRATIONS.filter(m => m.version < 5) });
+    const shot = 'thumbs/1765600000000-0123456789abcdef.png';
+    const addModel = (name, thumbnail, files) => {
+      db.run('INSERT INTO models (name, thumbnail) VALUES (?, ?)', [name, thumbnail]);
+      const id = count(db, 'SELECT MAX(id) FROM models');
+      for (const [filename, type] of files) db.run('INSERT INTO files (model_id, filename, original_name, file_type) VALUES (?, ?, ?, ?)', [id, filename, filename, type]);
+      return id;
+    };
+    const mf = addModel('Rocket 3MF', shot, [['rocket.3mf', '3mf']]);
+    const obj = addModel('Lamp OBJ', '1765600000000-00000000000000aa.png', [['lamp.obj', 'obj']]);
+    const stl = addModel('Bracket STL', shot, [['bracket.stl', 'stl'], ['bracket.3mf', '3mf']]);
+    const extracted = addModel('Slicer picture', 'thumbs/thumb_1765600000000_ab12cd.png', [['plate.3mf', '3mf']]);
+    const ownImage = addModel('Own image', '1765600000000-00000000000000bb.png', [['tree.obj', 'obj'], ['1765600000000-00000000000000bb.png', 'image']]);
+    const chosen = addModel('Chosen 3MF', shot, [['part.stl', 'stl'], ['part.3mf', '3mf']]);
+    db.run("UPDATE models SET preview_file_id = (SELECT id FROM files WHERE filename = 'part.3mf') WHERE id = ?", [chosen]);
+    runMigrations(db);
+    const thumb = id => db.exec(`SELECT thumbnail FROM models WHERE id = ${id}`)[0].values[0][0];
+    assert(thumb(mf) === null, `The rendered preview of a 3MF model should be cleared, got ${thumb(mf)}`);
+    assert(thumb(obj) === null, `The rendered preview of an OBJ model should be cleared, got ${thumb(obj)}`);
+    assert(thumb(chosen) === null, `A model shown from its 3MF (chosen preview file) should be rendered again, got ${thumb(chosen)}`);
+    assert(thumb(stl) === shot, `A model shown from its STL keeps its preview, got ${thumb(stl)}`);
+    assert(thumb(extracted) === 'thumbs/thumb_1765600000000_ab12cd.png', `The picture a slicer saved in a 3MF should be kept, got ${thumb(extracted)}`);
+    assert(thumb(ownImage) === '1765600000000-00000000000000bb.png', `An image of the model's own files should be kept, got ${thumb(ownImage)}`);
+    assert(count(db, "SELECT COUNT(*) FROM models WHERE name='Legacy Wrench'") === 1, 'The legacy model should be untouched');
   });
 
   await check('Migrations: a failing migration is rolled back, recorded nowhere, and stops later ones', () => {
@@ -1265,6 +1595,42 @@ async function runHashLibraryTests() {
       assert(streamed.status === 200 && (await streamed.text()).includes('solid clip-in-zip'), 'STL inside a stored ZIP could not be streamed');
     });
 
+    await check('Hash store: a picture inside a ZIP (thumbnail.png first) becomes the cover when the model has no other picture, and a loose picture still wins', async () => {
+      const PNG_B = Buffer.concat([TINY_PNG, Buffer.from('photo')]);
+      const zipBuf = makeZip({
+        'parts/bracket.stl': makeStl('bracket-in-zip', 6),
+        'images/photo.png': PNG_B,
+        'thumbnail.png': TINY_PNG,
+        '__MACOSX/._thumbnail.png': 'junk',
+        '.hidden/cover.png': PNG_B
+      });
+      const rz = await importFiles([['bracket-pack.zip', zipBuf]], { name: 'Bracket pack' });
+      assert(rz.data.status === 'imported', JSON.stringify(rz.data));
+      const dir = hashDir(rz.data.hash);
+      const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+      assert(meta.thumbnail === 'thumbs/zip-thumbnail.png', `Expected thumbs/zip-thumbnail.png, got ${meta.thumbnail}`);
+      assert(fs.readFileSync(path.join(dir, meta.thumbnail)).equals(TINY_PNG), 'The cover is not the thumbnail.png from inside the ZIP');
+      const zipEntry = (meta.files || []).find(f => f.type === 'zip');
+      assert(zipEntry && fs.readFileSync(path.join(dir, zipEntry.path)).equals(zipBuf), 'The ZIP itself must stay unchanged');
+      const card = (await listModels()).find(m => m.id === rz.data.model_id);
+      assert(card && card.thumbnail, 'The model card has no cover picture');
+      const pic = await fetch(base + card.thumbnail, { headers: { Cookie: session.cookie } });
+      assert(pic.status === 200 && Buffer.from(await pic.arrayBuffer()).equals(TINY_PNG), `The card cover URL did not serve the picture (${pic.status})`);
+
+      const noCoverName = await importFiles([['knob-pack.zip', makeZip({ 'knob.stl': makeStl('knob-in-zip', 7), 'renders/zz-side.png': PNG_B, 'aa-front.png': TINY_PNG })]], { name: 'Knob pack' });
+      const knobMeta = JSON.parse(fs.readFileSync(path.join(hashDir(noCoverName.data.hash), 'meta.json'), 'utf8'));
+      assert(knobMeta.thumbnail === 'thumbs/zip-aa-front.png', `Without a cover-like name the picture nearest the top should win, got ${knobMeta.thumbnail}`);
+
+      const withLoose = await importFiles([['Latch/latch.zip', makeZip({ 'latch.stl': makeStl('latch-in-zip', 8), 'thumbnail.png': PNG_B })], ['Latch/latch.png', TINY_PNG]], { name: 'Latch' });
+      assert(withLoose.data.status === 'imported', JSON.stringify(withLoose.data));
+      const latchMeta = JSON.parse(fs.readFileSync(path.join(hashDir(withLoose.data.hash), 'meta.json'), 'utf8'));
+      assert(latchMeta.thumbnail && latchMeta.thumbnail.startsWith('files/'), `A loose picture beside the ZIP should stay the cover, got ${latchMeta.thumbnail}`);
+
+      const noPics = await importFiles([['plain-pack.zip', makeZip({ 'plain.stl': makeStl('plain-in-zip', 9) })]], { name: 'Plain pack' });
+      const plainMeta = JSON.parse(fs.readFileSync(path.join(hashDir(noPics.data.hash), 'meta.json'), 'utf8'));
+      assert(!plainMeta.thumbnail, `A ZIP without pictures should give no cover, got ${plainMeta.thumbnail}`);
+    });
+
     await check('Models grid: a model whose STL is inside a ZIP gets a preview URL that streams it', async () => {
       const zipBuf = makeZip({ 'hook.stl': makeStl('hook-in-zip', 3) });
       const rz = await importFiles([['hook-pack.zip', zipBuf]], { name: 'Hook pack' });
@@ -1322,6 +1688,89 @@ async function runHashLibraryTests() {
       assert((await api(`/api/models/${both.data.model_id}/preview-file`, { method: 'PUT', body: { file_id: pegObj.id } })).status === 200, 'Choosing the OBJ as the preview file failed');
       const chosenCard = (await listModels()).find(m => m.id === both.data.model_id);
       assert(chosenCard && chosenCard.stl_file_type === 'obj', `Expected the chosen OBJ to be the preview, got ${chosenCard && chosenCard.stl_file_type}`);
+    });
+
+    await check('Hash store: an OBJ keeps its .mtl file, loose or inside a ZIP, and the card and model page list it for the OBJ\'s colors', async () => {
+      const objText = 'mtllib lamp.mtl\nv 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nusemtl shade\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n';
+      const mtlText = 'newmtl shade\nKd 0.9 0.6 0.1\n';
+      const loose = await importFiles([['Lamp/lamp.obj', objText], ['Lamp/lamp.mtl', mtlText]], { name: 'Lamp' });
+      assert(loose.data.status === 'imported', JSON.stringify(loose.data));
+      const detail = (await api(`/api/models/${loose.data.model_id}`)).data;
+      const mtlRow = detail.files.find(f => f.filename === 'lamp.mtl');
+      assert(mtlRow && mtlRow.file_type === 'mtl', `Expected lamp.mtl to be kept as an mtl file, got ${JSON.stringify(detail.files.map(f => [f.filename, f.file_type]))}`);
+      const objRow = detail.files.find(f => f.file_type === 'obj');
+      assert(objRow && Array.isArray(objRow.mtl_files) && objRow.mtl_files.length === 1 && objRow.mtl_files[0].name === 'lamp.mtl', `Expected the OBJ on the model page to list lamp.mtl, got ${JSON.stringify(objRow && objRow.mtl_files)}`);
+      const card = (await listModels()).find(m => m.id === loose.data.model_id);
+      assert(card && card.stl_file_type === 'obj' && card.mtl_files.length === 1 && card.mtl_files[0].url === objRow.mtl_files[0].url, `Expected the card to list lamp.mtl, got ${JSON.stringify(card && card.mtl_files)}`);
+      const served = await fetch(base + card.mtl_files[0].url, { headers: { Cookie: session.cookie } });
+      assert(served.status === 200 && (await served.text()) === mtlText, `The .mtl URL did not serve the file (${served.status})`);
+
+      const zipped = await importFiles([['lamp-pack.zip', makeZip({ 'lamp/lamp.obj': objText, 'lamp/lamp.mtl': mtlText, 'other/other.mtl': 'newmtl x\nKd 0 1 0\n' })]], { name: 'Lamp pack' });
+      assert(zipped.data.status === 'imported', JSON.stringify(zipped.data));
+      const zipCard = (await listModels()).find(m => m.id === zipped.data.model_id);
+      assert(zipCard && zipCard.stl_file_type === 'obj' && zipCard.mtl_files.length === 2 && zipCard.mtl_files[0].name === 'lamp.mtl', `Expected the ZIP card to list the .mtl next to the OBJ first, got ${JSON.stringify(zipCard && zipCard.mtl_files)}`);
+      const zipMtl = await fetch(base + zipCard.mtl_files[0].url, { headers: { Cookie: session.cookie } });
+      assert(zipMtl.status === 200 && (await zipMtl.text()) === mtlText, `The .mtl inside the ZIP was not streamed (${zipMtl.status})`);
+
+      const plainCard = (await listModels()).find(m => m.stl_file_type === 'stl');
+      assert(plainCard && Array.isArray(plainCard.mtl_files) && plainCard.mtl_files.length === 0, 'A card whose preview is not an OBJ should list no .mtl files');
+      const lone = await importFiles([['only.mtl', mtlText]], { name: 'Only a material' });
+      assert(lone.status === 400, `A .mtl file alone is not a model, expected 400, got ${lone.status}`);
+    });
+
+    await check('Upright: a 3D file keeps the up axis set for it (database and meta.json, the file untouched), and the model is rendered again', async () => {
+      const objText = 'v 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n';
+      const res = await importFiles([['Rocket/rocket.obj', objText]], { name: 'Upright Rocket' });
+      assert(res.data.status === 'imported', JSON.stringify(res.data));
+      const id = res.data.model_id;
+      const dir = hashDir(res.data.hash);
+      const objRow = (await api(`/api/models/${id}`)).data.files.find(f => f.file_type === 'obj');
+      assert(objRow && objRow.up_axis === null, `A new file should have no up axis set, got ${objRow && objRow.up_axis}`);
+
+      // The grid saved a rendered picture of it.
+      const form = new FormData();
+      form.append('thumbnail', new Blob([TINY_PNG]), `thumb_${id}.png`);
+      const shot = await api(`/api/models/${id}/thumbnail`, { method: 'POST', body: form });
+      assert(shot.status === 200 && /^thumbs\//.test(shot.data.thumbnail), `Snapshot upload failed: ${JSON.stringify(shot.data)}`);
+      assert(fs.existsSync(path.join(dir, shot.data.thumbnail)), 'The snapshot was not saved in thumbs/');
+
+      const set = await api(`/api/files/${objRow.id}/up-axis`, { method: 'PUT', body: { up_axis: 'z' } });
+      assert(set.status === 200 && set.data.up_axis === 'z' && set.data.thumbnail_cleared === true, `Setting Z-up failed: ${set.status} ${JSON.stringify(set.data)}`);
+      assert(!fs.existsSync(path.join(dir, shot.data.thumbnail)), 'The old rendered picture should be deleted');
+      const after = (await api(`/api/models/${id}`)).data;
+      assert(after.files.find(f => f.id === objRow.id).up_axis === 'z' && !after.thumbnail, `Model page: ${JSON.stringify({ up: after.files.map(f => f.up_axis), thumb: after.thumbnail })}`);
+      const card = (await listModels()).find(m => m.id === id);
+      assert(card && card.up_axis === 'z' && !card.thumbnail, `Card should carry up_axis z and no thumbnail, got ${JSON.stringify(card && { up: card.up_axis, thumb: card.thumbnail })}`);
+      let meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+      let entry = meta.files.find(f => f.path === 'files/Rocket/rocket.obj');
+      assert(entry && entry.metadata && entry.metadata.upAxis === 'z', `meta.json should keep the up axis, got ${JSON.stringify(entry)}`);
+      assert(fs.readFileSync(path.join(dir, 'files/Rocket/rocket.obj'), 'utf8') === objText, 'The OBJ file itself must not change');
+
+      const reset = await api(`/api/files/${objRow.id}/up-axis`, { method: 'PUT', body: { up_axis: null } });
+      assert(reset.status === 200 && reset.data.up_axis === null, `Going back to the default failed: ${JSON.stringify(reset.data)}`);
+      meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+      entry = meta.files.find(f => f.path === 'files/Rocket/rocket.obj');
+      assert(!(entry.metadata && entry.metadata.upAxis), `meta.json should drop the up axis, got ${JSON.stringify(entry)}`);
+
+      const bad = await api(`/api/files/${objRow.id}/up-axis`, { method: 'PUT', body: { up_axis: 'x' } });
+      assert(bad.status === 400, `An up axis other than y, z or null should be refused, got ${bad.status}`);
+      const png = (await api(`/api/models/${coneId}`)).data.files.find(f => f.file_type === 'image');
+      const notModel = await api(`/api/files/${png.id}/up-axis`, { method: 'PUT', body: { up_axis: 'y' } });
+      assert(notModel.status === 400, `An image has no up axis, expected 400, got ${notModel.status}`);
+      const anon = await fetch(`${base}/api/files/${objRow.id}/up-axis`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ up_axis: 'z' }) });
+      assert(anon.status === 401, `A guest should not change the up axis, got ${anon.status}`);
+
+      // A model keeps one rendered picture: one left behind goes when the next is saved.
+      const thumbsDir = path.join(dir, 'thumbs');
+      fs.mkdirSync(thumbsDir, { recursive: true });
+      fs.writeFileSync(path.join(thumbsDir, '1700000000000-0123456789abcdef.png'), TINY_PNG);
+      fs.writeFileSync(path.join(thumbsDir, 'thumb_1700000000000_keep01.png'), TINY_PNG);
+      const form2 = new FormData();
+      form2.append('thumbnail', new Blob([TINY_PNG]), `thumb_${id}.png`);
+      const shot2 = await api(`/api/models/${id}/thumbnail`, { method: 'POST', body: form2 });
+      assert(shot2.status === 200, `Second snapshot failed: ${shot2.status}`);
+      const left = fs.readdirSync(thumbsDir).sort();
+      assert(left.length === 2 && left.includes(path.basename(shot2.data.thumbnail)) && left.includes('thumb_1700000000000_keep01.png'), `Expected the new picture and the slicer picture only, got ${left.join(', ')}`);
     });
 
     await check('Hash store: files are streamed, downloaded, converted to 3MF and zipped from the store', async () => {
@@ -1467,6 +1916,53 @@ async function runHashLibraryTests() {
       const archive = await api(`/api/models/${importedIds.Archive}`);
       assert(archive.data.files.some(f => f.original_name.endsWith('gear.stl')), 'ZIP entries were not listed for the imported archive');
       assert(!models.some(m => /trash|junk|deleted/i.test(m.name)), 'Hidden or system folders were imported');
+    });
+
+    await check('Folder import and upload: a .mtl goes with the OBJ that has the same file name, and a .mtl alone is no model', async () => {
+      const objSrc = path.join(tmpRoot, 'obj-src');
+      const obj = (label, mtllib) => `# ${label}\n${mtllib ? `mtllib ${mtllib}\n` : ''}v 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n`;
+      const srcFiles = {
+        'lamp.obj': obj('lamp', 'exported.mtl'),
+        'lamp.mtl': 'newmtl a\nKd 1 1 0\n',
+        'vase.obj': obj('vase', null),
+        'Vase.MTL': 'newmtl b\nKd 0 1 0\n',
+        'stray.mtl': 'newmtl c\nKd 1 0 0\n',
+        'Set/a.obj': obj('set-a', null),
+        'Set/b.obj': obj('set-b', 'b.mtl'),
+        'Set/a.mtl': 'newmtl d\nKd 0 0 1\n',
+        'Set/b.mtl': 'newmtl e\nKd 1 0 1\n'
+      };
+      for (const [rel, content] of Object.entries(srcFiles)) {
+        fs.mkdirSync(path.dirname(path.join(objSrc, rel)), { recursive: true });
+        fs.writeFileSync(path.join(objSrc, rel), content);
+      }
+      const before = snapshotTree(objSrc);
+      const st = await runFolderImport(objSrc);
+      assert(!st.error && st.failed === 0, `Import reported problems: ${JSON.stringify(st)}`);
+      assert(JSON.stringify(snapshotTree(objSrc)) === JSON.stringify(before), 'The source folder changed during the import');
+      const names = st.importedModels.map(m => m.name).sort();
+      assert(JSON.stringify(names) === JSON.stringify(['Set', 'lamp', 'vase']), `Expected the models Set, lamp and vase (no model for stray.mtl), got ${names.join(', ')}`);
+      const byName = Object.fromEntries(st.importedModels.map(m => [m.name, m.id]));
+      const cards = await listModels();
+      for (const [model, mtl] of [['lamp', 'lamp.mtl'], ['vase', 'Vase.MTL']]) {
+        const files = (await api(`/api/models/${byName[model]}`)).data.files;
+        assert(files.some(f => f.filename === mtl && f.file_type === 'mtl') && !files.some(f => f.filename === 'stray.mtl'), `${model} should have ${mtl} and nothing else: ${files.map(f => f.filename).join(', ')}`);
+        const card = cards.find(m => m.id === byName[model]);
+        assert(card && card.mtl_files[0] && card.mtl_files[0].name === mtl && card.mtl_files[0].same_name === true, `${model}'s card should list ${mtl} first as the same name, got ${JSON.stringify(card && card.mtl_files)}`);
+      }
+      const setFiles = (await api(`/api/models/${byName.Set}`)).data.files;
+      for (const [o, mtl] of [['a.obj', 'a.mtl'], ['b.obj', 'b.mtl']]) {
+        const row = setFiles.find(f => f.filename === o);
+        assert(row && row.mtl_files[0].name === mtl && row.mtl_files[0].same_name === true && row.mtl_files.filter(m => m.same_name).length === 1, `In the Set folder, ${o} should go with ${mtl}, got ${JSON.stringify(row && row.mtl_files)}`);
+      }
+
+      const up = await importFiles([['Pair/gear.obj', obj('pair-gear', null)], ['Pair/knob.obj', obj('pair-knob', null)], ['Pair/knob.mtl', 'newmtl k\nKd 1 0 0\n'], ['Pair/gear.mtl', 'newmtl g\nKd 0 1 0\n']], { name: 'Pair' });
+      assert(up.data.status === 'imported', JSON.stringify(up.data));
+      const upFiles = (await api(`/api/models/${up.data.model_id}`)).data.files;
+      for (const [o, mtl] of [['gear.obj', 'gear.mtl'], ['knob.obj', 'knob.mtl']]) {
+        const row = upFiles.find(f => f.filename === o);
+        assert(row && row.mtl_files[0].name === mtl && row.mtl_files[0].same_name === true, `Uploaded together, ${o} should go with ${mtl}, got ${JSON.stringify(row && row.mtl_files)}`);
+      }
     });
 
     await check('Folder import: a second import of the same folder copies nothing and adds no model', async () => {
@@ -2648,6 +3144,18 @@ async function runE2ETests() {
       assert(getRes.data.files[0].file_type === 'gcode', `Expected slicer file type "gcode", got ${getRes.data.files[0].file_type}`);
     });
 
+    await check('A new library starts without GyroidVault\'s six default categories, but with the default materials', async () => {
+      const cats = await apiReq('/api/categories', { session: adminSession });
+      assert(cats.status === 200, `Category list failed: ${cats.status}`);
+      const names = cats.data.map(c => c.name);
+      for (const old of ['Functional', 'Decorative', 'Mechanical', 'Figurines', 'Tools', 'Other']) {
+        assert(!names.includes(old), `"${old}" should no longer be seeded: ${JSON.stringify(names)}`);
+      }
+      const mats = await apiReq('/api/materials', { session: adminSession });
+      const matNames = mats.data.map(m => m.name);
+      for (const m of ['PLA', 'PETG', 'ABS', 'ASA', 'TPU']) assert(matNames.includes(m), `Material ${m} should still be seeded: ${JSON.stringify(matNames)}`);
+    });
+
     let categoryId = null;
     let projectId = null;
 
@@ -3379,7 +3887,7 @@ async function runE2ETests() {
       assert(!idsCombo.includes(mA.data.id), 'Did not expect mA in tag:syntax_beta Benchy');
     });
 
-    await check('1-Click Database & Thumbnail Backup (GET /api/system/backup)', async () => {
+    await check('1-Click Database Backup (GET /api/system/backup)', async () => {
       // Security: Unauthenticated request must be blocked
       const unauthRes = await apiReq('/api/system/backup');
       assert(unauthRes.status === 401, `Expected 401 for unauthenticated backup, got ${unauthRes.status}`);
@@ -3400,6 +3908,20 @@ async function runE2ETests() {
       const dbEntry = zip.getEntry('layerloft.db');
       assert(dbEntry !== null, 'Expected layerloft.db inside backup ZIP archive');
       assert(dbEntry.header.size > 0, 'Expected layerloft.db in backup ZIP to have non-zero size');
+    });
+
+    await check('Support link setting: empty by default, only http(s) links accepted, shown in public-config', async () => {
+      const pub = await apiReq('/api/system/public-config');
+      assert(pub.data.support_url === '', `Expected no support link by default, got ${JSON.stringify(pub.data.support_url)}`);
+      const bad = await apiReq('/api/settings/system', { method: 'POST', session: adminSession, body: { support_url: 'javascript:alert(1)' } });
+      assert(bad.status === 400, `A javascript: support link should be refused, got ${bad.status}`);
+      const viewer = await apiReq('/api/settings/system', { method: 'POST', session: viewerSession, body: { support_url: 'https://ko-fi.com/example' } });
+      assert(viewer.status === 403, `A viewer should not set the support link, got ${viewer.status}`);
+      const good = await apiReq('/api/settings/system', { method: 'POST', session: adminSession, body: { support_url: '  https://ko-fi.com/example  ' } });
+      assert(good.status === 200, `Saving a support link failed: ${good.status} ${JSON.stringify(good.data)}`);
+      assert((await apiReq('/api/system/public-config')).data.support_url === 'https://ko-fi.com/example', 'public-config should give the saved support link');
+      const cleared = await apiReq('/api/settings/system', { method: 'POST', session: adminSession, body: { support_url: '' } });
+      assert(cleared.status === 200 && (await apiReq('/api/system/public-config')).data.support_url === '', 'Clearing the support link should hide it again');
     });
 
     await check('Configurable Default Landing Page & Module Toggles (system_settings + public-config)', async () => {
@@ -3535,6 +4057,7 @@ async function runE2ETests() {
       const restoreData = await restoreRes.json();
       assert(restoreRes.status === 200, `Expected 200 on restore, got ${restoreRes.status}: ${JSON.stringify(restoreData)}`);
       assert(restoreData.success === true, 'Expected success=true in restore response');
+      assert(/^Database (and \d+ pictures? )?restored successfully$/.test(restoreData.message), `Restore message should say what was restored: ${restoreData.message}`);
     });
 
     await check('Native Model Context Protocol (MCP) Server: protocol negotiation, tools/list & tools/call', async () => {
@@ -3604,6 +4127,7 @@ async function runE2ETests() {
   await runHashLibraryTests();
   await runStoreOnlyTests();
   await runE2ETests();
+  await runUpdateScriptTests();
   const elapsed = ((Date.now() - start) / 1000).toFixed(2);
 
   console.log(`\n\x1b[1mSummary:\x1b[0m \x1b[32m${passed} passed\x1b[0m, \x1b[31m${failed} failed\x1b[0m (${elapsed}s)`);

@@ -17,6 +17,21 @@ const { getBlockedIPs, unblockIP } = require('../middleware/rateLimit');
 const { setupStoreCheck } = require('../services/backgroundTasks');
 const logger = require('../utils/logger');
 
+// ─── SUPPORT LINK ───────────────────────────────────────────────────────────
+// The address behind the "Support" buttons (sidebar, About page, What's New).
+// Empty by default, which hides the buttons. Only http and https addresses are
+// kept, so the setting can't put a javascript: or other link on the page.
+function cleanSupportUrl(value) {
+  const v = String(value == null ? '' : value).trim();
+  if (!v || v.length > 500) return '';
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 // ─── PUBLIC CONFIG ──────────────────────────────────────────────────────────
 router.get('/system/public-config', (req, res) => {
   const userCount = get('SELECT COUNT(*) as count FROM users').count;
@@ -25,6 +40,7 @@ router.get('/system/public-config', (req, res) => {
   const defaultLandingRow = get('SELECT value FROM system_settings WHERE key = "default_landing_page"');
   const defaultThemeRow = get('SELECT value FROM system_settings WHERE key = "default_theme"');
   const defaultAccentRow = get('SELECT value FROM system_settings WHERE key = "default_accent"');
+  const supportUrlRow = get('SELECT value FROM system_settings WHERE key = "support_url"');
 
   const moduleToggles = [
     'enable_categories',
@@ -53,6 +69,7 @@ router.get('/system/public-config', (req, res) => {
     default_theme: defaultThemeRow ? defaultThemeRow.value : 'glass',
     default_accent: defaultAccentRow ? defaultAccentRow.value : 'blue',
     version: APP_VERSION,
+    support_url: cleanSupportUrl(supportUrlRow && supportUrlRow.value),
     ...featureFlags
   });
 });
@@ -83,7 +100,9 @@ router.get('/system/storage', authenticate, async (req, res) => {
   }
 });
 
-// ─── 1-CLICK DATABASE & THUMBNAIL BACKUP ────────────────────────────────────
+// ─── 1-CLICK DATABASE BACKUP ────────────────────────────────────────────────
+// The database plus anything left in data/uploads. Cover images of models in
+// the store live in the store folder with the model, so the store backup holds them.
 router.get('/system/backup', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
@@ -97,7 +116,7 @@ router.get('/system/backup', authenticate, (req, res) => {
       zip.addLocalFile(DB_PATH, '', 'layerloft.db');
     }
 
-    // 3. Add uploads/thumbnails directory if it exists and has content
+    // 3. Add data/uploads (covers of models that are not in the store) if it has anything
     if (fs.existsSync(UPLOADS_DIR)) {
       const files = fs.readdirSync(UPLOADS_DIR);
       if (files.length > 0) {
@@ -175,7 +194,7 @@ router.post('/system/restore', authenticate, restoreUpload.single('backup'), asy
     await initDatabase();
 
     logger.info(`[Restore] Admin "${req.user.username}" successfully restored database and ${extractedUploadsCount} uploads from backup`);
-    res.json({ success: true, message: 'Database and thumbnails restored successfully', uploadsRestored: extractedUploadsCount });
+    res.json({ success: true, message: extractedUploadsCount ? `Database and ${extractedUploadsCount} picture${extractedUploadsCount === 1 ? '' : 's'} restored successfully` : 'Database restored successfully', uploadsRestored: extractedUploadsCount });
   } catch (err) {
     logger.error(`[Restore] Failed to restore backup: ${err.message}`);
     res.status(500).json({ error: 'Failed to restore backup archive: ' + err.message });
@@ -202,6 +221,14 @@ router.post('/settings/system', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
     const config = req.body;
+    if (config.support_url !== undefined) {
+      const raw = String(config.support_url).trim();
+      const clean = cleanSupportUrl(raw);
+      if (raw && !clean) {
+        return res.status(400).json({ error: 'The support link must be a web address that starts with https:// (or http://), or empty to hide the Support buttons.' });
+      }
+      config.support_url = clean;
+    }
     for (const [key, value] of Object.entries(config)) {
       if (key === 'oidc_client_secret' && (value === '••••••••' || value === '')) {
         continue;

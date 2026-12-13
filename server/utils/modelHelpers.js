@@ -28,6 +28,33 @@ function getFileUrl(file) {
 }
 
 /**
+ * The .mtl files an OBJ can take its colors from, for the 3D preview: the ones in the
+ * same ZIP as the OBJ, or the loose ones when the OBJ is loose. A .mtl with the OBJ's
+ * file name (cube.obj and cube.mtl, upper or lower case) is marked same_name and comes
+ * first, then the ones in the OBJ's own folder. The viewer uses the one the OBJ names
+ * with "mtllib", else the same_name one.
+ */
+function mtlFilesForObj(objFileId) {
+  const obj = get('SELECT id, model_id, filename, original_name, library_path, archive_entry_path, file_type FROM files WHERE id = ?', [objFileId]);
+  if (!obj || obj.file_type !== 'obj') return [];
+  const rows = all("SELECT id, filename, original_name, library_path, archive_entry_path, is_archive_entry FROM files WHERE model_id = ? AND (file_type = 'mtl' OR lower(filename) LIKE '%.mtl') ORDER BY id", [obj.model_id]);
+  const containerOf = f => (f.library_path && f.library_path.includes('::')) ? f.library_path.split('::')[0] : '';
+  const relOf = f => String(f.archive_entry_path || f.original_name || f.filename || '').replace(/\\/g, '/');
+  const dirOf = f => path.posix.dirname(relOf(f));
+  const stemOf = f => path.posix.parse(relOf(f)).name.trim().toLowerCase();
+  const container = containerOf(obj);
+  const dir = dirOf(obj);
+  const stem = stemOf(obj);
+  // Same file name in the OBJ's own folder, then same name elsewhere, then the OBJ's folder.
+  const rank = f => (stemOf(f) === stem ? 0 : 2) + (dirOf(f) === dir ? 0 : 1);
+  return rows
+    .filter(f => containerOf(f) === container)
+    .sort((a, b) => rank(a) - rank(b) || a.id - b.id)
+    .slice(0, 20)
+    .map(f => ({ name: path.posix.basename(relOf(f)), url: getFileUrl(f), same_name: stemOf(f) === stem }));
+}
+
+/**
  * Generates the thumbnail URL, checking uploads and folder paths
  */
 function getThumbUrl(thumbnail, folderPath = null) {
@@ -76,6 +103,58 @@ function removeOwnUpload(name, libraryPath = null) {
     if (fs.existsSync(p) && fs.statSync(p).isFile()) { fs.unlinkSync(p); return true; }
   } catch (err) { /* already gone */ }
   return false;
+}
+
+/**
+ * The up axis set for a file with the viewer's Upright button: 'y' or 'z', or null
+ * when none is set and the viewer uses the default for the file type (Y for OBJ,
+ * Z for the rest). Takes a file row with its metadata, or a file id.
+ */
+function upAxisOf(fileOrId) {
+  let metadata = null;
+  if (fileOrId && typeof fileOrId === 'object' && 'metadata' in fileOrId) metadata = fileOrId.metadata;
+  else if (fileOrId != null) {
+    const id = typeof fileOrId === 'object' ? fileOrId.id : fileOrId;
+    const row = get('SELECT metadata FROM files WHERE id = ?', [Number(id)]);
+    metadata = row ? row.metadata : null;
+  }
+  try {
+    const value = JSON.parse(metadata || '{}').upAxis;
+    return value === 'y' || value === 'z' ? value : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * A model thumbnail that is a picture LayerLoft rendered of the 3D model (a grid
+ * preview, or the viewer's Cover button), not an image from the model's files.
+ * Those are uploaded as "<time>-<16 hex>.png", in uploads/ or in the model's thumbs/.
+ */
+const SNAPSHOT_RE = /^(thumbs\/)?\d{10,}-[0-9a-f]{16}\.png$/;
+function isSnapshotThumbnail(model) {
+  if (!model || !model.thumbnail || !SNAPSHOT_RE.test(model.thumbnail)) return false;
+  return !get('SELECT 1 AS x FROM files WHERE model_id = ? AND filename = ?', [model.id, model.thumbnail]);
+}
+
+/**
+ * Removes a model's rendered thumbnail so the grid renders the model again (after
+ * its up axis changed). Only a picture LayerLoft rendered is removed, never an image
+ * of the model's files. Returns true when one was removed.
+ */
+function clearSnapshotThumbnail(model) {
+  if (!isSnapshotThumbnail(model)) return false;
+  if (/^thumbs\//.test(model.thumbnail)) {
+    if (model.library_path) {
+      const thumbsDir = path.join(model.library_path, 'thumbs');
+      const p = path.join(model.library_path, model.thumbnail);
+      try { if (p.startsWith(thumbsDir + path.sep) && fs.existsSync(p)) fs.unlinkSync(p); } catch (e) { /* already gone */ }
+    }
+  } else {
+    removeOwnUpload(model.thumbnail);
+  }
+  run('UPDATE models SET thumbnail = NULL WHERE id = ?', [model.id]);
+  return true;
 }
 
 /**
@@ -186,6 +265,11 @@ module.exports = {
   getZipEntryBuffer,
   getFileUrl,
   getThumbUrl,
+  mtlFilesForObj,
+  upAxisOf,
+  SNAPSHOT_RE,
+  isSnapshotThumbnail,
+  clearSnapshotThumbnail,
   deleteModelInternal,
   ownUploadPath,
   removeOwnUpload,

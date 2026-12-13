@@ -8,7 +8,9 @@ const path = require('path');
 // Extensions that actually represent 3D models, CAD files, G-code, or model archives (#78)
 const MODEL_TRIGGER_EXTENSIONS = ['.stl', '.gcode', '.bgcode', '.3mf', '.step', '.stp', '.f3d', '.scad', '.obj', '.zip', '.7z', '.rar'];
 const DOCUMENT_EXTENSIONS = ['.pdf', '.txt', '.md'];
-const SUPPORTED_EXTENSIONS = [...MODEL_TRIGGER_EXTENSIONS, ...DOCUMENT_EXTENSIONS];
+// Files kept with a model but never a model on their own: an OBJ's .mtl holds its colors.
+const COMPANION_EXTENSIONS = ['.mtl'];
+const SUPPORTED_EXTENSIONS = [...MODEL_TRIGGER_EXTENSIONS, ...DOCUMENT_EXTENSIONS, ...COMPANION_EXTENSIONS];
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 
 function getFileType(filename) {
@@ -20,6 +22,7 @@ function getFileType(filename) {
   if (ext === '.f3d') return 'f3d';
   if (ext === '.scad') return 'scad';
   if (ext === '.obj') return 'obj';
+  if (ext === '.mtl') return 'mtl';
   if (ext === '.zip' || ext === '.7z' || ext === '.rar') return 'zip';
   if (ext === '.pdf' || ext === '.txt' || ext === '.md') return 'document';
   if (IMAGE_EXTENSIONS.includes(ext)) return 'image';
@@ -183,6 +186,7 @@ module.exports = {
   directoryContainsModelFiles,
   MODEL_TRIGGER_EXTENSIONS,
   DOCUMENT_EXTENSIONS,
+  COMPANION_EXTENSIONS,
   SUPPORTED_EXTENSIONS,
   IMAGE_EXTENSIONS
 };

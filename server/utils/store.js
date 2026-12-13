@@ -281,6 +281,53 @@ function extractThumbnail(absFile, thumbsDir) {
   return name ? `thumbs/${name}` : null;
 }
 
+/** Folders and files a ZIP made on a Mac or by a tool carries but nobody meant as content. */
+function isHiddenZipEntry(entryName) {
+  return String(entryName).replace(/\\/g, '/').split('/').some(p => p.startsWith('.') || p === '__MACOSX');
+}
+
+const ZIP_COVER_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Copies a picture from inside a ZIP into thumbs/, for a model that has no other
+ * cover. A picture named like a cover (cover, thumbnail, thumb, preview, image)
+ * wins, then the one nearest the top of the ZIP, then the first by name.
+ * Returns 'thumbs/<name>' or null. Only reads the ZIP.
+ */
+function extractZipCover(zipAbs, thumbsDir) {
+  try {
+    if (fs.statSync(zipAbs).size > 300 * 1024 * 1024) return null;
+    const zip = new AdmZip(zipAbs);
+    const norm = e => e.entryName.replace(/\\/g, '/');
+    const images = zip.getEntries().filter(e => !e.isDirectory
+      && IMAGE_EXTENSIONS.includes(extOf(e.entryName))
+      && !isHiddenZipEntry(e.entryName)
+      && e.header.size > 0 && e.header.size <= ZIP_COVER_MAX_BYTES);
+    if (!images.length) return null;
+    const rank = e => {
+      const i = COVER_NAMES.indexOf(path.posix.parse(norm(e)).name.toLowerCase());
+      return i === -1 ? COVER_NAMES.length : i;
+    };
+    const depth = e => norm(e).split('/').length;
+    images.sort((a, b) => rank(a) - rank(b) || depth(a) - depth(b) || norm(a).localeCompare(norm(b)));
+    const pick = images[0];
+    const data = pick.getData();
+    if (!data || !data.length) return null;
+    fs.mkdirSync(thumbsDir, { recursive: true });
+    const base = safeRelPath(path.posix.basename(norm(pick)), 'cover.png').split('/').pop();
+    let name = `zip-${base}`;
+    for (let n = 1; fs.existsSync(path.join(thumbsDir, name)); n++) {
+      const ext = path.extname(base);
+      name = `zip-${base.slice(0, base.length - ext.length)}_${n}${ext}`;
+    }
+    fs.writeFileSync(path.join(thumbsDir, name), data);
+    return `thumbs/${name}`;
+  } catch (e) {
+    console.warn(`[Store] Could not take a cover picture from ZIP ${zipAbs}: ${e.message}`);
+    return null;
+  }
+}
+
 /**
  * Imports one model into the store.
  *
@@ -369,6 +416,14 @@ async function importModelNow({ name, files, source = null, userId = null, descr
       if (t) {
         entry.thumbnail = t;
         if (!thumbnail) thumbnail = t;
+      }
+    }
+    // Else a picture inside a ZIP (for example thumbnail.png), the main file's ZIP first.
+    if (!thumbnail) {
+      const zips = metaFiles.filter(e => e.type === 'zip').sort((x, y) => (y.path === `files/${main.relPath}`) - (x.path === `files/${main.relPath}`));
+      for (const entry of zips) {
+        thumbnail = extractZipCover(path.join(staging, entry.path), path.join(staging, 'thumbs'));
+        if (thumbnail) break;
       }
     }
 
@@ -528,6 +583,7 @@ async function addMissingFilesNow(modelId, files) {
     let thumb = null;
     if (['gcode', '3mf', 'f3d'].includes(type)) thumb = extractThumbnail(dest, path.join(hashDir, 'thumbs'));
     if (!newThumb) newThumb = thumb || (IMAGE_EXTENSIONS.includes(extOf(rel)) ? `files/${rel}` : null);
+    if (!newThumb && !model.thumbnail && type === 'zip') newThumb = extractZipCover(dest, path.join(hashDir, 'thumbs'));
     db.run(
       'INSERT INTO files (model_id, filename, original_name, file_type, file_size, metadata, library_path, thumbnail, content_hash, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [modelId, path.basename(rel), rel, type, stat.size, metadata ? JSON.stringify(metadata) : null, dest, thumb, fileHash, model.user_id || null],
@@ -776,6 +832,12 @@ async function adoptModelNow(modelId, { newFiles = [], autoSort = true, source =
       const cover = chooseCoverImage(items, main);
       if (cover) thumbnail = `files/${cover.relPath}`;
       else { const t = items.find(it => it.thumbnail); if (t) thumbnail = t.thumbnail; }
+    }
+    if (!thumbnail) {
+      for (const it of [main, ...items.filter(x => x !== main)].filter(x => x.type === 'zip')) {
+        thumbnail = extractZipCover(path.join(staging, 'files', it.relPath), path.join(staging, 'thumbs'));
+        if (thumbnail) break;
+      }
     }
 
     let category = model.category_name || null;
