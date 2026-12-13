@@ -29,8 +29,10 @@ function getFileUrl(file) {
 
 /**
  * The .mtl files an OBJ can take its colors from, for the 3D preview: the ones in the
- * same ZIP as the OBJ, or the loose ones when the OBJ is loose, those in the OBJ's own
- * folder first. The viewer picks the one the OBJ names with "mtllib".
+ * same ZIP as the OBJ, or the loose ones when the OBJ is loose. A .mtl with the OBJ's
+ * file name (cube.obj and cube.mtl, upper or lower case) is marked same_name and comes
+ * first, then the ones in the OBJ's own folder. The viewer uses the one the OBJ names
+ * with "mtllib", else the same_name one.
  */
 function mtlFilesForObj(objFileId) {
   const obj = get('SELECT id, model_id, filename, original_name, library_path, archive_entry_path, file_type FROM files WHERE id = ?', [objFileId]);
@@ -39,13 +41,17 @@ function mtlFilesForObj(objFileId) {
   const containerOf = f => (f.library_path && f.library_path.includes('::')) ? f.library_path.split('::')[0] : '';
   const relOf = f => String(f.archive_entry_path || f.original_name || f.filename || '').replace(/\\/g, '/');
   const dirOf = f => path.posix.dirname(relOf(f));
+  const stemOf = f => path.posix.parse(relOf(f)).name.trim().toLowerCase();
   const container = containerOf(obj);
   const dir = dirOf(obj);
+  const stem = stemOf(obj);
+  // Same file name in the OBJ's own folder, then same name elsewhere, then the OBJ's folder.
+  const rank = f => (stemOf(f) === stem ? 0 : 2) + (dirOf(f) === dir ? 0 : 1);
   return rows
     .filter(f => containerOf(f) === container)
-    .sort((a, b) => (dirOf(b) === dir) - (dirOf(a) === dir))
+    .sort((a, b) => rank(a) - rank(b) || a.id - b.id)
     .slice(0, 20)
-    .map(f => ({ name: path.posix.basename(relOf(f)), url: getFileUrl(f) }));
+    .map(f => ({ name: path.posix.basename(relOf(f)), url: getFileUrl(f), same_name: stemOf(f) === stem }));
 }
 
 /**
