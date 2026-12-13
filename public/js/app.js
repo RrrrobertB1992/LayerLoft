@@ -332,7 +332,7 @@ const App = {
       }
       if (group) group.style.display = 'flex';
       list.innerHTML = projects.slice(0, 8).map(p => `
-        <a href="#/projects/${p.id}" class="sidebar-sub-item" title="${p.name} (${p.model_count || 0} models)">
+        <a href="#/projects/${p.id}" class="sidebar-sub-item" title="${p.name} (${UI.countOf(p.model_count, 'model')})">
           <span style="display:inline-flex;align-items:center;color:${p.visibility === 'private' ? 'var(--accent-purple)' : '#f59e0b'};opacity:0.95">
             ${p.visibility === 'private'
               ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
@@ -986,7 +986,8 @@ const App = {
       const statsCounter = document.getElementById('library-summary-stats');
       if (statsCounter) {
         const sizeStr = response.totalStorageBytes ? ` • ${UI.formatSize(response.totalStorageBytes)}` : '';
-        statsCounter.textContent = `${response.totalItems || 0} models${sizeStr}`;
+        const count = response.totalItems || 0;
+        statsCounter.textContent = `${count} ${count === 1 ? 'model' : 'models'}${sizeStr}`;
       }
 
       const grid = document.getElementById('models-grid');
@@ -1114,7 +1115,7 @@ const App = {
     const fd = new FormData(e.target);
     try {
       await API.bulkDeleteModels(this.selectedModelIds, fd.get('delete_disk') === 'on');
-      this.toast(`Deleted ${this.selectedModelIds.length} models`);
+      this.toast(`Deleted ${UI.countOf(this.selectedModelIds.length, 'model')}`);
       this.clearSelection();
       this.closeModal();
       this.route();
@@ -1145,7 +1146,7 @@ const App = {
       } else {
         await API.bulkUpdateModels(this.selectedModelIds, { add_tags: tagsToApply });
       }
-      this.toast(`Updated tags on ${this.selectedModelIds.length} models`);
+      this.toast(`Updated tags on ${UI.countOf(this.selectedModelIds.length, 'model')}`);
       this.clearSelection();
       this.closeModal();
       this.cache.tags = await API.getTags().catch(() => this.cache.tags);
@@ -1196,7 +1197,7 @@ const App = {
     const fd = new FormData(e.target);
     try {
       await API.bulkAddModelsToProject(fd.get('project_id'), this.selectedModelIds);
-      this.toast(`Added ${this.selectedModelIds.length} models to collection`);
+      this.toast(`Added ${UI.countOf(this.selectedModelIds.length, 'model')} to collection`);
       this.clearSelection();
       this.closeModal();
     } catch(e) { this.toast(e.message, 'error'); }
@@ -2309,8 +2310,12 @@ const App = {
         await API.syncModelProjects(modelId, selectedProjectIds);
         this.toast('Collections updated successfully');
         this.closeModal();
+        const onCollection = location.hash.match(/^#\/projects\/(\d+)/);
         if (location.hash.startsWith('#/models/')) {
           this.renderModelDetail(modelId);
+        } else if (onCollection) {
+          // On a collection's page the model may have just been taken out of it.
+          this.renderProjectDetail(onCollection[1]);
         } else {
           this.fetchAndRenderModels();
         }
@@ -2319,7 +2324,7 @@ const App = {
         for (const pid of selectedProjectIds) {
           await API.bulkAddModelsToProject(pid, this.selectedModelIds);
         }
-        this.toast(`Added ${this.selectedModelIds.length} models to ${selectedProjectIds.length} collection(s)`);
+        this.toast(`Added ${UI.countOf(this.selectedModelIds.length, 'model')} to ${UI.countOf(selectedProjectIds.length, 'collection')}`);
         this.clearSelection();
         this.closeModal();
       }
@@ -2404,7 +2409,11 @@ const App = {
       const stlFile = model.files.find(f => f.file_type === 'stl') || model.files.find(f => f.file_type === '3mf') || model.files.find(f => f.file_type === 'step') || model.files.find(f => f.file_type === 'obj');
       if (stlFile && typeof Viewer !== 'undefined') {
         setTimeout(() => {
-          Viewer.create('public-viewer', stlFile.url, stlFile.file_type);
+          // The file's .mtl colors and its saved up axis (set with Upright).
+          Viewer.create('public-viewer', stlFile.url, stlFile.file_type, {
+            mtlFiles: stlFile.mtl_files || [],
+            upAxis: stlFile.up_axis || null
+          });
         }, 100);
       }
     } catch (e) {
@@ -2807,7 +2816,7 @@ const App = {
       if (prog) {
         const cur = st.current ? ` - ${UI.esc(st.current)}` : '';
         prog.innerHTML = st.running
-          ? `Importing: ${st.foldersScanned || 0} folders scanned, ${st.imported || 0} imported, ${st.duplicates || 0} already in the library, ${st.skipped || 0} skipped${cur}`
+          ? `Importing: ${UI.countOf(st.foldersScanned, 'folder')} scanned, ${st.imported || 0} imported, ${st.duplicates || 0} already in the library, ${st.skipped || 0} skipped${cur}`
           : '';
       }
       if (start) start.disabled = !!st.running;

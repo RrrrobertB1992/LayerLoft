@@ -153,6 +153,9 @@ router.get('/', (req, res) => {
     }
     
     const totalItems = get(countQuery, params).total;
+    // Space the models found take on disk. A file inside a ZIP is already counted in the ZIP.
+    const whereFound = conds.length ? ' WHERE ' + conds.join(' AND ') : '';
+    const totalSizeObj = get(`SELECT COALESCE(SUM(f.file_size),0) as total_bytes FROM files f WHERE COALESCE(f.is_archive_entry,0)=0 AND f.model_id IN (SELECT m.id FROM models m${whereFound})`, params);
     const parsedLimit = Number(limit) || 24;
     const parsedPage = Math.max(1, Number(page) || 1);
     const totalPages = Math.ceil(totalItems / parsedLimit);
@@ -265,7 +268,6 @@ router.get('/', (req, res) => {
       };
     });
 
-    const totalSizeObj = get('SELECT SUM(file_size) as total_bytes FROM files');
     const totalStorageBytes = totalSizeObj?.total_bytes || 0;
     
     res.json({
