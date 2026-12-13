@@ -28,13 +28,17 @@ The tech stack is the one the fork started with: Node.js (18 or newer; CI uses 2
 
 LayerLoft has its own version number, separate from GyroidVault's. Its own line started at 3.0.0, after GyroidVault 2.5.0. The number lives in one place: `"version"` in `package.json`. The About page, the update check, `/healthz`, the public config, the welcome window and the MCP server all read it from there, so never write a version number anywhere else in the code.
 
-Every pull request raises the version once, using [semantic versioning](https://semver.org) (MAJOR.MINOR.PATCH):
+Every pull request raises the version once, following [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). A version is MAJOR.MINOR.PATCH: three whole numbers, never negative, with no leading zeros (3.10.2, not 3.10.02). Raising one number sets the numbers after it to 0 (3.10.2 becomes 3.11.0 or 4.0.0).
 
-- **major** when updating needs the owner to do something, or something they use goes away or works in a way that breaks their setup: a removed feature, setting, environment variable or API route, or a change to how models or data are stored that needs a move, a rebuild or a manual step.
-- **minor** for a new feature or new behavior that works without any action after updating. An automatic database migration that keeps all data is minor, but say in the CHANGELOG entry that an older LayerLoft can't open the database afterwards.
-- **patch** for bug fixes, small UI fixes, and changes to docs, tests, CI or code the owner doesn't see.
+SemVer counts changes against a public API. For LayerLoft, the public API is everything the owner or another program relies on: the web pages and their features, settings, environment variables and `.env` keys, HTTP API routes and their answers, the MCP server's tools, the store layout and `meta.json`, the database and the backup file, `data/sorting-rules.json`, and the commands `npm run rebuild`, `update.sh` and `start.sh`.
 
-When a change is between two kinds, pick the higher one and explain the choice in the PR's "Decisions I made" section.
+- **major** for a change that is not backward compatible: something in the public API is removed, or works in a way that breaks the owner's setup or needs them to do something after updating. Examples: a removed feature, setting, environment variable or API route; an API answer that drops or renames a field; a change to how models or data are stored that needs a move, a rebuild or a manual step.
+- **minor** for a new feature that works without any action after updating, such as a new page, button, setting, API route, file type, sort or search option. Also minor: marking something in the public API as deprecated (still working, but going away in a later major version; say so in the CHANGELOG entry), and an automatic database migration that keeps all data (say in the CHANGELOG entry that an older LayerLoft can't open the database afterwards).
+- **patch** for everything that stays backward compatible and adds nothing new: bug fixes, and **changes to a feature that already exists**. The owner's rule: changing how an existing feature looks, is worded, is placed or behaves is a patch, not an addition or a removal, as long as nothing the owner relies on breaks. Examples: renaming a button or a backup file, changing a default, moving a control, a better error message, a faster or more correct result from an existing feature. Docs, tests, CI and code the owner doesn't see are patches too.
+
+A PR that does several kinds of change takes the highest one: one new feature plus three fixes is minor. When a change is between two kinds, pick the higher one and explain the choice in the PR's "Decisions I made" section. One exception: a change to an existing feature is never raised to minor only because it changes how that feature works; it is minor only if it adds something new beside it, and major only if it breaks something.
+
+A version that has been released, meaning merged into `main`, never changes. Any later fix, even to the PR that introduced it, gets a new version. LayerLoft doesn't use pre-release versions (`-alpha.1`) or build metadata (`+build.5`); if it ever does, follow SemVer's rules for them (items 9 to 11 of the spec).
 
 How to raise it:
 
