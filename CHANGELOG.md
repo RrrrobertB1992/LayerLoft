@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.3.0 (December 13, 2026): Cover pictures from inside ZIP files
+
+- **Cover pictures from ZIP files ([#27](https://github.com/RrrrobertB1992/LayerLoft/pull/27)):** a model that comes as a ZIP and has no other picture gets a picture from inside the ZIP as its cover. A picture named `cover`, `thumbnail`, `thumb`, `preview` or `image` comes first, then the one nearest the top of the ZIP. A loose picture beside the ZIP still wins. The ZIP itself is only read and stays as it was. This works for new imports, uploads, files added to a model and **Copy into the store**; models already in the store keep the cover they have.
+
 ### 3.2.0 (December 13, 2026): Support link setting instead of GyroidVault's Ko-fi page
 
 - **Support link ([#26](https://github.com/RrrrobertB1992/LayerLoft/pull/26)):** the sidebar card, the About page button and the What's New box pointed at GyroidVault's Ko-fi page. They now open the page set under **Settings → User Interface → Support Link**, which is empty to start with, so they stay hidden until you set one. Only addresses that start with `https://` or `http://` are accepted.

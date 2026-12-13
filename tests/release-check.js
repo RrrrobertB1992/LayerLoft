@@ -1462,6 +1462,42 @@ async function runHashLibraryTests() {
       assert(streamed.status === 200 && (await streamed.text()).includes('solid clip-in-zip'), 'STL inside a stored ZIP could not be streamed');
     });
 
+    await check('Hash store: a picture inside a ZIP (thumbnail.png first) becomes the cover when the model has no other picture, and a loose picture still wins', async () => {
+      const PNG_B = Buffer.concat([TINY_PNG, Buffer.from('photo')]);
+      const zipBuf = makeZip({
+        'parts/bracket.stl': makeStl('bracket-in-zip', 6),
+        'images/photo.png': PNG_B,
+        'thumbnail.png': TINY_PNG,
+        '__MACOSX/._thumbnail.png': 'junk',
+        '.hidden/cover.png': PNG_B
+      });
+      const rz = await importFiles([['bracket-pack.zip', zipBuf]], { name: 'Bracket pack' });
+      assert(rz.data.status === 'imported', JSON.stringify(rz.data));
+      const dir = hashDir(rz.data.hash);
+      const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+      assert(meta.thumbnail === 'thumbs/zip-thumbnail.png', `Expected thumbs/zip-thumbnail.png, got ${meta.thumbnail}`);
+      assert(fs.readFileSync(path.join(dir, meta.thumbnail)).equals(TINY_PNG), 'The cover is not the thumbnail.png from inside the ZIP');
+      const zipEntry = (meta.files || []).find(f => f.type === 'zip');
+      assert(zipEntry && fs.readFileSync(path.join(dir, zipEntry.path)).equals(zipBuf), 'The ZIP itself must stay unchanged');
+      const card = (await listModels()).find(m => m.id === rz.data.model_id);
+      assert(card && card.thumbnail, 'The model card has no cover picture');
+      const pic = await fetch(base + card.thumbnail, { headers: { Cookie: session.cookie } });
+      assert(pic.status === 200 && Buffer.from(await pic.arrayBuffer()).equals(TINY_PNG), `The card cover URL did not serve the picture (${pic.status})`);
+
+      const noCoverName = await importFiles([['knob-pack.zip', makeZip({ 'knob.stl': makeStl('knob-in-zip', 7), 'renders/zz-side.png': PNG_B, 'aa-front.png': TINY_PNG })]], { name: 'Knob pack' });
+      const knobMeta = JSON.parse(fs.readFileSync(path.join(hashDir(noCoverName.data.hash), 'meta.json'), 'utf8'));
+      assert(knobMeta.thumbnail === 'thumbs/zip-aa-front.png', `Without a cover-like name the picture nearest the top should win, got ${knobMeta.thumbnail}`);
+
+      const withLoose = await importFiles([['Latch/latch.zip', makeZip({ 'latch.stl': makeStl('latch-in-zip', 8), 'thumbnail.png': PNG_B })], ['Latch/latch.png', TINY_PNG]], { name: 'Latch' });
+      assert(withLoose.data.status === 'imported', JSON.stringify(withLoose.data));
+      const latchMeta = JSON.parse(fs.readFileSync(path.join(hashDir(withLoose.data.hash), 'meta.json'), 'utf8'));
+      assert(latchMeta.thumbnail && latchMeta.thumbnail.startsWith('files/'), `A loose picture beside the ZIP should stay the cover, got ${latchMeta.thumbnail}`);
+
+      const noPics = await importFiles([['plain-pack.zip', makeZip({ 'plain.stl': makeStl('plain-in-zip', 9) })]], { name: 'Plain pack' });
+      const plainMeta = JSON.parse(fs.readFileSync(path.join(hashDir(noPics.data.hash), 'meta.json'), 'utf8'));
+      assert(!plainMeta.thumbnail, `A ZIP without pictures should give no cover, got ${plainMeta.thumbnail}`);
+    });
+
     await check('Models grid: a model whose STL is inside a ZIP gets a preview URL that streams it', async () => {
       const zipBuf = makeZip({ 'hook.stl': makeStl('hook-in-zip', 3) });
       const rz = await importFiles([['hook-pack.zip', zipBuf]], { name: 'Hook pack' });
