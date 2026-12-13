@@ -327,7 +327,7 @@ const UI = {
     const last = status && status.finishedAt ? status : null;
     const lastHtml = last ? `
         <div id="folder-import-last" style="margin-top:16px;font-size:0.85rem;color:var(--text-secondary)">
-          Last import from <code>${this.esc(last.sourcePath || '')}</code>: ${last.imported || 0} imported, ${last.duplicates || 0} already in the library${last.filesAdded ? ` (${last.filesAdded} new files added to them)` : ''}, ${last.skipped || 0} skipped, ${last.failed || 0} failed${last.cancelled ? ' (cancelled)' : ''}${last.error ? ' - ' + this.esc(last.error) : ''}.
+          ${last.sourcePath ? `Last import from <span class="folder-import-last-path" style="font-family:monospace;color:var(--text-primary);word-break:break-all">${this.esc(last.sourcePath)}</span>` : 'Last import'}: ${last.imported || 0} imported, ${last.duplicates || 0} already in the library${last.filesAdded ? ` (${last.filesAdded} new files added to them)` : ''}, ${last.skipped || 0} skipped, ${last.failed || 0} failed${last.cancelled ? ' (cancelled)' : ''}${last.error ? ' - ' + this.esc(last.error) : ''}.
         </div>` : '';
     return `
       <form id="folder-import-form" onsubmit="App.handleFolderImport(event)">
@@ -1405,13 +1405,14 @@ const UI = {
       </div>`).join('');
   },
 
-  loginForm(allowRegistration = false, oidcConfig = null) {
+  loginForm(allowRegistration = false, oidcConfig = null, notice = '') {
     const oidc = oidcConfig || (typeof App !== 'undefined' && App.publicConfig) || {};
     const oidcEnabled = oidc.oidc_enabled === true || oidc.oidc_enabled === 'true';
     const oidcLabel = oidc.oidc_button_label || 'Single Sign-On';
 
     return `
       <form onsubmit="App.handleLogin(event)" class="form-grid">
+        ${notice ? `<div class="login-notice" style="grid-column:1 / -1;padding:10px 14px;border-radius:var(--radius-md);background:var(--bg-input);border:1px solid var(--border-hover);color:var(--text-primary);font-size:.875rem">${this.escapeHtml(notice)}</div>` : ''}
         ${oidcEnabled ? `
           <div style="grid-column: 1 / -1; margin-bottom: 4px;">
             <a href="/api/auth/oidc/login" class="btn btn-secondary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 11px 16px; font-weight: 600; text-decoration: none; border-radius: var(--radius-md); background: var(--bg-secondary); border: 1px solid var(--border); color: var(--text-primary); transition: all 0.2s ease;">

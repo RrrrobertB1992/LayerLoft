@@ -23,7 +23,9 @@ const API = {
         return null;
       }
       const err = await res.json().catch(() => ({ error: 'Unauthorized - please log in' }));
-      throw new Error(err.error || 'Unauthorized - please log in');
+      const error = new Error(err.error || 'Unauthorized - please log in');
+      error.status = 401;
+      throw error;
     }
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: 'Request failed' }));

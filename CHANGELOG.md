@@ -4,6 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
+
+- **New Model as a guest ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** when you aren't logged in, **New Model** opens the login dialog with "Log in to create a model.", and the New Model dialog opens after you log in. If the login runs out while the dialog is open, saving says so instead of failing quietly.
+- **Dialog titles ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** a dialog's title no longer overlaps the form when you scroll a long dialog such as New Model.
+- **Import Folder ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** the "Last import from" line shows the folder path as plain text, and leaves "from" out when there is no path.
+- **Sidebar ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** new and deleted categories show up and go away in the sidebar without a page reload, including the ones automatic sorting adds, and the collections list updates when you log in or out and after deleting several collections at once.
+
 ### 3.0.0 (December 13, 2026): LayerLoft's own version numbers
 
 3.0.0 is LayerLoft's first own version number. It covers everything listed below since the fork from GyroidVault 2.5.0. It is a major version because LayerLoft stores models differently and no longer scans a library folder.
