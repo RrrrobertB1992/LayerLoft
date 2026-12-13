@@ -374,6 +374,31 @@ async function runStaticAndUiChecks() {
     });
   });
 
+  await check('Viewer: the "Using loader" log names the loader that really reads the file (OBJ, 3MF, STEP, G-code, STL)', () => {
+    const sandbox = { console: { log() {}, warn() {}, error() {} } };
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/STLLoader.js', 'public/js/vendor/3MFLoader.js', 'public/js/vendor/OBJLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    const viewerSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8');
+    vm.runInContext(`${viewerSrc}\nthis.__Viewer = Viewer;`, sandbox);
+    const V = sandbox.__Viewer;
+    assert(viewerSrc.includes("console.log('[Viewer] Using loader:', Viewer.loaderNameFor(fileUrl, fileType));"), 'Expected Viewer.create to log the loader from Viewer.loaderNameFor');
+    const cases = [
+      ['OBJ in a ZIP', '/api/files/13/stream', 'obj', 'OBJLoader'],
+      ['OBJ, no type given', '/store/ab/cone.obj', null, 'OBJLoader'],
+      ['3MF in a ZIP', '/api/files/12/stream', '3mf', 'ThreeMFLoader'],
+      ['3MF, no type given', '/store/ab/part.3mf', null, 'ThreeMFLoader'],
+      ['STEP', '/api/files/14/stream', 'step', 'STEP worker (occt-import-js)'],
+      ['STP, no type given', '/store/ab/part.stp', null, 'STEP worker (occt-import-js)'],
+      ['G-code', '/store/ab/print.gcode', null, 'GCodePreview'],
+      ['STL', '/api/files/11/stream', 'stl', 'STLLoader'],
+      ['STL, no type given', '/store/ab/part.stl', null, 'STLLoader'],
+    ];
+    for (const [label, url, type, expected] of cases) {
+      const got = V.loaderNameFor(url, type);
+      assert(got === expected, `${label}: expected the log to name ${expected}, got ${got}`);
+    }
+  });
+
   await check('OBJ: the viewer and grid previews load OBJ files with the vendored three.js OBJLoader (upright, vertex colors kept, a missing .mtl does not stop it)', () => {
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
     assert(indexHtml.includes('<script src="/js/vendor/OBJLoader.js"></script>'), 'Expected index.html to load the vendored OBJLoader.js');

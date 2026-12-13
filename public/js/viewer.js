@@ -100,6 +100,23 @@ const Viewer = {
     });
   },
 
+  // The name of the loader that reads a file, for the "[Viewer] Using loader:" log.
+  // It follows the same file-type choice as loadGeometryPromise, so an OBJ or STEP
+  // file is not logged as read by the STL loader.
+  loaderNameFor(fileUrl, fileType = null) {
+    const url = String(fileUrl || '');
+    const type = fileType ? String(fileType).toLowerCase() : null;
+    const is = (ext, re) => type ? type === ext : re.test(url);
+    if (type === 'gcode' || type === 'bgcode' || (!type && /\.b?gcode(\?|$)/i.test(url))) return 'GCodePreview';
+    if (is('step', /\.(step|stp)(\?|$)/i)) return 'STEP worker (occt-import-js)';
+    if (is('obj', /\.obj(\?|$)/i)) return THREE.OBJLoader ? 'OBJLoader' : 'Unknown';
+    if (is('3mf', /\.3mf(\?|$)/i)) {
+      const cls = THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader;
+      return cls ? (cls.name || '3MFLoader') : 'Unknown';
+    }
+    return THREE.STLLoader ? (THREE.STLLoader.name || 'STLLoader') : 'Unknown';
+  },
+
   // Turns what THREE.OBJLoader returns into an object the viewer and the grid
   // thumbnails can show. Slicers read OBJ Z-up like STL, so it is turned the same
   // way. Colors written on the vertices ("v x y z r g b") are kept. Materials named
@@ -270,7 +287,7 @@ const Viewer = {
       THREE.fflate = fflate; 
     }
     const loaderClass = is3MF ? (THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader) : (THREE.STLLoader);
-    console.log('[Viewer] Using loader:', loaderClass?.name || 'Unknown');
+    console.log('[Viewer] Using loader:', Viewer.loaderNameFor(fileUrl, fileType));
     if (!loaderClass) return;
     const loader = new loaderClass();
 
