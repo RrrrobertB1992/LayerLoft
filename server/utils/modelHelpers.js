@@ -106,6 +106,58 @@ function removeOwnUpload(name, libraryPath = null) {
 }
 
 /**
+ * The up axis set for a file with the viewer's Upright button: 'y' or 'z', or null
+ * when none is set and the viewer uses the default for the file type (Y for OBJ,
+ * Z for the rest). Takes a file row with its metadata, or a file id.
+ */
+function upAxisOf(fileOrId) {
+  let metadata = null;
+  if (fileOrId && typeof fileOrId === 'object' && 'metadata' in fileOrId) metadata = fileOrId.metadata;
+  else if (fileOrId != null) {
+    const id = typeof fileOrId === 'object' ? fileOrId.id : fileOrId;
+    const row = get('SELECT metadata FROM files WHERE id = ?', [Number(id)]);
+    metadata = row ? row.metadata : null;
+  }
+  try {
+    const value = JSON.parse(metadata || '{}').upAxis;
+    return value === 'y' || value === 'z' ? value : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * A model thumbnail that is a picture LayerLoft rendered of the 3D model (a grid
+ * preview, or the viewer's Cover button), not an image from the model's files.
+ * Those are uploaded as "<time>-<16 hex>.png", in uploads/ or in the model's thumbs/.
+ */
+const SNAPSHOT_RE = /^(thumbs\/)?\d{10,}-[0-9a-f]{16}\.png$/;
+function isSnapshotThumbnail(model) {
+  if (!model || !model.thumbnail || !SNAPSHOT_RE.test(model.thumbnail)) return false;
+  return !get('SELECT 1 AS x FROM files WHERE model_id = ? AND filename = ?', [model.id, model.thumbnail]);
+}
+
+/**
+ * Removes a model's rendered thumbnail so the grid renders the model again (after
+ * its up axis changed). Only a picture LayerLoft rendered is removed, never an image
+ * of the model's files. Returns true when one was removed.
+ */
+function clearSnapshotThumbnail(model) {
+  if (!isSnapshotThumbnail(model)) return false;
+  if (/^thumbs\//.test(model.thumbnail)) {
+    if (model.library_path) {
+      const thumbsDir = path.join(model.library_path, 'thumbs');
+      const p = path.join(model.library_path, model.thumbnail);
+      try { if (p.startsWith(thumbsDir + path.sep) && fs.existsSync(p)) fs.unlinkSync(p); } catch (e) { /* already gone */ }
+    }
+  } else {
+    removeOwnUpload(model.thumbnail);
+  }
+  run('UPDATE models SET thumbnail = NULL WHERE id = ?', [model.id]);
+  return true;
+}
+
+/**
  * Internal deletion helper for models and their underlying files on disk
  */
 function deleteModelInternal(id, deleteDisk = false) {
@@ -214,6 +266,10 @@ module.exports = {
   getFileUrl,
   getThumbUrl,
   mtlFilesForObj,
+  upAxisOf,
+  SNAPSHOT_RE,
+  isSnapshotThumbnail,
+  clearSnapshotThumbnail,
   deleteModelInternal,
   ownUploadPath,
   removeOwnUpload,

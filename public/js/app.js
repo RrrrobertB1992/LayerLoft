@@ -2431,7 +2431,10 @@ const App = {
             modelId: model.id,
             activeFileId: previewCadFile.id,
             modelFiles: cadFiles,
-            mtlFiles: previewCadFile.mtl_files || []
+            mtlFiles: previewCadFile.mtl_files || [],
+            upAxis: previewCadFile.up_axis || null,
+            // Shows the Upright button to whoever may change this model.
+            canEdit: Boolean(this.currentUser && (this.currentUser.role === 'admin' || (this.currentUser.role !== 'viewer' && (!model.user_id || model.user_id === this.currentUser.id))))
           });
           if (v && !model.thumbnail_url && !model.thumbnail) {
             Promise.resolve(v.ready).then(() => {

@@ -125,6 +125,31 @@ const MIGRATIONS = [
       `);
       db.run('CREATE INDEX idx_import_sources_hash ON import_sources(content_hash)');
     }
+  },
+  {
+    // LayerLoft showed 3MF files lying down (it did not stand the Z-up file up) and
+    // read OBJ files Z-up, when most are Y-up. The pictures the grid rendered of
+    // those models were saved as their thumbnails, so this removes them from the
+    // database and the grid renders those models again, standing up. Only a picture
+    // LayerLoft rendered ("<time>-<hex>.png") of a model shown from a 3MF or OBJ file
+    // goes; images from the model's files, and STL models, are kept. The old picture
+    // is replaced (and deleted) the next time the grid saves one for the model.
+    version: 4,
+    name: 'rerender-3mf-obj-previews',
+    up(db) {
+      db.run(`
+        UPDATE models SET thumbnail = NULL
+        WHERE (thumbnail GLOB '[0-9]*-*.png' OR thumbnail GLOB 'thumbs/[0-9]*-*.png')
+          AND NOT EXISTS (SELECT 1 FROM files f WHERE f.model_id = models.id AND f.filename = models.thumbnail)
+          AND (
+            (preview_file_id IS NOT NULL
+              AND (SELECT file_type FROM files WHERE id = models.preview_file_id) IN ('3mf', 'obj'))
+            OR (preview_file_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM files WHERE model_id = models.id AND file_type = 'stl')
+              AND EXISTS (SELECT 1 FROM files WHERE model_id = models.id AND file_type IN ('3mf', 'obj')))
+          )
+      `);
+    }
   }
 ];
 

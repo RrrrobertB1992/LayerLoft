@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.2.0 (December 13, 2026): Models stand upright
+
+- **Models stand upright ([#29](https://github.com/RrrrobertB1992/LayerLoft/pull/29)):** 3MF files no longer lie on their side in the grid preview and the 3D viewer: a 3MF is Z-up like an STL, and LayerLoft now stands it up the same way. OBJ files are read Y-up, the way most programs write them, instead of Z-up. A file that is still the wrong way up gets an **Upright** button in the 3D viewer, which turns it the other way and remembers that for the file (in the database and its `meta.json`; the file itself is not changed). The size shown in the viewer is width × depth × height for every type. The database upgrade (migration 4) removes the grid's saved pictures of 3MF and OBJ models, so they are drawn again standing up; pictures a slicer saved in a 3MF and images of your own are kept. An older LayerLoft can't open the database afterwards.
+
 ### 3.1.0 (December 13, 2026): OBJ colors from .mtl files
 
 - **OBJ colors ([#28](https://github.com/RrrrobertB1992/LayerLoft/pull/28)):** `.mtl` files are kept with a model: uploads and New Model take them, Import Folder brings them along with their OBJ, and a `.mtl` inside a ZIP is listed. The grid preview and the 3D viewer show an OBJ's colors from the `.mtl` it names with `mtllib`, or else from the `.mtl` with the same file name (`cube.obj` and `cube.mtl`), so files that were renamed or uploaded together in bulk still match. Import Folder names a loose model after its model file, not after a `.mtl` or picture whose name differs only in upper or lower case. Only the colors are used, not texture pictures. An OBJ without its `.mtl` still shows in the viewer color. A `.mtl` file alone is not a model.

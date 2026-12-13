@@ -7,7 +7,7 @@ const { get, all, run } = require('../database');
 const { UPLOADS_DIR } = require('../config');
 const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
-const { getFileUrl, getThumbUrl, mtlFilesForObj } = require('../utils/modelHelpers');
+const { getFileUrl, getThumbUrl, mtlFilesForObj, upAxisOf } = require('../utils/modelHelpers');
 
 // ─── GET /api/projects ────────────────────────────────────────────────────────
 router.get('/', authenticate, (req, res) => {
@@ -101,7 +101,10 @@ router.get('/:id', authenticate, (req, res) => {
       }
       const previewType = m.stl_file ? m.stl_file_type : (m.mf_file ? '3mf' : (m.obj_file ? 'obj' : null));
       // An OBJ preview gets the .mtl files it can take its colors from.
-      const mtl_files = previewType === 'obj' ? mtlFilesForObj(m.stl_file ? m.stl_file_id : m.obj_file_id) : [];
+      const previewFileId = m.stl_file ? m.stl_file_id : (m.mf_file ? m.mf_file_id : (m.obj_file ? m.obj_file_id : null));
+      const mtl_files = previewType === 'obj' ? mtlFilesForObj(previewFileId) : [];
+      // The up axis set for the preview file with the Upright button, if any.
+      const up_axis = previewFileId ? upAxisOf(previewFileId) : null;
       // Thumbnails of library and hash-store models are stored next to the model, not in uploads.
       const thumbUrl = m.thumbnail ? getThumbUrl(m.thumbnail, m.library_path) : null;
       return {
@@ -113,6 +116,7 @@ router.get('/:id', authenticate, (req, res) => {
         // The card picks the 3D loader from this: a file inside a ZIP has no extension in its URL.
         stl_file_type: previewType,
         mtl_files,
+        up_axis,
         stl_url,
         has_printed: (m.print_count || 0) > 0,
         file_types: m.file_types ? m.file_types.split(',') : []

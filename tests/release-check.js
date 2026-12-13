@@ -582,7 +582,7 @@ async function runStaticAndUiChecks() {
     }
   });
 
-  await check('OBJ: the viewer and grid previews load OBJ files with the vendored three.js OBJLoader (upright, vertex colors kept, a missing .mtl does not stop it)', () => {
+  await check('OBJ: the viewer and grid previews load OBJ files with the vendored three.js OBJLoader (upright Y-up, vertex colors kept, a missing .mtl does not stop it)', () => {
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
     assert(indexHtml.includes('<script src="/js/vendor/OBJLoader.js"></script>'), 'Expected index.html to load the vendored OBJLoader.js');
     // Run the real three.js, its OBJLoader and viewer.js; nothing here needs WebGL.
@@ -595,12 +595,12 @@ async function runStaticAndUiChecks() {
     const build = text => V.buildObjObject(new THREE.OBJLoader().parse(text));
     const sizeOf = obj => new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
 
-    // A Z-up part 10 x 20 x 30 mm that names a .mtl file which is not there.
-    const plain = build('mtllib missing.mtl\nv 0 0 0\nv 10 0 0\nv 0 20 0\nv 0 0 30\nusemtl red\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n');
+    // A Y-up part, 10 mm wide, 30 mm tall (its Y) and 20 mm deep, that names a .mtl file which is not there.
+    const plain = build('mtllib missing.mtl\nv 0 0 0\nv 10 0 0\nv 0 30 0\nv 0 0 20\nusemtl red\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n');
     assert(plain.meshes.length === 1, `Expected 1 mesh, got ${plain.meshes.length}`);
-    assert(plain.rawSize.x === 10 && plain.rawSize.y === 20 && plain.rawSize.z === 30, `Expected a raw size of 10 x 20 x 30 mm, got ${plain.rawSize.toArray()}`);
+    assert(plain.rawSize.x === 10 && plain.rawSize.y === 20 && plain.rawSize.z === 30, `Expected a size of 10 x 20 x 30 mm (width x depth x height), got ${plain.rawSize.toArray()}`);
     const shown = sizeOf(plain.object);
-    assert(Math.abs(shown.y - 30) < 1e-6 && Math.abs(shown.z - 20) < 1e-6, `Expected the OBJ turned Z-up like an STL (30 mm tall), got ${shown.toArray()}`);
+    assert(Math.abs(shown.y - 30) < 1e-6 && Math.abs(shown.z - 20) < 1e-6, `Expected the OBJ read Y-up (30 mm tall), got ${shown.toArray()}`);
     const center = new THREE.Box3().setFromObject(plain.object).getCenter(new THREE.Vector3());
     assert(center.length() < 1e-6, `Expected the OBJ centred on the origin, got ${center.toArray()}`);
     assert(!plain.hasNativeColors && plain.meshes[0].material.vertexColors === false, 'An OBJ with no vertex colors should not use vertex colors');
@@ -612,6 +612,44 @@ async function runStaticAndUiChecks() {
     let err = null;
     try { build('v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2 3\np 1\n'); } catch (e) { err = e; }
     assert(err && /No displayable geometry/.test(err.message), `An OBJ with only lines and points should say it has nothing to show, got ${err && err.message}`);
+  });
+
+  await check('Viewer: models stand upright (STL, STEP and 3MF Z-up, OBJ Y-up), and the Upright setting of a file turns it the other way', () => {
+    const sandbox = { console: { log() {}, warn() {}, error() {} } };
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/OBJLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    const viewerSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8');
+    vm.runInContext(`${viewerSrc}\nthis.__Viewer = Viewer;`, sandbox);
+    const { THREE, __Viewer: V } = sandbox;
+    const sizeOf = obj => new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+
+    for (const [type, want] of [['stl', 'z'], ['3mf', 'z'], ['step', 'z'], ['obj', 'y'], ['OBJ', 'y']]) {
+      assert(V.upAxisFor(type) === want, `Expected ${type} files to be read ${want.toUpperCase()}-up, got ${V.upAxisFor(type)}`);
+    }
+    assert(V.upAxisFor('obj', 'z') === 'z' && V.upAxisFor('3mf', 'y') === 'y', 'A file\'s own up axis should win over its type\'s');
+    assert(V.upAxisFor('stl', 'sideways') === 'z', 'An unknown up axis should fall back to the type\'s');
+
+    // A box 10 wide, 20 deep and 30 tall, as a Z-up file (STL, 3MF) has it: it stands 30 mm tall.
+    const zBox = () => new THREE.Mesh(new THREE.BoxGeometry(10, 20, 30));
+    const zShown = sizeOf(V.orientUp(new THREE.Group().add(zBox()), 'z'));
+    assert(Math.abs(zShown.y - 30) < 1e-6, `Expected a Z-up file to stand 30 mm tall, got ${zShown.toArray()}`);
+    const ySet = sizeOf(V.orientUp(new THREE.Group().add(zBox()), 'y'));
+    assert(Math.abs(ySet.y - 20) < 1e-6, `Expected the same file set to Y-up to be 20 mm tall, got ${ySet.toArray()}`);
+    // Turning an object twice must not add up: Upright sets the rotation, it doesn't add to it.
+    const twice = V.orientUp(V.orientUp(new THREE.Group(), 'z'), 'z');
+    assert(Math.abs(twice.rotation.x + Math.PI / 2) < 1e-9, `orientUp should set the rotation, got ${twice.rotation.x}`);
+    const bed = V.bedSize(new THREE.Vector3(10, 30, 20), 'y');
+    assert(bed.x === 10 && bed.y === 20 && bed.z === 30, `A Y-up size should be shown as width x depth x height, got ${bed.toArray()}`);
+
+    // A Z-up OBJ (exported from a slicer, say) set to Z-up with the Upright button stands up too.
+    const zObj = V.buildObjObject(new THREE.OBJLoader().parse('v 0 0 0\nv 10 0 0\nv 0 20 0\nv 0 0 30\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n'), 0x00ccee, { upAxis: 'z' });
+    const zObjShown = sizeOf(zObj.object);
+    assert(Math.abs(zObjShown.y - 30) < 1e-6 && zObj.rawSize.z === 30, `Expected the Z-up OBJ to stand 30 mm tall, got ${zObjShown.toArray()}`);
+
+    // The 3MF paths (viewer and grid) stand the model up, and every 3D path takes the file's own setting.
+    assert((viewerSrc.match(/Viewer\.upAxisFor\('3mf'/g) || []).length === 2, 'Expected the viewer and the grid to stand a 3MF up');
+    assert(/data-up-axis/.test(fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8')), 'Expected the model card to pass the file\'s up axis to the grid preview');
+    assert(/upAxis: setUp/.test(viewerSrc) && /up_axis \|\| null/.test(viewerSrc), 'Expected the grid and the viewer to use the file\'s own up axis');
   });
 
   await check('OBJ: the colors of the .mtl file an OBJ names are used in the viewer and grid previews (vendored three.js MTLLoader)', async () => {
@@ -1013,6 +1051,34 @@ async function runMigrationTests() {
     const again = runMigrations(db);
     assert(again.applied.length === 0, `Expected no migrations on second run, got ${again.applied.join(',')}`);
     assert(Buffer.compare(before, Buffer.from(db.export())) === 0, 'Second run should not change the database');
+  });
+
+  await check('Migrations: migration 4 clears the rendered (sideways) previews of 3MF and OBJ models and keeps every other thumbnail', () => {
+    const db = buildLegacyDb();
+    runMigrations(db, { migrations: MIGRATIONS.filter(m => m.version < 4) });
+    const shot = 'thumbs/1765600000000-0123456789abcdef.png';
+    const addModel = (name, thumbnail, files) => {
+      db.run('INSERT INTO models (name, thumbnail) VALUES (?, ?)', [name, thumbnail]);
+      const id = count(db, 'SELECT MAX(id) FROM models');
+      for (const [filename, type] of files) db.run('INSERT INTO files (model_id, filename, original_name, file_type) VALUES (?, ?, ?, ?)', [id, filename, filename, type]);
+      return id;
+    };
+    const mf = addModel('Rocket 3MF', shot, [['rocket.3mf', '3mf']]);
+    const obj = addModel('Lamp OBJ', '1765600000000-00000000000000aa.png', [['lamp.obj', 'obj']]);
+    const stl = addModel('Bracket STL', shot, [['bracket.stl', 'stl'], ['bracket.3mf', '3mf']]);
+    const extracted = addModel('Slicer picture', 'thumbs/thumb_1765600000000_ab12cd.png', [['plate.3mf', '3mf']]);
+    const ownImage = addModel('Own image', '1765600000000-00000000000000bb.png', [['tree.obj', 'obj'], ['1765600000000-00000000000000bb.png', 'image']]);
+    const chosen = addModel('Chosen 3MF', shot, [['part.stl', 'stl'], ['part.3mf', '3mf']]);
+    db.run("UPDATE models SET preview_file_id = (SELECT id FROM files WHERE filename = 'part.3mf') WHERE id = ?", [chosen]);
+    runMigrations(db);
+    const thumb = id => db.exec(`SELECT thumbnail FROM models WHERE id = ${id}`)[0].values[0][0];
+    assert(thumb(mf) === null, `The rendered preview of a 3MF model should be cleared, got ${thumb(mf)}`);
+    assert(thumb(obj) === null, `The rendered preview of an OBJ model should be cleared, got ${thumb(obj)}`);
+    assert(thumb(chosen) === null, `A model shown from its 3MF (chosen preview file) should be rendered again, got ${thumb(chosen)}`);
+    assert(thumb(stl) === shot, `A model shown from its STL keeps its preview, got ${thumb(stl)}`);
+    assert(thumb(extracted) === 'thumbs/thumb_1765600000000_ab12cd.png', `The picture a slicer saved in a 3MF should be kept, got ${thumb(extracted)}`);
+    assert(thumb(ownImage) === '1765600000000-00000000000000bb.png', `An image of the model's own files should be kept, got ${thumb(ownImage)}`);
+    assert(count(db, "SELECT COUNT(*) FROM models WHERE name='Legacy Wrench'") === 1, 'The legacy model should be untouched');
   });
 
   await check('Migrations: a failing migration is rolled back, recorded nowhere, and stops later ones', () => {
@@ -1417,6 +1483,61 @@ async function runHashLibraryTests() {
       assert(plainCard && Array.isArray(plainCard.mtl_files) && plainCard.mtl_files.length === 0, 'A card whose preview is not an OBJ should list no .mtl files');
       const lone = await importFiles([['only.mtl', mtlText]], { name: 'Only a material' });
       assert(lone.status === 400, `A .mtl file alone is not a model, expected 400, got ${lone.status}`);
+    });
+
+    await check('Upright: a 3D file keeps the up axis set for it (database and meta.json, the file untouched), and the model is rendered again', async () => {
+      const objText = 'v 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n';
+      const res = await importFiles([['Rocket/rocket.obj', objText]], { name: 'Upright Rocket' });
+      assert(res.data.status === 'imported', JSON.stringify(res.data));
+      const id = res.data.model_id;
+      const dir = hashDir(res.data.hash);
+      const objRow = (await api(`/api/models/${id}`)).data.files.find(f => f.file_type === 'obj');
+      assert(objRow && objRow.up_axis === null, `A new file should have no up axis set, got ${objRow && objRow.up_axis}`);
+
+      // The grid saved a rendered picture of it.
+      const form = new FormData();
+      form.append('thumbnail', new Blob([TINY_PNG]), `thumb_${id}.png`);
+      const shot = await api(`/api/models/${id}/thumbnail`, { method: 'POST', body: form });
+      assert(shot.status === 200 && /^thumbs\//.test(shot.data.thumbnail), `Snapshot upload failed: ${JSON.stringify(shot.data)}`);
+      assert(fs.existsSync(path.join(dir, shot.data.thumbnail)), 'The snapshot was not saved in thumbs/');
+
+      const set = await api(`/api/files/${objRow.id}/up-axis`, { method: 'PUT', body: { up_axis: 'z' } });
+      assert(set.status === 200 && set.data.up_axis === 'z' && set.data.thumbnail_cleared === true, `Setting Z-up failed: ${set.status} ${JSON.stringify(set.data)}`);
+      assert(!fs.existsSync(path.join(dir, shot.data.thumbnail)), 'The old rendered picture should be deleted');
+      const after = (await api(`/api/models/${id}`)).data;
+      assert(after.files.find(f => f.id === objRow.id).up_axis === 'z' && !after.thumbnail, `Model page: ${JSON.stringify({ up: after.files.map(f => f.up_axis), thumb: after.thumbnail })}`);
+      const card = (await listModels()).find(m => m.id === id);
+      assert(card && card.up_axis === 'z' && !card.thumbnail, `Card should carry up_axis z and no thumbnail, got ${JSON.stringify(card && { up: card.up_axis, thumb: card.thumbnail })}`);
+      let meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+      let entry = meta.files.find(f => f.path === 'files/Rocket/rocket.obj');
+      assert(entry && entry.metadata && entry.metadata.upAxis === 'z', `meta.json should keep the up axis, got ${JSON.stringify(entry)}`);
+      assert(fs.readFileSync(path.join(dir, 'files/Rocket/rocket.obj'), 'utf8') === objText, 'The OBJ file itself must not change');
+
+      const reset = await api(`/api/files/${objRow.id}/up-axis`, { method: 'PUT', body: { up_axis: null } });
+      assert(reset.status === 200 && reset.data.up_axis === null, `Going back to the default failed: ${JSON.stringify(reset.data)}`);
+      meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+      entry = meta.files.find(f => f.path === 'files/Rocket/rocket.obj');
+      assert(!(entry.metadata && entry.metadata.upAxis), `meta.json should drop the up axis, got ${JSON.stringify(entry)}`);
+
+      const bad = await api(`/api/files/${objRow.id}/up-axis`, { method: 'PUT', body: { up_axis: 'x' } });
+      assert(bad.status === 400, `An up axis other than y, z or null should be refused, got ${bad.status}`);
+      const png = (await api(`/api/models/${coneId}`)).data.files.find(f => f.file_type === 'image');
+      const notModel = await api(`/api/files/${png.id}/up-axis`, { method: 'PUT', body: { up_axis: 'y' } });
+      assert(notModel.status === 400, `An image has no up axis, expected 400, got ${notModel.status}`);
+      const anon = await fetch(`${base}/api/files/${objRow.id}/up-axis`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ up_axis: 'z' }) });
+      assert(anon.status === 401, `A guest should not change the up axis, got ${anon.status}`);
+
+      // A model keeps one rendered picture: one left behind goes when the next is saved.
+      const thumbsDir = path.join(dir, 'thumbs');
+      fs.mkdirSync(thumbsDir, { recursive: true });
+      fs.writeFileSync(path.join(thumbsDir, '1700000000000-0123456789abcdef.png'), TINY_PNG);
+      fs.writeFileSync(path.join(thumbsDir, 'thumb_1700000000000_keep01.png'), TINY_PNG);
+      const form2 = new FormData();
+      form2.append('thumbnail', new Blob([TINY_PNG]), `thumb_${id}.png`);
+      const shot2 = await api(`/api/models/${id}/thumbnail`, { method: 'POST', body: form2 });
+      assert(shot2.status === 200, `Second snapshot failed: ${shot2.status}`);
+      const left = fs.readdirSync(thumbsDir).sort();
+      assert(left.length === 2 && left.includes(path.basename(shot2.data.thumbnail)) && left.includes('thumb_1700000000000_keep01.png'), `Expected the new picture and the slicer picture only, got ${left.join(', ')}`);
     });
 
     await check('Hash store: files are streamed, downloaded, converted to 3MF and zipped from the store', async () => {
