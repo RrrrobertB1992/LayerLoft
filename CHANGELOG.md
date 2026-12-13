@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.1.0 (December 13, 2026): Painted 3MF colors
+
+- **Painted 3MF colors ([#32](https://github.com/RrrrobertB1992/LayerLoft/pull/32)):** the 3D viewer and the grid previews now show the colors of OrcaSlicer, Bambu Studio and PrusaSlicer 3MF projects: each part in its filament's color, and the colors painted on with the slicer's paint tool. Modifiers, negative parts and support blockers or enforcers are left out because they aren't printed. A project in one filament shows in the viewer's color as before, and the 3MF is never changed.
+
 ### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
 
 - **New Model as a guest ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** when you aren't logged in, **New Model** opens the login dialog with "Log in to create a model.", and the New Model dialog opens after you log in. If the login runs out while the dialog is open, saving says so instead of failing quietly.

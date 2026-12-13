@@ -626,6 +626,80 @@ async function runStaticAndUiChecks() {
     assert(viewerContent.includes("controls.autoRotate = false"), 'Expected autoRotate to be set to false on start in viewer.js (PR #89)');
   });
 
+  await check('Slicer 3MF colors: painted triangles and part filaments are read, modifiers are left out, other 3MFs are left to the 3MFLoader', () => {
+    const sandbox = { console: { log() {}, warn() {}, error() {} }, TextDecoder, Uint8Array };
+    sandbox.self = sandbox;
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/fflate.js', 'public/js/vendor/3MFLoader.js', 'public/js/slicer3mf.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    const { THREE, SlicerColors } = sandbox;
+    assert(SlicerColors && THREE.ThreeMFLoader.prototype.__slicerColors, 'slicer3mf.js did not hook into the 3MFLoader');
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert(html.indexOf('/js/slicer3mf.js') > html.indexOf('/js/vendor/3MFLoader.js') && html.indexOf('/js/slicer3mf.js') < html.indexOf('/js/viewer.js'), 'index.html must load slicer3mf.js after the 3MFLoader and before the viewer');
+
+    // The paint codes: read from the last hex digit, "C" means "next digit + 3".
+    const dp = SlicerColors.decodePaint;
+    assert(dp('4').state === 1 && dp('8').state === 2 && dp('1C').state === 4 && dp('0C').state === 3, 'Plain paint codes decode wrong');
+    const split = dp('481');
+    assert(split && split.sides === 1 && split.children.length === 2 && split.children[0].state === 1 && split.children[1].state === 2, `A split triangle decodes wrong: ${JSON.stringify(split)}`);
+    assert(dp('0C49') && dp('40C5') && dp('ZZ') === null && dp('1') === null, 'Real paint codes should decode and broken ones give null');
+    const parts = [];
+    SlicerColors.walkPaint(split, 0, 1, 2, (p, q) => 10 + p + q, (a, b, c, st) => parts.push([a, b, c, st].join(',')));
+    assert(parts.join(' ') === '0,1,13,1 13,2,0,2', `A split triangle is cut wrong: ${parts.join(' ')}`);
+
+    const tri = (attrs) => `<triangle v1="0" v2="1" v3="2"${attrs}/>`;
+    const mesh = (tris) => `<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/><vertex x="0" y="0" z="10"/></vertices><triangles>${tris}</triangles></mesh>`;
+    const NS = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"';
+    const rels = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>';
+    const parse = (entries) => {
+      const buf = makeZip({ '_rels/.rels': rels, ...entries });
+      return SlicerColors.parseSlicerProject(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), THREE, sandbox.fflate);
+    };
+    const meshesOf = (group) => { const list = []; group.traverse(c => { if (c.isMesh) list.push(c); }); return list; };
+    const colorsOf = (m) => { const c = m.geometry.getAttribute('color'); const set = new Set(); for (let i = 0; i < c.count; i++) set.add([c.getX(i), c.getY(i), c.getZ(i)].map(v => Math.round(v * 255)).join(',')); return [...set].sort(); };
+
+    // OrcaSlicer / Bambu Studio: the mesh is in a sub-model, painted, with a modifier part beside it.
+    const bambu = (filaments, paint) => ({
+      '3D/3dmodel.model': `<model ${NS}><resources><object id="5" type="model"><components><component p:path="/3D/Objects/part.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/><component p:path="/3D/Objects/part.model" objectid="2"/></components></object></resources><build><item objectid="5" transform="1 0 0 0 1 0 0 0 1 100 100 0"/></build></model>`,
+      '3D/Objects/part.model': `<model ${NS}><resources><object id="1" type="model">${mesh(tri(paint) + '<triangle v1="0" v2="1" v3="3"/>')}</object><object id="2" type="model">${mesh(tri(''))}</object></resources><build/></model>`,
+      'Metadata/model_settings.config': '<config><object id="5"><metadata key="name" value="Duck"/><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"><metadata key="name" value="Body"/></part><part id="2" subtype="modifier_part"><metadata key="extruder" value="2"/></part></object></config>',
+      'Metadata/project_settings.config': JSON.stringify({ filament_colour: filaments })
+    });
+    const painted = parse(bambu(['#FF0000', '#00FF00'], ' paint_color="8"'));
+    assert(painted, 'A painted OrcaSlicer 3MF was not read');
+    const pm = meshesOf(painted);
+    assert(pm.length === 1 && pm[0].geometry.index.count === 6, `The modifier part should be left out: ${pm.length} meshes, ${pm[0] && pm[0].geometry.index.count / 3} triangles`);
+    assert(pm[0].material.vertexColors && colorsOf(pm[0]).join(' ') === '0,255,0 255,0,0', `Painted and unpainted triangles should be green and red: ${colorsOf(pm[0])}`);
+    assert(JSON.stringify(painted.userData.slicerColors.sort()) === JSON.stringify(['#00ff00', '#ff0000']), 'The colors used are not listed');
+    const box = new THREE.Box3().setFromObject(painted);
+    assert(Math.round(box.min.x) === 100 && Math.round(box.max.z) === 10, 'The build item transform was not applied');
+
+    const half = parse(bambu(['#FF0000', '#00FF00'], ' paint_color="481"'));
+    const hm = meshesOf(half)[0];
+    assert(hm.geometry.index.count === 9 && colorsOf(hm).join(' ') === '0,255,0 255,0,0', `A half-painted triangle should be cut in two: ${hm.geometry.index.count / 3} triangles`);
+
+    const plainColor = parse(bambu(['#FF0000', '#00FF00'], ''));
+    const om = meshesOf(plainColor)[0];
+    assert(om && !om.material.vertexColors && !om.geometry.getAttribute('color'), 'A project in one filament should show in the viewer\'s own color, as before');
+
+    // PrusaSlicer: one mesh, volumes by triangle range, mmu_segmentation paint.
+    const prusa = parse({
+      '3D/3dmodel.model': `<model ${NS} xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"><resources><object id="1" type="model">${mesh(tri(' slic3rpe:mmu_segmentation="8"') + '<triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="2" v3="3"/>')}</object></resources><build><item objectid="1"/></build></model>`,
+      'Metadata/Slic3r_PE_model.config': '<config><object id="1" instances_count="1"><metadata type="object" key="extruder" value="1"/><volume firstid="0" lastid="1"><metadata type="volume" key="volume_type" value="ModelPart"/></volume><volume firstid="2" lastid="2"><metadata type="volume" key="volume_type" value="ParameterModifier"/><metadata type="volume" key="extruder" value="2"/></volume></object></config>',
+      'Metadata/Slic3r_PE.config': '; generated by PrusaSlicer\n; filament_colour = #0000FF;#FFFF00\n'
+    });
+    const prm = meshesOf(prusa)[0];
+    assert(prm && prm.geometry.index.count === 6 && colorsOf(prm).join(' ') === '0,0,255 255,255,0', `A PrusaSlicer project is colored wrong: ${prm && colorsOf(prm)}`);
+
+    // Anything else goes to the 3MFLoader as before.
+    const plain = make3mf('Plain');
+    assert(SlicerColors.parseSlicerProject(plain.buffer.slice(plain.byteOffset, plain.byteOffset + plain.length), THREE, sandbox.fflate) === null, 'A plain 3MF should be left to the 3MFLoader');
+    const withMaterials = bambu(['#FF0000', '#00FF00'], ' paint_color="8"');
+    withMaterials['3D/Objects/part.model'] = withMaterials['3D/Objects/part.model'].replace('<resources>', '<resources><basematerials id="9"><base name="Red" displaycolor="#FF0000"/></basematerials>');
+    assert(parse(withMaterials) === null, 'A 3MF with its own materials should be left to the 3MFLoader');
+    const noColours = bambu([], ' paint_color="8"');
+    assert(parse(noColours) === null, 'A slicer 3MF without filament colors should be left to the 3MFLoader');
+  });
+
   await check('Card SVG quick actions, model detail collection badges & maintenance filters render correctly', async () => {
     // 1. UI.modelCard quick-actions and tooltips (Issue #82)
     const cardHtml = UI.modelCard(mockModel);
