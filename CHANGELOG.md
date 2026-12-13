@@ -4,6 +4,12 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.0 (December 13, 2026): Folders view works again
+
+- **Folders button ([#45](https://github.com/RrrrobertB1992/LayerLoft/pull/45)):** the Models page has a **Folders** button next to **Grid** and **List**, so anyone can switch to the Folders view and back. Before, the only way in was the admin's **Default Library View Mode** setting. Each browser remembers its own pick; saving the default in Settings resets the admin's own pick to it. The **Folders View** switch under the module toggles now hides this button (before, it hid nothing).
+- **Sorting in the Folders view ([#45](https://github.com/RrrrobertB1992/LayerLoft/pull/45)):** the sort menu did nothing there: choosing a sort drew the page again with the menu back on **Last Updated**, and only loose files were ever sorted, never the category and model folders. Every sort now works on the folders too: **Name**, **Last Updated**, **Date Created**, **Most Printed**, **Size (largest first)** and **Creator (A to Z)**. Each folder card shows its size.
+- **Folders view text ([#45](https://github.com/RrrrobertB1992/LayerLoft/pull/45)):** the page is called **Models** like the grid, and its text and the Settings text no longer talk about folders on disk, which it hasn't shown since 3.0.0.
+
 ### 4.1.1 (December 13, 2026): Only a collection's owner can change its models
 
 - **Collection permissions ([#44](https://github.com/RrrrobertB1992/LayerLoft/pull/44)):** any signed-in user could add models to, or take models out of, any collection, including another user's private one, through the API. Now only the collection's owner and admins can. **Manage Collections** on a model only lists collections you can change and leaves the model in everyone else's; before, saving it as a normal user took the model out of other people's collections, even private ones they couldn't see. **Add to Collection** and **Copy to Collection** only list your own collections too.

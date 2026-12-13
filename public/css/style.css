@@ -638,7 +638,8 @@ body[data-enable-collections="false"] .btn-collection-action { display: none !im
 body[data-enable-tags="false"] .badge-tag,
 body[data-enable-tags="false"] #filter-tag { display: none !important; }
 
-body[data-enable-browse="false"] #nav-browse { display: none !important; }
+body[data-enable-browse="false"] #nav-browse,
+body[data-enable-browse="false"] #view-mode-folders { display: none !important; }
 
 body[data-enable-stats="false"] #nav-stats { display: none !important; }
 

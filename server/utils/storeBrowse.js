@@ -34,6 +34,11 @@ function segment(name) {
   return String(name || '').replace(/[\\/'"`<>]/g, '-').trim() || '-';
 }
 
+// A model's size is its files on disk (a file inside a ZIP is already counted in the
+// ZIP), and its prints are its print history, as in the model grid's sort.
+const MODEL_SIZE = '(SELECT COALESCE(SUM(file_size),0) FROM files WHERE model_id = m.id AND COALESCE(is_archive_entry,0) = 0)';
+const MODEL_PRINTS = '(SELECT COUNT(*) FROM print_history WHERE model_id = m.id)';
+
 function categorySegment(cat) {
   return cat ? segment(cat.name) : NONE;
 }
@@ -87,26 +92,43 @@ function categoryFolder(category, count) {
     `SELECT thumbnail, library_path FROM models WHERE content_hash IS NOT NULL AND ${categoryWhere(category)} AND thumbnail IS NOT NULL ORDER BY updated_at DESC LIMIT 4`,
     categoryArgs(category)
   ).map(modelThumb).filter(Boolean);
+  const totals = get(
+    `SELECT COALESCE(SUM(${MODEL_SIZE}),0) AS size, MAX(created_at) AS created_at, MAX(updated_at) AS updated_at, COALESCE(SUM(${MODEL_PRINTS}),0) AS print_count
+     FROM models m WHERE content_hash IS NOT NULL AND ${categoryWhere(category)}`,
+    categoryArgs(category)
+  );
   return {
     name: category.none ? NONE_NAME : category.name,
     path: `${ROOT}/${seg}`,
     itemCount: count,
     thumbnails: thumbs,
     model_id: null,
-    virtual: 'category'
+    virtual: 'category',
+    size: totals.size || 0,
+    created_at: totals.created_at || null,
+    updated_at: totals.updated_at || null,
+    print_count: totals.print_count || 0,
+    creator: null
   };
 }
 
 function modelFolder(m, categoryPath) {
   const thumb = modelThumb(m);
   const count = get('SELECT COUNT(*) AS c FROM files WHERE model_id = ? AND (is_archive_entry IS NULL OR is_archive_entry = 0)', [m.id]).c;
+  const totals = get(`SELECT ${MODEL_SIZE} AS size, ${MODEL_PRINTS} AS print_count FROM models m WHERE m.id = ?`, [m.id]);
   return {
     name: m.name,
     path: `${categoryPath}/${modelSegment(m)}`,
     itemCount: count,
     thumbnails: thumb ? [thumb] : [],
     model_id: m.id,
-    virtual: 'model'
+    virtual: 'model',
+    // What the Folders view sorts by, the same as the model grid's sort.
+    size: totals.size || 0,
+    created_at: m.created_at || null,
+    updated_at: m.updated_at || null,
+    print_count: totals.print_count || 0,
+    creator: m.creator || null
   };
 }
 
@@ -126,6 +148,8 @@ function fileEntry(f, folderPath) {
     metadata,
     folderPath,
     model_id: f.model_id,
+    created_at: f.uploaded_at || null,
+    updated_at: f.uploaded_at || null,
     virtual: 'file'
   };
 }

@@ -161,7 +161,7 @@ const UI = {
       </div>
       <div class="model-card-body">
         <div class="model-card-name" title="${this.escapeHtml(folder.name)}">${this.escapeHtml(folder.name)}</div>
-        <div class="model-card-meta"><span class="badge badge-stl">${folder.itemCount} ${folder.virtual === 'category' || folder.virtual === 'root' ? (folder.itemCount === 1 ? 'model' : 'models') : (folder.virtual === 'model' ? (folder.itemCount === 1 ? 'file' : 'files') : 'items')}</span></div>
+        <div class="model-card-meta"><span class="badge badge-stl">${folder.itemCount} ${folder.virtual === 'category' || folder.virtual === 'root' ? (folder.itemCount === 1 ? 'model' : 'models') : (folder.virtual === 'model' ? (folder.itemCount === 1 ? 'file' : 'files') : 'items')}</span>${folder.size ? `<span class="folder-card-size" style="font-size:.75rem;color:var(--text-muted);margin-left:6px">${this.formatSize(folder.size)}</span>` : ''}</div>
       </div>
     </div>`;
   },
@@ -1362,6 +1362,9 @@ const UI = {
           <button class="btn btn-ghost btn-sm" id="view-mode-list" onclick="App.setViewMode('list')" title="List View" style="padding:8px">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
           </button>
+          <button class="btn btn-ghost btn-sm" id="view-mode-folders" onclick="App.setLibraryView('folder')" title="Folders View" aria-label="Folders View" style="padding:8px">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+          </button>
         </div>
         <button class="btn btn-secondary btn-sm" onclick="App.selectAll()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
@@ -1749,6 +1752,7 @@ const UI = {
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Select how your 3D library renders by default and which screen opens at launch.</p>
 
           <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Default Library View Mode</label>
+          <p style="font-size:.8rem;color:var(--text-muted);margin:0 0 8px">Each person can still switch with the Grid and Folders buttons on the Models page.</p>
           <input type="hidden" name="library_view_mode" id="setting-library-view-mode" value="${currentViewMode}">
           
           <div class="view-mode-selector-grid" style="margin-bottom: 16px;">
@@ -1760,7 +1764,7 @@ const UI = {
                 <div class="view-mode-radio"></div>
               </div>
               <div class="view-mode-title">All Models (Flat Grid Gallery)</div>
-              <div class="view-mode-desc">Displays all indexed 3D models across subfolders in a single unified gallery. Best for fast global searching, tag filtering, and print status tracking.</div>
+              <div class="view-mode-desc">Shows every model in one gallery. Best for searching, tag filtering and print status.</div>
             </div>
 
             <div class="view-mode-card ${currentViewMode === 'folder' ? 'active' : ''}" data-mode="folder" onclick="App.selectViewMode('folder')">
@@ -1770,8 +1774,8 @@ const UI = {
                 </div>
                 <div class="view-mode-radio"></div>
               </div>
-              <div class="view-mode-title">Folder View (Directory Hierarchy)</div>
-              <div class="view-mode-desc">Mirrors your exact storage directory layout on disk. Browse and drill down through nested folders and collections just like a file manager.</div>
+              <div class="view-mode-title">Folders View (By Category)</div>
+              <div class="view-mode-desc">Shows one folder per category, and one per model with its files. Drag a model onto a category to change its category; no files move on disk.</div>
             </div>
           </div>
 
@@ -1865,11 +1869,11 @@ const UI = {
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
                 </div>
                 <div class="toggle-card-text">
-                  <div class="toggle-card-title">Folder Explorer (Browse)</div>
-                  <div class="toggle-card-desc">Filesystem directory tree navigation in the sidebar.</div>
+                  <div class="toggle-card-title">Folders View</div>
+                  <div class="toggle-card-desc">The Folders button on the Models page: one folder per category, and one per model.</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_browse" value="true" ${config.enable_browse === 'false' || config.enable_browse === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_browse', this.checked, 'Folder Explorer')">
+              <input type="checkbox" name="enable_browse" value="true" ${config.enable_browse === 'false' || config.enable_browse === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_browse', this.checked, 'Folders View')">
               <span class="toggle-switch"></span>
             </label>
 
