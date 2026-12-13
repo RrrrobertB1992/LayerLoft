@@ -1,8 +1,15 @@
 # Changelog
 
-Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerloft) lists only the latest changes; this file keeps the older ones. Each entry links to the pull request with the full details.
+Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerloft) lists only the latest changes; this file keeps the older ones. Each entry links to the pull request with the full details. From 3.0.0 on, each entry starts with the LayerLoft version it belongs to; the dated entries below 3.0.0 came before LayerLoft had its own version numbers.
 
 ## LayerLoft
+
+### 3.0.0 (December 13, 2026): LayerLoft's own version numbers
+
+3.0.0 is LayerLoft's first own version number. It covers everything listed below since the fork from GyroidVault 2.5.0. It is a major version because LayerLoft stores models differently and no longer scans a library folder.
+
+- **Version numbers ([#22](https://github.com/RrrrobertB1992/LayerLoft/pull/22)):** LayerLoft now has its own version, which goes up with every pull request: patch for fixes, minor for new features, major when updating needs you to do something. The About page, the welcome window, the update check and the MCP server all show the number from `package.json`, instead of GyroidVault's 2.5.0 (or 2.3.1 for the MCP server). `npm run version:bump` raises it, and CI checks that every pull request did.
+- **Fixes and OBJ files ([#17](https://github.com/RrrrobertB1992/LayerLoft/pull/17) to [#21](https://github.com/RrrrobertB1992/LayerLoft/pull/21)):** the Folders page checks the whole selection before a bulk delete, collection cards and ZIP or 3MF-in-ZIP models show previews, and OBJ files get grid previews and open in the 3D viewer.
 
 ### December 13, 2026: the store is the only library
 

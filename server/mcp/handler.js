@@ -1,10 +1,12 @@
 const { all, get, run } = require('../database');
 const { getFileUrl, getSlicerLinks } = require('../utils/modelHelpers');
 
+const { version: APP_VERSION } = require('../../package.json');
+
 const PROTOCOL_VERSION = '2024-11-05';
 const SERVER_INFO = {
   name: 'layerloft-mcp',
-  version: '2.3.1'
+  version: APP_VERSION
 };
 
 const TOOLS = [

@@ -2822,7 +2822,7 @@ const UI = {
     `;
   },
 
-  whatsNewModal(version = '2.0.0', releaseNotes = []) {
+  whatsNewModal(version = '', releaseNotes = []) {
     const latestNote = releaseNotes && releaseNotes.length ? releaseNotes[0] : null;
     const changelogHtml = latestNote ? `
       <div class="markdown-body" style="font-size: 0.875rem; line-height: 1.6; max-height: 380px; overflow-y: auto; padding: 16px; background: var(--bg-primary); border-radius: 10px; border: 1px solid var(--border);">
@@ -2846,12 +2846,12 @@ const UI = {
           <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px">
             <div style="display:inline-flex;align-items:center;gap:6px;background:rgba(37,99,235,0.12);color:#60a5fa;border:1px solid rgba(59,130,246,0.3);padding:3px 12px;border-radius:20px;font-size:0.75rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase">
               <span style="width:6px;height:6px;border-radius:50%;background:#38bdf8;box-shadow:0 0 8px #38bdf8"></span>
-              Major Release v${version}
+              ${version ? `Version ${this.escapeHtml(version)}` : 'LayerLoft'}
             </div>
           </div>
 
           <h2 style="font-size:1.55rem;font-weight:800;letter-spacing:-0.02em;margin:0 0 8px;color:var(--text-primary)">
-            Welcome to LayerLoft 2.5
+            Welcome to LayerLoft
           </h2>
           <p style="color:var(--text-secondary);font-size:0.88rem;line-height:1.55;max-width:540px;margin:0 auto">
             Your self-hosted 3D vault and slicing workspace — now with unmounted storage protection, full-height 3D studio, intuitive orbit controls, and native MCP.
