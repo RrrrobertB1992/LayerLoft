@@ -2288,6 +2288,30 @@ async function runE2ETests() {
       assert(getProj.data.visibility === 'private', `Expected visibility="private", got "${getProj.data.visibility}"`);
     });
 
+    await check('Collection page: each model card gets a preview URL that serves its file, also for an STL inside a ZIP', async () => {
+      const zipModel = await apiReq('/api/models', { method: 'POST', session: adminSession, body: { name: 'Zipped Desk Clip' } });
+      assert((zipModel.status === 200 || zipModel.status === 201) && zipModel.data.id, `Failed to create the ZIP model: ${JSON.stringify(zipModel.data)}`);
+      const AdmZip = require('adm-zip');
+      const zip = new AdmZip();
+      zip.addFile('desk_clip.stl', Buffer.from('solid desk_clip\nendsolid desk_clip\n', 'utf8'));
+      const form = new FormData();
+      form.append('files', new Blob([zip.toBuffer()], { type: 'application/zip' }), 'desk_clip.zip');
+      const up = await apiReq(`/api/models/${zipModel.data.id}/files`, { method: 'POST', session: adminSession, body: form });
+      assert(up.status === 200 || up.status === 201, `ZIP upload failed (${up.status}): ${JSON.stringify(up.data)}`);
+      const link = await apiReq(`/api/models/${zipModel.data.id}/projects`, { method: 'PUT', session: adminSession, body: { project_ids: [projectId] } });
+      assert(link.status === 200, `Adding the ZIP model to the collection failed: ${JSON.stringify(link.data)}`);
+
+      const proj = await apiReq(`/api/projects/${projectId}`, { session: adminSession });
+      assert(proj.status === 200, `GET /api/projects/${projectId} failed (${proj.status})`);
+      for (const id of [createdModelId, zipModel.data.id]) {
+        const m = (proj.data.models || []).find(x => x.id === id);
+        assert(m, `Model ${id} is not in the collection`);
+        assert(m.stl_file && m.stl_file.startsWith('/') && !m.stl_file.includes('undefined'), `Model ${id} has no usable preview URL: ${m.stl_file}`);
+        const file = await apiReq(m.stl_file, { session: adminSession, raw: true });
+        assert(file.status === 200 && file.data.toString().startsWith('solid'), `Preview URL ${m.stl_file} of model ${id} did not serve the STL (${file.status})`);
+      }
+    });
+
     await check('Security: Unauthenticated user CANNOT delete or modify models/collections (returns 401)', async () => {
       const delSingle = await apiReq(`/api/models/${createdModelId}`, { method: 'DELETE' });
       assert(delSingle.status === 401, `Unauthenticated DELETE /api/models/:id should be 401, got ${delSingle.status}`);
