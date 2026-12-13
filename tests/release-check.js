@@ -215,7 +215,7 @@ async function runStaticAndUiChecks() {
       ['UI.uiSettingsForm', () => UI.uiSettingsForm({ default_landing_page: 'models', enable_categories: 'true', default_view_mode: 'grid' })],
       ['UI.systemSettingsForm', () => UI.systemSettingsForm({ scan_zip_archives: 'true', scan_method: 'folder' })],
       ['UI.storageInfo (loading)', () => UI.storageInfo(null)],
-      ['UI.storageInfo', () => UI.storageInfo({ store_path: '/srv/store', data_dir: '/srv/data', database_bytes: 4096, library_folder: false, library_path: null, store: { models: 2, files: 7, bytes: 123456 } })],
+      ['UI.storageInfo', () => UI.storageInfo({ store_path: '/srv/store', data_dir: '/srv/data', database_bytes: 4096, old_library_path: '/srv/library', store: { models: 2, files: 7, bytes: 123456 } })],
       ['UI.storageInfo (error)', () => UI.storageInfo({ error: 'Forbidden' })],
       ['UI.storeCheckInfo (loading)', () => UI.storeCheckInfo(null)],
       ['UI.storeCheckInfo (running)', () => UI.storeCheckInfo({ running: true, report: null })],
@@ -382,16 +382,27 @@ async function runStaticAndUiChecks() {
     assert(uiSettingsHtml.includes('name="default_accent"'), 'Expected default_accent in UI settings');
     assert(uiSettingsHtml.includes('accent-color-btn'), 'Expected accent-color-btn in UI settings');
 
-    const systemSettingsHtml = UI.systemSettingsForm({ scan_zip_archives: 'true', auto_sync_interval: 2 });
+    const systemSettingsHtml = UI.systemSettingsForm({ scan_zip_archives: 'true' });
     assert(systemSettingsHtml.includes('/api/system/backup'), 'Expected backup download link in system settings');
-    assert(systemSettingsHtml.includes('name="auto_sync_interval"'), 'Expected auto_sync_interval input in system settings (Issue #83)');
-    assert(systemSettingsHtml.includes('name="auto_scan_interval"'), 'Expected auto_scan_interval input in system settings');
+    assert(!/name="auto_sync_interval"|name="auto_scan_interval"/.test(systemSettingsHtml), 'System settings still offer a library scan or sync schedule');
+    assert(/never changes, moves or deletes the files/.test(systemSettingsHtml), 'System settings should say LayerLoft never changes your own files');
     assert(!/Scanning Engine|data\/store/.test(systemSettingsHtml), 'System settings still describe the old scanning engine or a hard-coded data/store path');
     assert(systemSettingsHtml.includes('id="system-storage-info"') && systemSettingsHtml.includes('Import Folder Grouping'), 'Expected the store info box and the Import Folder grouping choice in system settings');
     assert(/not your model files/.test(systemSettingsHtml) && systemSettingsHtml.includes('npm run rebuild'), 'Expected the backup section to say the download has no model files and how to rebuild from the store');
     assert(!appCode.includes("currentVersion: '2.0.2'"), 'The About tab still shows a hard-coded version');
-    const saveSystem = appCode.slice(appCode.indexOf('async handleSaveSystemSettings('), appCode.indexOf('scanPollTimer:'));
-    assert(/publicConfig\.library_folder[\s\S]*Would you like to run a library scan/.test(saveSystem), 'Changing the grouping must only offer a library scan when the library folder is on');
+
+    // The old GyroidVault library folder system is gone: no scan button, no scan or sync calls, no setting for it.
+    const componentsCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
+    for (const [name, code] of [['app.js', appCode], ['components.js', componentsCode]]) {
+      assert(!/scan-btn|library\/scan|library\/sync|library_folder|USE_LIBRARY_FOLDER|run a library scan/.test(code), `${name} still has the old library folder scan or sync`);
+    }
+    const oldLibraryRow = UI.storageInfo({ store_path: '/s', data_dir: '/d', database_bytes: 1, old_library_path: '/srv/library', store: { models: 0, files: 0, bytes: 0 } });
+    assert(oldLibraryRow.includes('/srv/library') && /never changed/.test(oldLibraryRow), 'The storage box should show the old library folder as read-only');
+    const noOldLibraryRow = UI.storageInfo({ store_path: '/s', data_dir: '/d', database_bytes: 1, old_library_path: null, store: { models: 0, files: 0, bytes: 0 } });
+    assert(!/Old library folder/.test(noOldLibraryRow), 'The storage box shows an old library folder that does not exist');
+    const serverConfigCode = fs.readFileSync(path.join(ROOT_DIR, 'server/config.js'), 'utf8');
+    assert(!/USE_LIBRARY_FOLDER|SYNC_INTERVAL/.test(serverConfigCode), 'server/config.js still reads USE_LIBRARY_FOLDER or a sync interval');
+    assert(!/fs\.(mkdirSync|renameSync|rmSync|unlinkSync|rmdirSync|writeFileSync|copyFileSync|cpSync)/.test(fs.readFileSync(path.join(ROOT_DIR, 'server/routes/browse.js'), 'utf8')), 'The Folders routes must not touch the disk');
 
     // Forms full width (no max-width: 580px)
     const smtpHtml = UI.smtpSettingsForm({});
@@ -832,16 +843,13 @@ async function runHashLibraryTests() {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-store-'));
   const dataDir = path.join(tmpRoot, 'data');
   const libDir = path.join(tmpRoot, 'library');
-  // The store sits inside the library folder here on purpose: the folder scanner must
-  // never index hash folders, even then.
+  // The store sits inside the old library folder here on purpose: LayerLoft must keep
+  // telling its own store apart from folders it may only read.
   const storeDir = path.join(libDir, 'store');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(libDir, { recursive: true });
   const port = 3495;
-  // These checks also cover the old library folder next to the store (scanning,
-  // sync, disk folders in the Folders view), so it is turned on here. The default,
-  // with it off, is checked in [4/5].
-  const env = { STORE_PATH: storeDir, SYNC_INTERVAL_HOURS: '0', USE_LIBRARY_FOLDER: 'true' };
+  const env = { STORE_PATH: storeDir };
   let server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
   const base = server.baseUrl;
   let session;
@@ -931,7 +939,7 @@ async function runHashLibraryTests() {
       assert(res.status === 200, `Storage info failed: ${res.status} ${JSON.stringify(res.data)}`);
       assert(res.data.store_path === path.resolve(storeDir), `store_path should be the STORE_PATH in use, got ${res.data.store_path}`);
       assert(res.data.data_dir === path.resolve(dataDir), `data_dir is wrong: ${res.data.data_dir}`);
-      assert(res.data.library_folder === true && res.data.library_path === path.resolve(libDir), `Library folder info is wrong: ${JSON.stringify(res.data)}`);
+      assert(res.data.old_library_path === path.resolve(libDir) && !('library_folder' in res.data), `Old library folder info is wrong: ${JSON.stringify(res.data)}`);
       const files = Object.entries(snapshotTree(storeDir)).filter(([k]) => !k.endsWith('/'));
       const bytes = files.reduce((n, [, v]) => n + Number(v.split(':')[0]), 0);
       const metas = files.filter(([k]) => /^[0-9a-f]{2}\/[0-9a-f]{64}\/meta\.json$/.test(k.split(path.sep).join('/'))).length;
@@ -1027,23 +1035,22 @@ async function runHashLibraryTests() {
       assert(!meta.files.some(f => f.path === 'files/extra.txt'), 'meta.json still lists a deleted file');
     });
 
-    await check('Hash store: the folder scanner and disk sync never touch stored models, even with a store file missing', async () => {
+    await check('Old library folder: the scan and sync routes are gone (410) and change nothing on disk or in the database', async () => {
+      fs.mkdirSync(path.join(libDir, 'Loose Model'), { recursive: true });
+      fs.writeFileSync(path.join(libDir, 'Loose Model', 'loose.stl'), makeStl('loose', 3));
       const before = await listModels();
-      const scan = await api('/api/library/scan', { method: 'POST' });
-      assert(scan.status === 200, `Scan did not start: ${scan.status}`);
-      for (let i = 0; i < 50; i++) {
-        const st = await api('/api/library/scan/status');
-        if (!st.data.isScanning) break;
-        await new Promise(r => setTimeout(r, 100));
+      const libBefore = snapshotTree(libDir);
+      for (const [method, route] of [['POST', '/api/library/scan'], ['GET', '/api/library/scan/status'], ['POST', '/api/library/scan/cancel'], ['POST', '/api/library/sync']]) {
+        const res = await api(route, { method });
+        assert(res.status === 410, `${method} ${route} should be 410 Gone, got ${res.status}`);
+        assert(/never changes your own files/.test(res.data.error || ''), `${route} should explain why: ${JSON.stringify(res.data)}`);
       }
-      const afterScan = await listModels();
-      assert(afterScan.length === before.length, `Scanner indexed hash folders: ${before.length} -> ${afterScan.length} models`);
-
-      fs.unlinkSync(path.join(hashDir(coneHash), 'files/Cone/notes.txt'));
-      const sync = await api('/api/library/sync', { method: 'POST' });
-      assert(sync.status === 200, `Sync failed: ${sync.status}`);
-      const detail = await api(`/api/models/${coneId}`);
-      assert(detail.status === 200 && detail.data.files.some(f => f.original_name === 'Cone/notes.txt'), 'Disk sync removed a stored model file from the database');
+      await new Promise(r => setTimeout(r, 300));
+      assert((await listModels()).length === before.length, 'A removed scan route still added or removed models');
+      assert(JSON.stringify(snapshotTree(libDir)) === JSON.stringify(libBefore), 'The old library folder changed');
+      const anon = await fetch(`${base}/api/library/sync`, { method: 'POST' });
+      assert(anon.status === 401, `Anonymous callers should still be refused first, got ${anon.status}`);
+      fs.rmSync(path.join(libDir, 'Loose Model'), { recursive: true });
     });
 
     await check('Hash store: a model removed from the app but not from disk comes back from meta.json when imported again', async () => {
@@ -1302,18 +1309,21 @@ async function runHashLibraryTests() {
       assert(dl.status === 200 && (await dl.text()) === makeStl('dragon', 14), 'File from the folder view is not served');
     });
 
-    await check('Folders: disk folders sit next to the library, LayerLoft\'s own folders stay hidden', async () => {
+    await check('Folders: only LayerLoft\'s library is shown; folders on disk are not listed or opened', async () => {
       fs.mkdirSync(path.join(libDir, 'Disk Models'), { recursive: true });
       fs.writeFileSync(path.join(libDir, 'Disk Models', 'disk_part.stl'), makeStl('disk', 18));
       const top = await browse();
       const names = top.data.folders.map(f => f.name);
-      assert(top.data.currentPath === '' && names[0] === 'LayerLoft Library' && top.data.folders[0].path === '@store', `Library folder should come first: ${names.join(', ')}`);
-      assert(names.includes('Disk Models') && !names.includes('store'), `Disk folders wrong: ${names.join(', ')}`);
+      assert(top.data.currentPath === '@store' && names.includes('Miniatures & Figures'), `The top should open the library: ${JSON.stringify(top.data).slice(0, 200)}`);
+      assert(!names.includes('Disk Models') && !names.includes('store'), `Disk folders are shown: ${names.join(', ')}`);
+      const disk = await browse('Disk Models');
+      assert(disk.status === 404, `Opening a folder on disk should be refused, got ${disk.status}`);
       const tree = await api('/api/browse/tree');
-      assert(tree.data[0].path === '@store' && tree.data[0].children.some(c => c.name === 'Miniatures & Figures'), 'Tree does not start with the library');
-      assert(!tree.data.some(n => n.name === 'store'), 'Tree shows the store folder');
+      assert(tree.data.length === 1 && tree.data[0].path === '@store' && tree.data[0].children.some(c => c.name === 'Miniatures & Figures'), 'Tree should only have the library');
       const found = await api('/api/browse/search?q=dragon');
       assert(found.data.folders.some(f => f.path === dragonPath()), 'Search does not find library models');
+      const diskFound = await api('/api/browse/search?q=disk');
+      assert(diskFound.data.folders.length === 0 && diskFound.data.files.length === 0, `Search found folders on disk: ${JSON.stringify(diskFound.data)}`);
     });
 
     await check('Folders: moving a model folder onto a category changes its category, and nothing moves on disk', async () => {
@@ -1372,17 +1382,38 @@ async function runHashLibraryTests() {
       assert(!fs.existsSync(hashDir(mysteryHash)), 'Hash folder still exists');
     });
 
-    await check('Folders: LayerLoft\'s own folders can\'t be moved, deleted or written into from the disk view', async () => {
-      const storeBefore = fs.readdirSync(storeDir).sort().join(',');
-      assert((await api('/api/browse/bulk-delete', { method: 'POST', body: { paths: ['store'] } })).status === 403, 'Deleting the store folder was not refused');
-      assert((await api('/api/browse/move', { method: 'POST', body: { source: 'store', target: 'Disk Models' } })).status === 403, 'Moving the store folder was not refused');
-      assert((await api('/api/browse/move', { method: 'POST', body: { source: 'Disk Models', target: 'store' } })).status === 403, 'Moving into the store folder was not refused');
-      assert((await api('/api/browse/mkdir', { method: 'POST', body: { parentPath: 'store', folderName: 'x' } })).status === 403, 'mkdir in the store folder was not refused');
-      assert((await api('/api/browse/bulk-tag', { method: 'POST', body: { paths: ['store'], tags: ['NEW:x'] } })).status === 403, 'Tagging through the store folder was not refused');
-      assert(fs.readdirSync(storeDir).sort().join(',') === storeBefore, 'The store folder changed');
+    await check('Folders: every request naming a folder on disk is refused, and nothing on disk changes', async () => {
+      const diskBefore = snapshotTree(libDir);
+      const refused = [
+        ['/api/browse/bulk-delete', { paths: ['Disk Models'] }],
+        ['/api/browse/bulk-delete', { paths: ['store'] }],
+        ['/api/browse/bulk-delete', { paths: [path.join(libDir, 'Disk Models')] }],
+        ['/api/browse/bulk-delete', { paths: ['@store/Unsorted', '../Disk Models'] }],
+        ['/api/browse/move', { source: 'store', target: 'Disk Models' }],
+        ['/api/browse/move', { source: 'Disk Models', target: 'store' }],
+        ['/api/browse/move', { source: 'Disk Models/disk_part.stl', target: 'Elsewhere' }],
+        ['/api/browse/bulk-move', { paths: ['Disk Models'], target: '@store/Unsorted' }],
+        ['/api/browse/mkdir', { parentPath: 'store', folderName: 'x' }],
+        ['/api/browse/mkdir', { parentPath: 'Disk Models', folderName: 'x' }],
+        ['/api/browse/bulk-tag', { paths: ['store'], tags: ['NEW:x'] }],
+        ['/api/browse/bulk-category', { paths: ['Disk Models'], category_id: null }]
+      ];
+      for (const [route, body] of refused) {
+        const res = await api(route, { method: 'POST', body });
+        assert(res.status === 400, `${route} ${JSON.stringify(body)} should be refused with 400, got ${res.status}`);
+      }
+      assert(JSON.stringify(snapshotTree(libDir)) === JSON.stringify(diskBefore), 'Something changed on disk');
+
+      // A new folder with no parent is a category, not a folder on disk.
+      const mk = await api('/api/browse/mkdir', { method: 'POST', body: { folderName: 'Top Level' } });
+      assert(mk.status === 200 && (await api('/api/categories')).data.some(c => c.name === 'Top Level'), `mkdir with no parent should make a category: ${mk.status}`);
+      assert(!fs.existsSync(path.join(libDir, 'Top Level')) && !fs.existsSync(path.join(dataDir, 'Top Level')), 'mkdir made a folder on disk');
+      await api('/api/browse/bulk-delete', { method: 'POST', body: { paths: ['@store/Top Level'] } });
+
       const m = await api('/api/models', { method: 'POST', body: { name: 'Folder View Model', parent_folder: `@store/Unsorted` } });
       assert(m.status === 201 || m.status === 200, `Creating a model from a library folder failed: ${m.status} ${JSON.stringify(m.data)}`);
       assert(!fs.existsSync(path.join(libDir, '@store')), 'A model created from a library folder made a folder named @store on disk');
+      assert(fs.readFileSync(path.join(libDir, 'Disk Models', 'disk_part.stl')).equals(Buffer.from(makeStl('disk', 18))), 'The file on disk changed');
       fs.rmSync(path.join(libDir, 'Disk Models'), { recursive: true, force: true });
     });
 
@@ -1529,7 +1560,7 @@ async function runStoreOnlyTests() {
   const storeDir = path.join(dataDir, 'store');
   fs.mkdirSync(dataDir, { recursive: true });
   const port = 3494;
-  const env = { SYNC_INTERVAL_HOURS: '0' };
+  const env = {};
   let server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
   const base = server.baseUrl;
   let session;
@@ -1559,7 +1590,7 @@ async function runStoreOnlyTests() {
   let binId;
 
   try {
-    await check('Store only: by default the library folder is not created, scanned or synced', async () => {
+    await check('Store only: the old library folder is never created, and there is no scan or sync', async () => {
       assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
       const reg = await fetch(`${base}/api/auth/register`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1567,20 +1598,22 @@ async function runStoreOnlyTests() {
       });
       assert(reg.status === 201 || reg.status === 200, `Register failed: ${reg.status}`);
       session = await loginSession(base, 'onlyadmin', 'Password123!');
-      assert(!fs.existsSync(libDir), 'The library folder was created although it is turned off');
+      assert(!fs.existsSync(libDir), 'The old library folder was created');
       const cfg = await api('/api/system/public-config');
-      assert(cfg.data.library_folder === false, `public-config should say library_folder false, got ${cfg.data.library_folder}`);
+      assert(!('library_folder' in cfg.data), `public-config still has library_folder: ${JSON.stringify(cfg.data)}`);
       const scan = await api('/api/library/scan', { method: 'POST' });
-      assert(scan.status === 409 && /USE_LIBRARY_FOLDER/.test(scan.data.error), `Scan was not refused: ${scan.status} ${JSON.stringify(scan.data)}`);
+      assert(scan.status === 410, `Scan should be gone: ${scan.status} ${JSON.stringify(scan.data)}`);
       const sync = await api('/api/library/sync', { method: 'POST' });
-      assert(sync.status === 409, `Sync was not refused: ${sync.status}`);
+      assert(sync.status === 410, `Sync should be gone: ${sync.status}`);
+      const sys = await api('/api/settings/system');
+      assert(!('auto_sync_interval' in sys.data), `System settings still default a sync interval: ${JSON.stringify(sys.data)}`);
     });
 
-    await check('Storage page: with no STORE_PATH the store is data/store, the library folder is off, and the public config has the version from package.json', async () => {
+    await check('Storage page: with no STORE_PATH the store is data/store, no old library folder is shown, and the public config has the version from package.json', async () => {
       const res = await api('/api/system/storage');
       assert(res.status === 200, `Storage info failed: ${res.status}`);
       assert(res.data.store_path === path.resolve(storeDir), `store_path should default to DATA_DIR/store, got ${res.data.store_path}`);
-      assert(res.data.library_folder === false && res.data.library_path === null, `Library folder should be off: ${JSON.stringify(res.data)}`);
+      assert(res.data.old_library_path === null && !('library_folder' in res.data), `No old library folder should be shown: ${JSON.stringify(res.data)}`);
       assert(res.data.store.models === 0 && res.data.store.files === 0 && res.data.store.bytes === 0, `An empty store should count nothing: ${JSON.stringify(res.data.store)}`);
       const pub = await api('/api/system/public-config');
       const pkgVersion = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version;
@@ -1654,14 +1687,43 @@ async function runStoreOnlyTests() {
       assert(root.status === 200 && root.data.currentPath === '@store', `Root is not the store: ${JSON.stringify(root.data).slice(0, 200)}`);
       assert(root.data.folders.some(f => f.name === 'Organization & Storage'), 'Category folder missing at the root');
       assert((await api('/api/browse?path=Some%20Folder')).status === 404, 'A disk path was listed');
-      assert((await api('/api/browse/mkdir', { method: 'POST', body: { parentPath: '', folderName: 'x' } })).status === 409, 'mkdir on disk was not refused');
+      assert((await api('/api/browse/mkdir', { method: 'POST', body: { parentPath: '/tmp', folderName: 'x' } })).status === 400, 'mkdir on disk was not refused');
+      assert(!fs.existsSync('/tmp/x') || fs.statSync('/tmp/x').mtimeMs < Date.now() - 60000, 'mkdir made a folder on disk');
       const tree = await api('/api/browse/tree');
       assert(tree.data.length === 1 && tree.data[0].path === '@store', `Tree shows more than the store: ${JSON.stringify(tree.data)}`);
       const search = await api('/api/browse/search?q=drawer');
       assert(search.data.folders.some(f => f.name.includes('Drawer Bin')), 'Search did not find the stored model');
     });
 
-    // An install that used GyroidVault's library folder: scan it once with the folder on.
+    // An install that used GyroidVault's library folder. Its scanner is gone, so the
+    // database rows it made are written here directly, the way it wrote them: one model
+    // per folder with library_path set to the folder, and one file row per file with
+    // library_path set to the file itself.
+    const seedLegacyModels = async (models) => {
+      await server.stop();
+      const initSqlJs = require('sql.js');
+      const SQL = await initSqlJs();
+      const dbFile = path.join(dataDir, 'layerloft.db');
+      const db = new SQL.Database(fs.readFileSync(dbFile));
+      const ids = {};
+      for (const { name, folder, files, thumbnail = null } of models) {
+        const modelDir = path.join(libDir, folder);
+        db.run('INSERT INTO models (name, library_path, thumbnail) VALUES (?, ?, ?)', [name, modelDir, thumbnail]);
+        const id = db.exec('SELECT last_insert_rowid()')[0].values[0][0];
+        ids[name] = id;
+        for (const rel of files) {
+          const abs = path.join(modelDir, rel);
+          const ext = path.extname(rel).slice(1).toLowerCase();
+          const size = fs.existsSync(abs) ? fs.statSync(abs).size : 0;
+          db.run('INSERT INTO files (model_id, filename, original_name, file_type, file_size, library_path) VALUES (?, ?, ?, ?, ?, ?)',
+            [id, path.basename(rel), rel, ext === 'png' ? 'image' : ext, size, abs]);
+        }
+      }
+      fs.writeFileSync(dbFile, Buffer.from(db.export()));
+      db.close();
+      await restart();
+      return ids;
+    };
     const oldHook = makeStl('desk-hook', 6);
     const oldLib = {
       'Office/Desk Hook/hook.stl': oldHook,
@@ -1671,22 +1733,19 @@ async function runStoreOnlyTests() {
       'Gone/gone.stl': makeStl('gone', 3)
     };
     let hookId;
-    await check('Old library folder: models scanned there keep working after the folder is turned off', async () => {
+    await check('Old library folder: models GyroidVault found there are listed and served, with the folder only read', async () => {
       for (const [rel, content] of Object.entries(oldLib)) {
         fs.mkdirSync(path.dirname(path.join(libDir, rel)), { recursive: true });
         fs.writeFileSync(path.join(libDir, rel), content);
       }
-      await restart({ USE_LIBRARY_FOLDER: 'true' });
-      const scan = await api('/api/library/scan', { method: 'POST' });
-      assert(scan.status === 200, `Scan did not start: ${scan.status}`);
-      for (let i = 0; i < 100; i++) {
-        const st = await api('/api/library/scan/status');
-        if (!st.data.isScanning) break;
-        await new Promise(r => setTimeout(r, 100));
-      }
+      const ids = await seedLegacyModels([
+        { name: 'Desk Hook', folder: 'Office/Desk Hook', files: ['hook.stl', 'hook.png', 'parts/screw.stl'] },
+        { name: 'Old Bin', folder: 'Old Bin', files: ['bin.stl'] },
+        { name: 'Gone', folder: 'Gone', files: ['gone.stl'] }
+      ]);
       const models = (await api('/api/models?limit=500')).data.models;
       const hook = models.find(m => m.name === 'Desk Hook');
-      assert(hook && !hook.content_hash, `Desk Hook was not scanned as a library model: ${JSON.stringify(models.map(m => m.name))}`);
+      assert(hook && !hook.content_hash && hook.id === ids['Desk Hook'], `Desk Hook is not listed as a model outside the store: ${JSON.stringify(models.map(m => m.name))}`);
       hookId = hook.id;
       await api(`/api/models/${hookId}`, { method: 'PUT', body: { tags: ['NEW:keepme'] } });
       const proj = await api('/api/projects', { method: 'POST', body: { name: 'Desk Stuff', visibility: 'private' } });
@@ -1694,11 +1753,10 @@ async function runStoreOnlyTests() {
       await api(`/api/models/${hookId}/prints`, { method: 'POST', body: { notes: 'printed fine' } });
       fs.rmSync(path.join(libDir, 'Gone/gone.stl'));
 
-      await restart();
       const st = await api('/api/store/adopt-library/status');
       assert(st.status === 200 && st.data.remaining === 3, `Expected 3 models outside the store, got ${JSON.stringify(st.data)}`);
-      const dl = await api(`/api/files/${(await api(`/api/models/${hookId}`)).data.files.find(f => f.original_name === 'hook.stl' || f.filename === 'hook.stl').id}/download`, { raw: true });
-      assert(dl.status === 200 && dl.data.equals(Buffer.from(oldHook)), 'A library model could not be downloaded with the folder turned off');
+      const dl = await api(`/api/files/${(await api(`/api/models/${hookId}`)).data.files.find(f => f.original_name === 'hook.stl').id}/download`, { raw: true });
+      assert(dl.status === 200 && dl.data.equals(Buffer.from(oldHook)), 'A model in the old library folder could not be downloaded');
     });
 
     await check('Old library folder: "Copy into the store" copies its models in, keeping ids, tags, collections and prints, and leaves the old files alone', async () => {
@@ -1735,27 +1793,59 @@ async function runStoreOnlyTests() {
       assert(readMeta(h).tags.includes('keepme'), 'meta.json does not have the tags');
     });
 
-    await check('Old library folder: with the folder turned on again, a rescan does not add copied models a second time', async () => {
-      const clip = makeStl('new-clip', 4);
-      fs.mkdirSync(path.join(libDir, 'Office/New Clip'), { recursive: true });
-      fs.writeFileSync(path.join(libDir, 'Office/New Clip/clip.stl'), clip);
-      const countBefore = (await api('/api/models?limit=500')).data.models.length;
-      await restart({ USE_LIBRARY_FOLDER: 'true' });
-      const scan = await api('/api/library/scan', { method: 'POST' });
-      assert(scan.status === 200, `Scan did not start: ${scan.status}`);
-      for (let i = 0; i < 100; i++) {
-        const st = await api('/api/library/scan/status');
-        if (!st.data.isScanning) break;
-        await new Promise(r => setTimeout(r, 100));
+    await check('Old library folder: deleting a model that was never copied, even "from disk", only removes it from LayerLoft', async () => {
+      const spare = { 'Spare/spare_a.stl': makeStl('spare-a', 3), 'Spare/spare_b.stl': makeStl('spare-b', 4), 'Spare/spare.png': TINY_PNG };
+      for (const [rel, content] of Object.entries(spare)) {
+        fs.mkdirSync(path.dirname(path.join(libDir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(libDir, rel), content);
       }
-      const models = (await api('/api/models?limit=500')).data.models;
-      const hooks = models.filter(m => m.name === 'Desk Hook');
-      assert(hooks.length === 1 && hooks[0].id === hookId, `Desk Hook was added again by the rescan: ${JSON.stringify(hooks.map(m => m.id))}`);
-      assert(models.some(m => m.name === 'New Clip' && !m.content_hash), 'A new file in the library folder was not scanned');
-      assert(models.length === countBefore + 1, `Expected only New Clip to be added, got ${models.length - countBefore} new models: ${JSON.stringify(models.map(m => m.name))}`);
-      const d = (await api(`/api/models/${hookId}`)).data;
-      assert(d.files.length === 3 && d.files.every(f => f.library_path.startsWith(hashDir(sha256(oldHook)) + path.sep)), 'The rescan changed the stored Desk Hook');
-      await restart();
+      // A file in data/uploads that only shares a name with one of the old files must stay too.
+      const decoy = path.join(dataDir, 'uploads', 'spare_a.stl');
+      fs.writeFileSync(decoy, 'not this model');
+      // GyroidVault kept some thumbnails in data/uploads: that copy is LayerLoft's own.
+      const ownThumb = path.join(dataDir, 'uploads', 'spare-thumb.png');
+      fs.writeFileSync(ownThumb, TINY_PNG);
+      const ids = await seedLegacyModels([{ name: 'Spare Parts', folder: 'Spare', files: ['spare_a.stl', 'spare_b.stl', 'spare.png'], thumbnail: 'spare-thumb.png' }]);
+      const spareId = ids['Spare Parts'];
+      const libBefore = snapshotTree(libDir);
+
+      const d = (await api(`/api/models/${spareId}`)).data;
+      const fileB = d.files.find(f => f.original_name === 'spare_b.stl');
+      const delFile = await api(`/api/files/${fileB.id}?deleteDisk=true`, { method: 'DELETE' });
+      assert(delFile.status === 200, `Deleting a file failed: ${delFile.status} ${JSON.stringify(delFile.data)}`);
+      assert(!(await api(`/api/models/${spareId}`)).data.files.some(f => f.id === fileB.id), 'The file row is still there');
+
+      const delModel = await api(`/api/models/${spareId}?deleteDisk=true`, { method: 'DELETE' });
+      assert(delModel.status === 200, `Deleting the model failed: ${delModel.status} ${JSON.stringify(delModel.data)}`);
+      assert((await api(`/api/models/${spareId}`)).status === 404, 'The model is still listed');
+
+      assert(JSON.stringify(snapshotTree(libDir)) === JSON.stringify(libBefore), 'Files in the old library folder were changed, moved or deleted');
+      for (const [rel, content] of Object.entries(spare)) {
+        assert(fs.readFileSync(path.join(libDir, rel)).equals(Buffer.from(content)), `${rel} changed`);
+      }
+      assert(fs.existsSync(decoy) && fs.readFileSync(decoy, 'utf8') === 'not this model', 'An unrelated file in data/uploads was deleted');
+      assert(!fs.existsSync(ownThumb), 'LayerLoft\'s own thumbnail copy in data/uploads should go with the model');
+      fs.rmSync(decoy);
+      fs.rmSync(path.join(libDir, 'Spare'), { recursive: true });
+    });
+
+    await check('Old library folder: a stored model, deleted "from disk", loses only its hash folder; its old originals stay', async () => {
+      const h = sha256(oldHook);
+      const tmpId = (await api('/api/models?limit=500')).data.models.find(m => m.name === 'Desk Hook').id;
+      assert(tmpId === hookId && fs.existsSync(hashDir(h)), 'Desk Hook is not in the store');
+      const libBefore = snapshotTree(libDir);
+      // Copy the hash folder aside so the model can be put back for the tests after this one.
+      const keep = path.join(tmpRoot, 'hook-keep');
+      fs.cpSync(hashDir(h), keep, { recursive: true });
+      const del = await api(`/api/models/${hookId}?deleteDisk=true`, { method: 'DELETE' });
+      assert(del.status === 200, `Delete failed: ${del.status}`);
+      assert(!fs.existsSync(hashDir(h)), 'The hash folder is still there');
+      assert(JSON.stringify(snapshotTree(libDir)) === JSON.stringify(libBefore), 'The old originals changed');
+      fs.cpSync(keep, hashDir(h), { recursive: true });
+      fs.rmSync(keep, { recursive: true });
+      const back = await api('/api/store/import', { method: 'POST', body: (() => { const f = new FormData(); f.append('files', new Blob([oldHook]), 'hook.stl'); f.append('paths', JSON.stringify(['hook.stl'])); return f; })() });
+      assert(back.data.status === 'restored', `Desk Hook did not come back from meta.json: ${JSON.stringify(back.data)}`);
+      hookId = back.data.model_id;
     });
 
     await check('Store only: when copying into the store fails, the model and its files stay as they were', async () => {
@@ -1899,6 +1989,10 @@ async function runE2ETests() {
   const tmpLibDir = path.join(tmpRoot, 'library');
   fs.mkdirSync(tmpDataDir, { recursive: true });
   fs.mkdirSync(tmpLibDir, { recursive: true });
+  // Files in an old GyroidVault library folder: LayerLoft must never touch them.
+  fs.mkdirSync(path.join(tmpLibDir, 'Left Behind'), { recursive: true });
+  fs.writeFileSync(path.join(tmpLibDir, 'Left Behind', 'left_behind.stl'), 'solid lb\nendsolid lb\n');
+  const libSnapshotAtStart = snapshotTree(tmpLibDir);
 
   const testPort = 3498;
   const baseUrl = `http://127.0.0.1:${testPort}`;
@@ -1910,8 +2004,6 @@ async function runE2ETests() {
       PORT: String(testPort),
       DATA_DIR: tmpDataDir,
       LIBRARY_PATH: tmpLibDir,
-      // GyroidVault's library scanner checks below need the library folder turned on.
-      USE_LIBRARY_FOLDER: 'true',
       NODE_ENV: 'test'
     },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -2260,35 +2352,6 @@ async function runE2ETests() {
       assert(sysRes.data.scan_zip_archives === 'false', `Expected scan_zip_archives="false", got "${sysRes.data.scan_zip_archives}"`);
     });
 
-    await check('Settings: Auto-sync interval persists and reconfigures background sync (Issue #83)', async () => {
-      await apiReq('/api/settings/system', {
-        method: 'POST',
-        session: adminSession,
-        body: { auto_sync_interval: '12' }
-      });
-
-      let sysRes = await apiReq('/api/settings/system', { session: adminSession });
-      assert(sysRes.status === 200, 'GET /api/settings/system failed');
-      assert(sysRes.data.auto_sync_interval === '12', `Expected auto_sync_interval="12", got "${sysRes.data.auto_sync_interval}"`);
-
-      // Test disabling auto sync (0 hours)
-      await apiReq('/api/settings/system', {
-        method: 'POST',
-        session: adminSession,
-        body: { auto_sync_interval: '0' }
-      });
-
-      sysRes = await apiReq('/api/settings/system', { session: adminSession });
-      assert(sysRes.data.auto_sync_interval === '0', `Expected auto_sync_interval="0", got "${sysRes.data.auto_sync_interval}"`);
-
-      // Reset back to 1
-      await apiReq('/api/settings/system', {
-        method: 'POST',
-        session: adminSession,
-        body: { auto_sync_interval: '1' }
-      });
-    });
-
     await check('3D Viewer Streaming, File Download & 3MF Conversion work (/api/files/:id/*)', async () => {
       const detailRes = await apiReq(`/api/models/${createdModelId}`, { session: adminSession });
       assert(detailRes.status === 200 && detailRes.data.files?.length === 1, 'Expected 1 file on model');
@@ -2408,416 +2471,6 @@ async function runE2ETests() {
       assert(editOwn.status === 200, 'User failed to edit own model');
       const delOwn = await apiReq(`/api/models/${ownModel.data.id}`, { method: 'DELETE', session: userSession });
       assert(delOwn.status === 200, 'User failed to delete own model');
-    });
-
-    await check('Library Scanner indexes nested folders, ZIP+cover folders (with deep ZIP scan off), and re-scans cleanly after DB delete (Issue #74 guard)', async () => {
-      // 1. Nested subfolder with STL
-      const nestedFolder = path.join(tmpLibDir, 'Toolbox', 'Scanned Cable Clip');
-      fs.mkdirSync(nestedFolder, { recursive: true });
-      const stlContent = 'solid clip\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 5 0 0\nvertex 0 5 0\nendloop\nendfacet\nendsolid clip\n';
-      fs.writeFileSync(path.join(nestedFolder, 'cable_clip.stl'), stlContent, 'utf8');
-
-      // 2. Folder with ONLY a cover image and a .zip file while scan_zip_archives is 'false'
-      const zipOnlyFolder = path.join(tmpLibDir, 'Zip Only Model');
-      fs.mkdirSync(zipOnlyFolder, { recursive: true });
-      fs.writeFileSync(path.join(zipOnlyFolder, 'cover.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-      const AdmZip = require('adm-zip');
-      const z = new AdmZip();
-      z.addFile('part.stl', Buffer.from(stlContent, 'utf8'));
-      z.writeZip(path.join(zipOnlyFolder, 'archive.zip'));
-
-      const runScanAndWait = async () => {
-        const startScan = await apiReq('/api/library/scan', { method: 'POST', session: adminSession });
-        assert(startScan.status === 200, `Scan start failed (${startScan.status}): ${JSON.stringify(startScan.data)}`);
-        for (let i = 0; i < 40; i++) {
-          await new Promise(r => setTimeout(r, 100));
-          const st = await apiReq('/api/library/scan/status', { session: adminSession });
-          if (st.status === 200 && !st.data.isScanning) return;
-        }
-        throw new Error('Library scanner did not complete within 4s');
-      };
-
-      await runScanAndWait();
-
-      const searchScanned = await apiReq('/api/models?search=Scanned%20Cable%20Clip', { session: adminSession });
-      const scannedModel = (searchScanned.data.models || []).find(m => m.name === 'Scanned Cable Clip');
-      assert(scannedModel, 'Scanner did not index nested "Scanned Cable Clip" folder');
-      assert(scannedModel.file_count === 1, `Expected nested scanned model to have 1 file, got ${scannedModel.file_count}`);
-
-      const searchZipModel = await apiReq('/api/models?search=Zip%20Only%20Model', { session: adminSession });
-      const zipModel = (searchZipModel.data.models || []).find(m => m.name === 'Zip Only Model');
-      assert(zipModel, 'Scanner did not index "Zip Only Model" folder');
-      assert(zipModel.file_count === 2, `Expected Zip Only Model (cover.jpg + archive.zip with deep scan off) to have 2 files, got ${zipModel.file_count}`);
-      assert(zipModel.thumbnail, 'Expected cover.jpg to be set as thumbnail on Zip Only Model');
-
-      // 3. Delete both models from DB ONLY (deleteDisk=false) after saveDb debounce (>1.1s) and re-scan (#74 regression check)
-      await new Promise(r => setTimeout(r, 1100)); // ensure saveDb() / db.export() has run
-      await apiReq(`/api/models/${scannedModel.id}?deleteDisk=false`, { method: 'DELETE', session: adminSession });
-      await apiReq(`/api/models/${zipModel.id}?deleteDisk=false`, { method: 'DELETE', session: adminSession });
-
-      await runScanAndWait();
-
-      const rescan1 = await apiReq('/api/models?search=Scanned%20Cable%20Clip', { session: adminSession });
-      const rescannedModel = (rescan1.data.models || []).find(m => m.name === 'Scanned Cable Clip');
-      assert(rescannedModel && rescannedModel.file_count === 1, `After DB delete + re-scan, expected file_count=1, got ${rescannedModel?.file_count} (Issue #74)`);
-
-      const rescan2 = await apiReq('/api/models?search=Zip%20Only%20Model', { session: adminSession });
-      const rescannedZip = (rescan2.data.models || []).find(m => m.name === 'Zip Only Model');
-      assert(rescannedZip && rescannedZip.file_count === 2, `After DB delete + re-scan, expected Zip Only Model file_count=2, got ${rescannedZip?.file_count} (Issue #74)`);
-
-      const browseRes = await apiReq('/api/browse', { session: adminSession });
-      assert(browseRes.status === 200 && (browseRes.data.folders || []).some(f => f.name === 'Toolbox'), 'Expected "Toolbox" in /api/browse folders');
-
-      // 4. Streaming ZIP with 64-bit ZIP64 Data Descriptor (Printables format, Issue #77 guard)
-      await apiReq('/api/settings/system', {
-        method: 'POST',
-        session: adminSession,
-        body: { scan_zip_archives: 'true' }
-      });
-      const zlib = require('zlib');
-      const stlBuf = Buffer.from(stlContent, 'utf8');
-      const rawDeflated = zlib.deflateRawSync(stlBuf);
-      const crc = zlib.crc32(stlBuf);
-      const fname = Buffer.from('printables_part.stl');
-      const lfh = Buffer.alloc(30 + fname.length);
-      lfh.writeUInt32LE(0x04034b50, 0);
-      lfh.writeUInt16LE(45, 4);
-      lfh.writeUInt16LE(0x0008, 6); // Bit 3: Data Descriptor
-      lfh.writeUInt16LE(8, 8);
-      lfh.writeUInt16LE(fname.length, 26);
-      fname.copy(lfh, 30);
-      const dd = Buffer.alloc(24); // 64-bit ZIP64 descriptor that triggers ADM-ZIP DESCRIPTOR_FAULTY
-      dd.writeUInt32LE(0x08074b50, 0);
-      dd.writeUInt32LE(crc >>> 0, 4);
-      dd.writeBigUInt64LE(BigInt(rawDeflated.length), 8);
-      dd.writeBigUInt64LE(BigInt(stlBuf.length), 16);
-      const cdOffset = lfh.length + rawDeflated.length + dd.length;
-      const cdh = Buffer.alloc(46 + fname.length);
-      cdh.writeUInt32LE(0x02014b50, 0);
-      cdh.writeUInt16LE(45, 4);
-      cdh.writeUInt16LE(45, 6);
-      cdh.writeUInt16LE(0x0008, 8);
-      cdh.writeUInt16LE(8, 10);
-      cdh.writeUInt32LE(crc >>> 0, 16);
-      cdh.writeUInt32LE(rawDeflated.length, 20);
-      cdh.writeUInt32LE(stlBuf.length, 24);
-      cdh.writeUInt16LE(fname.length, 28);
-      fname.copy(cdh, 46);
-      const eocd = Buffer.alloc(22);
-      eocd.writeUInt32LE(0x06054b50, 0);
-      eocd.writeUInt16LE(1, 8);
-      eocd.writeUInt16LE(1, 10);
-      eocd.writeUInt32LE(cdh.length, 12);
-      eocd.writeUInt32LE(cdOffset, 16);
-
-      const printablesFolder = path.join(tmpLibDir, 'Printables Zip64 Model');
-      fs.mkdirSync(printablesFolder, { recursive: true });
-      fs.writeFileSync(path.join(printablesFolder, 'modular-desk-organizer-model_files.zip'), Buffer.concat([lfh, rawDeflated, dd, cdh, eocd]));
-
-      await runScanAndWait();
-
-      const pSearch = await apiReq('/api/models?search=Printables%20Zip64%20Model', { session: adminSession });
-      const pModel = (pSearch.data.models || []).find(m => m.name === 'Printables Zip64 Model');
-      assert(pModel, 'Expected Printables Zip64 Model to be indexed');
-      const pDetail = await apiReq(`/api/models/${pModel.id}`, { session: adminSession });
-      const zipEntryFile = (pDetail.data.files || []).find(f => f.is_archive_entry === 1 && f.filename === 'printables_part.stl');
-      assert(zipEntryFile, 'Expected printables_part.stl archive entry to be indexed');
-
-      const zStream = await fetch(`${baseUrl}/api/files/${zipEntryFile.id}/stream`, { headers: { Cookie: adminSession.cookie } });
-      assert(zStream.status === 200, `Expected 200 streaming Printables ZIP64 entry (Issue #77), got ${zStream.status}`);
-      const zText = await zStream.text();
-      assert(zText.includes('solid clip'), 'Streamed Printables ZIP64 STL did not match original');
-
-      // 5. Subfolders named "stl files" / "Version 1" / "Version 2" & doc-only folders + disabled ZIP scan cleanup (Issue #78 guard)
-      await apiReq('/api/settings/system', {
-        method: 'POST',
-        session: adminSession,
-        body: { scan_zip_archives: 'false' }
-      });
-
-      const standRoot = path.join(tmpLibDir, 'Blue Curved Stand');
-      fs.mkdirSync(path.join(standRoot, 'Version 1', 'stl files'), { recursive: true });
-      fs.mkdirSync(path.join(standRoot, 'Version 2', 'stl files'), { recursive: true });
-      fs.writeFileSync(path.join(standRoot, 'Version 1', 'stl files', 'stand_v1.stl'), stlContent, 'utf8');
-      fs.writeFileSync(path.join(standRoot, 'Version 2', 'readme.txt'), 'Print instructions', 'utf8');
-      fs.writeFileSync(path.join(standRoot, 'Version 2', 'changelog.pdf'), '%PDF-1.4', 'utf8');
-      fs.writeFileSync(path.join(standRoot, 'Version 2', 'stl files', 'stand_v2.stl'), stlContent, 'utf8');
-
-      const docsOnlyDir = path.join(tmpLibDir, 'Random Notes Folder');
-      fs.mkdirSync(docsOnlyDir, { recursive: true });
-      fs.writeFileSync(path.join(docsOnlyDir, 'notes.txt'), 'Just text notes, no 3D files', 'utf8');
-
-      await runScanAndWait();
-
-      const allScannedRes = await apiReq('/api/models?limit=100', { session: adminSession });
-      const allScannedModels = allScannedRes.data.models || [];
-      const bogusSubfolderModel = allScannedModels.find(m => ['stl files', 'Version 1', 'Version 2', 'Random Notes Folder'].includes(m.name));
-      assert(!bogusSubfolderModel, `Expected no standalone model named "${bogusSubfolderModel?.name}" (Issue #78)`);
-
-      const standModel = allScannedModels.find(m => m.name === 'Blue Curved Stand');
-      assert(standModel, 'Expected parent folder "Blue Curved Stand" to be indexed as a single model (Issue #78)');
-      assert(standModel.file_count === 4, `Expected "Blue Curved Stand" to have all 4 files from its Version/stl subfolders, got ${standModel.file_count}`);
-
-      const pDetailAfterDisable = await apiReq(`/api/models/${pModel.id}`, { session: adminSession });
-      const remainingArchiveEntries = (pDetailAfterDisable.data.files || []).filter(f => f.is_archive_entry === 1);
-      assert(remainingArchiveEntries.length === 0, `Expected 0 virtual archive entries after disabling scan_zip_archives, got ${remainingArchiveEntries.length} (Issue #78)`);
-    });
-
-    await check('Scan Method: Folder Mode (with root file grouping) vs. File Mode (companion pairing & re-scan) (Issue #5 guard)', async () => {
-      const runScanAndWait = async () => {
-        const startScan = await apiReq('/api/library/scan', { method: 'POST', session: adminSession });
-        assert(startScan.status === 200, `Scan start failed (${startScan.status}): ${JSON.stringify(startScan.data)}`);
-        for (let i = 0; i < 40; i++) {
-          await new Promise(r => setTimeout(r, 100));
-          const st = await apiReq('/api/library/scan/status', { session: adminSession });
-          if (st.status === 200 && !st.data.isScanning) return;
-        }
-        throw new Error('Library scanner did not complete within 4s');
-      };
-
-      // 1. Verify default system setting is 'folder'
-      const sysSettings = await apiReq('/api/settings/system', { session: adminSession });
-      assert((sysSettings.data.scan_grouping_mode || 'folder') === 'folder', 'Default scan_grouping_mode should be "folder"');
-
-      // 2. Test Folder Mode root file grouping:
-      // Direct root files with matching base name (e.g. root_cube.stl + root_cube.png + root_cube.gcode)
-      // must NOT be lumped into a single generic "tmp-library" or "library" model.
-      const dummyStl = 'solid rootcube\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid rootcube\n';
-      fs.writeFileSync(path.join(tmpLibDir, 'root_cube.stl'), dummyStl, 'utf8');
-      fs.writeFileSync(path.join(tmpLibDir, 'root_cube.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47])); // dummy PNG header
-      fs.writeFileSync(path.join(tmpLibDir, 'root_cube.gcode'), '; G-Code generated\nG28\nG1 Z10\n', 'utf8');
-
-      await runScanAndWait();
-
-      const searchRoot = await apiReq('/api/models?search=root_cube', { session: adminSession });
-      const rootCubeModel = (searchRoot.data.models || []).find(m => m.name === 'root_cube');
-      assert(rootCubeModel, 'Scanner did not index loose root files as "root_cube" model (Issue #5)');
-      assert(rootCubeModel.file_count === 3, `Expected root_cube model to have 3 grouped files (stl, png, gcode), got ${rootCubeModel.file_count}`);
-      assert(rootCubeModel.thumbnail && rootCubeModel.thumbnail.includes('root_cube.png'), `Expected root_cube thumbnail to include "root_cube.png", got "${rootCubeModel.thumbnail}"`);
-
-      // 3. Test File Mode:
-      // Subfolder "Animals" containing multiple models with companion files
-      const animalsDir = path.join(tmpLibDir, 'Animals');
-      fs.mkdirSync(animalsDir, { recursive: true });
-      fs.writeFileSync(path.join(animalsDir, 'baby_turtle.stl'), dummyStl, 'utf8');
-      fs.writeFileSync(path.join(animalsDir, 'baby_turtle.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-      fs.writeFileSync(path.join(animalsDir, 'baby_turtle.gcode'), '; G-Code baby turtle\n', 'utf8');
-      fs.writeFileSync(path.join(animalsDir, 'baby_turtle.pdf'), '%PDF-1.4 baby turtle', 'utf8');
-
-      fs.writeFileSync(path.join(animalsDir, 'articulated_gecko.3mf'), 'PK\x03\x04gecko', 'utf8');
-      fs.writeFileSync(path.join(animalsDir, 'articulated_gecko.webp'), Buffer.from([0x52, 0x49, 0x46, 0x46]));
-
-      fs.writeFileSync(path.join(animalsDir, 'solitary_frog.stl'), dummyStl, 'utf8');
-
-      // Test multi-format identical stems in File Mode (benchy.stl + benchy.3mf + benchy.step in 1 model)
-      const benchyDir = path.join(tmpLibDir, 'Benchies');
-      fs.mkdirSync(benchyDir, { recursive: true });
-      fs.writeFileSync(path.join(benchyDir, '3d_benchy.stl'), dummyStl, 'utf8');
-      fs.writeFileSync(path.join(benchyDir, '3d_benchy.3mf'), 'PK\x03\x043mf_benchy', 'utf8');
-      fs.writeFileSync(path.join(benchyDir, '3d_benchy.step'), 'ISO-10303-21; benchy', 'utf8');
-
-      // Test companion suffix & punctuation variation: Mechanical Dragon.STL + Mechanical_Dragon_preview.PNG
-      const dragonDir = path.join(tmpLibDir, 'Dragons');
-      fs.mkdirSync(dragonDir, { recursive: true });
-      fs.writeFileSync(path.join(dragonDir, 'Mechanical Dragon.STL'), dummyStl, 'utf8');
-      fs.writeFileSync(path.join(dragonDir, 'Mechanical_Dragon_preview.PNG'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-
-      // Test single-item folder fallback thumbnail: SingleItem with lamp.stl + cover.jpg
-      const lampDir = path.join(tmpLibDir, 'Desk Lamp');
-      fs.mkdirSync(lampDir, { recursive: true });
-      fs.writeFileSync(path.join(lampDir, 'lamp_base.stl'), dummyStl, 'utf8');
-      fs.writeFileSync(path.join(lampDir, 'cover.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-
-      // Switch to File Mode
-      await apiReq('/api/settings/system', {
-        method: 'POST',
-        session: adminSession,
-        body: { scan_grouping_mode: 'file' }
-      });
-
-      await runScanAndWait();
-
-      // Check baby_turtle model
-      const turtleSearch = await apiReq('/api/models?search=baby_turtle', { session: adminSession });
-      const turtleModel = (turtleSearch.data.models || []).find(m => m.name === 'baby_turtle');
-      assert(turtleModel, 'File mode did not index individual model "baby_turtle"');
-      assert(turtleModel.file_count === 4, `Expected baby_turtle to have 4 files (stl, png, gcode, pdf), got ${turtleModel.file_count}`);
-      assert(turtleModel.thumbnail && turtleModel.thumbnail.includes('baby_turtle.png'), `Expected baby_turtle thumbnail to include baby_turtle.png, got ${turtleModel.thumbnail}`);
-
-      // Check articulated_gecko model
-      const geckoSearch = await apiReq('/api/models?search=articulated_gecko', { session: adminSession });
-      const geckoModel = (geckoSearch.data.models || []).find(m => m.name === 'articulated_gecko');
-      assert(geckoModel, 'File mode did not index individual model "articulated_gecko"');
-      assert(geckoModel.file_count === 2, `Expected articulated_gecko to have 2 files (3mf, webp), got ${geckoModel.file_count}`);
-      assert(geckoModel.thumbnail && geckoModel.thumbnail.includes('articulated_gecko.webp'), `Expected articulated_gecko thumbnail to include articulated_gecko.webp, got ${geckoModel.thumbnail}`);
-
-      // Check solitary_frog model
-      const frogSearch = await apiReq('/api/models?search=solitary_frog', { session: adminSession });
-      const frogModel = (frogSearch.data.models || []).find(m => m.name === 'solitary_frog');
-      assert(frogModel && frogModel.file_count === 1, 'File mode did not index solitary_frog');
-
-      // Check multi-format benchy model (3 files under 1 model)
-      const benchySearch = await apiReq('/api/models?search=3d_benchy', { session: adminSession });
-      const benchyModel = (benchySearch.data.models || []).find(m => m.name === '3d_benchy');
-      assert(benchyModel && benchyModel.file_count === 3, `Expected 3d_benchy to have 3 multi-format files (.stl, .3mf, .step), got ${benchyModel?.file_count}`);
-
-      // Check companion suffix matching on Mechanical Dragon
-      const dragonSearch = await apiReq('/api/models?search=Mechanical%20Dragon', { session: adminSession });
-      const dragonModel = (dragonSearch.data.models || []).find(m => m.name === 'Mechanical Dragon');
-      assert(dragonModel, 'Expected model "Mechanical Dragon" to be indexed in File Mode');
-      assert(dragonModel.thumbnail && dragonModel.thumbnail.includes('Mechanical_Dragon_preview.PNG'), `Expected dragon thumbnail to match preview companion, got ${dragonModel.thumbnail}`);
-
-      // Check single-item folder thumbnail fallback on Desk Lamp
-      const lampSearch = await apiReq('/api/models?search=lamp_base', { session: adminSession });
-      const lampModel = (lampSearch.data.models || []).find(m => m.name === 'lamp_base');
-      assert(lampModel, 'Expected model "lamp_base" to be indexed in File Mode');
-      assert(lampModel.thumbnail && lampModel.thumbnail.includes('cover.jpg'), `Expected lamp_base to adopt single folder cover.jpg fallback, got ${lampModel.thumbnail}`);
-
-      // Verify Browse API (/api/browse) file-to-model linkage in File Mode
-      const browseAnimals = await apiReq('/api/browse?path=Animals', { session: adminSession });
-      assert(browseAnimals.status === 200, `Browse Animals failed (${browseAnimals.status})`);
-      const browseFiles = browseAnimals.data.files || [];
-      const browseTurtleStl = browseFiles.find(f => f.name === 'baby_turtle.stl');
-      const browseGecko3mf = browseFiles.find(f => f.name === 'articulated_gecko.3mf');
-      assert(browseTurtleStl && browseTurtleStl.model_id === turtleModel.id, `Browse file baby_turtle.stl should link to model_id=${turtleModel.id}, got ${browseTurtleStl?.model_id}`);
-      assert(browseGecko3mf && browseGecko3mf.model_id === geckoModel.id, `Browse file articulated_gecko.3mf should link to model_id=${geckoModel.id}, got ${browseGecko3mf?.model_id}`);
-
-      // Verify that no folder model named "Animals" was created in File Mode
-      const animalsFolderSearch = await apiReq('/api/models?search=Animals', { session: adminSession });
-      const animalsFolderModel = (animalsFolderSearch.data.models || []).find(m => m.name === 'Animals');
-      assert(!animalsFolderModel, 'In File Mode, folder "Animals" should not be created as a model');
-
-      // 4. Test Switching back to Folder Mode and Re-scanning
-      await apiReq('/api/settings/system', {
-        method: 'POST',
-        session: adminSession,
-        body: { scan_grouping_mode: 'folder' }
-      });
-
-      await runScanAndWait();
-
-      // In Folder Mode, "Animals" folder must now be a single consolidated model containing all 7 files
-      const animalsRes = await apiReq('/api/models?search=Animals', { session: adminSession });
-      const consolidatedAnimals = (animalsRes.data.models || []).find(m => m.name === 'Animals');
-      assert(consolidatedAnimals, 'After switching back to Folder Mode, "Animals" model should exist');
-      assert(consolidatedAnimals.file_count === 7, `Expected consolidated "Animals" model to contain all 7 files, got ${consolidatedAnimals.file_count}`);
-
-      // Standalone file-mode models should have been cleanly cleaned up
-      const oldTurtleRes = await apiReq('/api/models?search=baby_turtle', { session: adminSession });
-      const oldTurtle = (oldTurtleRes.data.models || []).find(m => m.name === 'baby_turtle');
-      assert(!oldTurtle, 'After re-scanning to Folder Mode, standalone baby_turtle model should have been cleaned up');
-    });
-
-    await check('Scan Method: Physical Disk Deletion & Manual Disk Sync on File-Mode models (Issue #5 guard)', async () => {
-      const runScanAndWait = async () => {
-        const startScan = await apiReq('/api/library/scan', { method: 'POST', session: adminSession });
-        assert(startScan.status === 200, `Scan start failed (${startScan.status}): ${JSON.stringify(startScan.data)}`);
-        for (let i = 0; i < 40; i++) {
-          await new Promise(r => setTimeout(r, 100));
-          const st = await apiReq('/api/library/scan/status', { session: adminSession });
-          if (st.status === 200 && !st.data.isScanning) return;
-        }
-        throw new Error('Library scanner did not complete within 4s');
-      };
-
-      // 1. Switch to File Mode and create a model with companion files for physical deletion testing
-      await apiReq('/api/settings/system', {
-        method: 'POST',
-        session: adminSession,
-        body: { scan_grouping_mode: 'file' }
-      });
-
-      const robotStl = path.join(tmpLibDir, 'robot_warrior.stl');
-      const robotPng = path.join(tmpLibDir, 'robot_warrior.png');
-      const robotGcode = path.join(tmpLibDir, 'robot_warrior.gcode');
-      const dummyStl = 'solid robot\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid robot\n';
-      fs.writeFileSync(robotStl, dummyStl, 'utf8');
-      fs.writeFileSync(robotPng, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-      fs.writeFileSync(robotGcode, '; robot gcode\n', 'utf8');
-
-      await runScanAndWait();
-
-      const searchRobot = await apiReq('/api/models?search=robot_warrior', { session: adminSession });
-      const robotModel = (searchRobot.data.models || []).find(m => m.name === 'robot_warrior');
-      assert(robotModel, 'Expected robot_warrior model to exist');
-
-      // 2. Perform physical deletion (?deleteDisk=true) on file-mode model
-      const delRobotRes = await apiReq(`/api/models/${robotModel.id}?deleteDisk=true`, {
-        method: 'DELETE',
-        session: adminSession
-      });
-      assert(delRobotRes.status === 200, `DELETE /api/models/:id?deleteDisk=true failed (${delRobotRes.status}): ${JSON.stringify(delRobotRes.data)}`);
-
-      // Verify physical files are unlinked from disk without ENOTDIR error
-      assert(!fs.existsSync(robotStl), 'robot_warrior.stl should be physically deleted from disk');
-      assert(!fs.existsSync(robotPng), 'robot_warrior.png companion thumbnail should be physically deleted from disk');
-      assert(!fs.existsSync(robotGcode), 'robot_warrior.gcode companion file should be physically deleted from disk');
-
-      // Verify model is deleted from DB
-      const afterDel = await apiReq(`/api/models/${robotModel.id}`, { session: adminSession });
-      assert(afterDel.status === 404, `Expected 404 after deleting robot model, got ${afterDel.status}`);
-
-      // 3. Test Manual Disk Sync (/api/library/sync) on deleted physical file
-      const ghostStl = path.join(tmpLibDir, 'ghost_component.stl');
-      fs.writeFileSync(ghostStl, dummyStl, 'utf8');
-
-      await runScanAndWait();
-
-      const searchGhost = await apiReq('/api/models?search=ghost_component', { session: adminSession });
-      const ghostModel = (searchGhost.data.models || []).find(m => m.name === 'ghost_component');
-      assert(ghostModel, 'Expected ghost_component to be indexed');
-
-      // Delete physical file directly from filesystem (simulating manual NAS file deletion)
-      fs.unlinkSync(ghostStl);
-      assert(!fs.existsSync(ghostStl), 'ghost_component.stl should be gone from disk');
-
-      // Trigger disk sync endpoint
-      const syncRes = await apiReq('/api/library/sync', {
-        method: 'POST',
-        session: adminSession
-      });
-      assert(syncRes.status === 200, `POST /api/library/sync failed (${syncRes.status}): ${JSON.stringify(syncRes.data)}`);
-
-      // Verify ghost_component was pruned from database
-      const afterSync = await apiReq('/api/models?search=ghost_component', { session: adminSession });
-      const remainingGhost = (afterSync.data.models || []).find(m => m.name === 'ghost_component');
-      assert(!remainingGhost, 'Ghost model should have been purged by disk sync after physical file removal');
-
-      // 4. Restore default Folder Mode
-      await apiReq('/api/settings/system', {
-        method: 'POST',
-        session: adminSession,
-        body: { scan_grouping_mode: 'folder' }
-      });
-    });
-
-    await check('Library Sync empty/unreadable library guard: Refuses to purge models when disk is empty (PR #90 guard)', async () => {
-      // 1. Temporarily rename library files or move them aside to simulate unmounted NAS share
-      const backupDir = path.join(tmpRoot, 'lib_backup_temp');
-      fs.renameSync(tmpLibDir, backupDir);
-      fs.mkdirSync(tmpLibDir, { recursive: true }); // empty mount point
-
-      try {
-        const modelsBefore = await apiReq('/api/models', { session: adminSession });
-        const initialCount = (modelsBefore.data.models || []).length;
-        assert(initialCount > 0, 'Expected models in database before sync');
-
-        // 2. Trigger library disk sync
-        const syncRes = await apiReq('/api/library/sync', {
-          method: 'POST',
-          session: adminSession
-        });
-        assert(syncRes.status === 200, `POST /api/library/sync failed: ${syncRes.status}`);
-
-        // 3. Verify models were NOT wiped
-        const modelsAfter = await apiReq('/api/models', { session: adminSession });
-        const afterCount = (modelsAfter.data.models || []).length;
-        assert(afterCount === initialCount, `Expected model count to stay ${initialCount}, but got ${afterCount}`);
-      } finally {
-        // Restore library directory
-        fs.rmSync(tmpLibDir, { recursive: true, force: true });
-        fs.renameSync(backupDir, tmpLibDir);
-      }
     });
 
     await check('Model Download All (.zip) stream & extraction verification (Issue #75 guard)', async () => {
@@ -3436,6 +3089,13 @@ async function runE2ETests() {
       assert(parsedContent.count >= 1, 'Expected at least 1 model in MCP search results');
     });
 
+    await check('The old library folder is only read: nothing in it is scanned, changed or deleted by any API call above', async () => {
+      // Files someone left in LIBRARY_PATH stay exactly as they were through the whole run.
+      const after = snapshotTree(tmpLibDir);
+      assert(JSON.stringify(after) === JSON.stringify(libSnapshotAtStart), 'Files in the old library folder changed during the run');
+      const models = await apiReq('/api/models?limit=500', { session: adminSession });
+      assert(!(models.data.models || []).some(m => m.name === 'Left Behind'), 'A file in the old library folder was picked up as a model');
+    });
   } finally {
     serverProc.kill();
     await new Promise(r => setTimeout(r, 300));

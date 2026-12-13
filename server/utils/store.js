@@ -879,10 +879,10 @@ async function adoptModelNow(modelId, { newFiles = [], autoSort = true, source =
 }
 
 /**
- * Notes where each copied library-folder file came from, so a later library scan
- * (when USE_LIBRARY_FOLDER is on) knows it is already in the store and does not
- * add it again as a second model. Files from uploads/ are not noted. Best effort:
- * if this fails, the worst case is a duplicate model after a rescan.
+ * Notes where each copied library-folder file came from, so importing that folder
+ * later with Import Folder knows it is already in the store and does not add it
+ * again as a second model. Files from uploads/ are not noted. Best effort: if this
+ * fails, the worst case is that Import Folder reports it as already in the library.
  */
 function rememberAdoptedSources(items, hash) {
   const { UPLOADS_DIR } = require('../config');

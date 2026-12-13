@@ -74,18 +74,6 @@ const App = {
       document.documentElement.setAttribute('data-accent', this.publicConfig.default_accent);
     }
 
-    // Auto-resume scan monitoring if background scan is active
-    if (this.currentUser && this.currentUser.role === 'admin') {
-      fetch('/api/library/scan/status', { credentials: 'same-origin' })
-        .then(r => r.ok ? r.json() : null)
-        .then(status => {
-          if (status && status.isScanning) {
-            this.monitorScanProgress();
-          }
-        })
-        .catch(() => {});
-    }
-    
     if (this.publicConfig.require_login_to_view && !this.currentUser) {
       document.getElementById('app').innerHTML = '<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg-color)"><h1 style="margin-bottom:20px">LayerLoft</h1><button class="btn btn-primary btn-lg" onclick="App.showLogin()">Login to Access LayerLoft</button></div>';
       this.showLogin();
@@ -728,10 +716,10 @@ const App = {
       if (limitSelect) limitSelect.value = params.limit;
     }
 
-    // Hide scan if not admin
+    // Hide the admin tools if not admin
     if (!this.currentUser || this.currentUser.role !== 'admin') {
-      const scanBtn = document.getElementById('scan-btn');
-      if (scanBtn) scanBtn.style.display = 'none';
+      const checkBtn = document.getElementById('check-library-btn');
+      if (checkBtn) checkBtn.style.display = 'none';
       const importBtn = document.getElementById('import-folder-btn');
       if (importBtn) importBtn.style.display = 'none';
     }
@@ -1615,14 +1603,7 @@ const App = {
         if (this.cachedSystemSettings) {
           this.cachedSystemSettings.scan_grouping_mode = newScanMode;
         }
-        // The grouping only re-indexes anything when the library folder is scanned. With it
-        // off, it applies to the next Import Folder, and a scan would be refused.
-        if (this.publicConfig && this.publicConfig.library_folder) {
-          const runNow = confirm(`Scan method has been changed to "${newScanMode === 'file' ? 'File Mode' : 'Folder Mode'}". Would you like to run a library scan now to re-index your models?`);
-          if (runNow) {
-            this.handleScanLibrary();
-          }
-        }
+        // The grouping applies to the next Import Folder; models already in the store stay as they are.
       } else if (this.cachedSystemSettings) {
         Object.assign(this.cachedSystemSettings, data);
       }
@@ -2550,92 +2531,6 @@ const App = {
         }
       }, 100);
     }
-  },
-
-  scanPollTimer: null,
-
-  async handleScanLibrary() {
-    return this.scanLibrary();
-  },
-
-  async scanLibrary() {
-    const btn = document.getElementById('scan-btn');
-    if (btn) {
-      btn.disabled = true;
-      btn.innerHTML = '<span class="btn-icon rotating"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg></span> Starting...';
-    }
-
-    try {
-      const csrfToken = localStorage.getItem('pv_csrf_token');
-      const res = await fetch('/api/library/scan', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-CSRF-Token': csrfToken }
-      });
-      const data = await res.json();
-      if (res.ok || res.status === 409) {
-        this.toast(res.status === 409 ? 'A scan is already in progress. Monitoring...' : 'Library scan started in background.');
-        this.monitorScanProgress();
-      } else {
-        if (res.status === 401) this.toast('Please login as admin to scan', 'error');
-        else this.toast('Scan start failed: ' + (data.error || 'Unknown error'), 'error');
-        if (btn) {
-          btn.disabled = false;
-          btn.innerHTML = '<span class="btn-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg></span> Scan Library';
-        }
-      }
-    } catch (e) {
-      console.error(e);
-      this.toast('Failed to reach server to start scan', 'error');
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = '<span class="btn-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg></span> Scan Library';
-      }
-    }
-  },
-
-  monitorScanProgress() {
-    if (this.scanPollTimer) return;
-
-    const updateUI = (status) => {
-      const btn = document.getElementById('scan-btn');
-      if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = `<span class="btn-icon rotating"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg></span> ${status.foldersScanned || 0} folders (${status.filesAdded || 0} files)`;
-      }
-    };
-
-    this.scanPollTimer = setInterval(async () => {
-      try {
-        const res = await fetch('/api/library/scan/status', { credentials: 'same-origin' });
-        if (!res.ok) return;
-        const status = await res.json();
-
-        if (status.isScanning) {
-          updateUI(status);
-        } else {
-          clearInterval(this.scanPollTimer);
-          this.scanPollTimer = null;
-
-          const btn = document.getElementById('scan-btn');
-          if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = '<span class="btn-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg></span> Scan Library';
-          }
-
-          if (status.error) {
-            this.toast('Scan stopped with error: ' + status.error, 'error');
-          } else {
-            const addedModels = status.lastResults?.modelsAdded || 0;
-            const addedFiles = status.lastResults?.filesAdded || 0;
-            this.toast(`✓ Scan completed! ${addedModels} models and ${addedFiles} files added (${status.elapsedSeconds || 0}s).`);
-            this.fetchAndRenderModels();
-          }
-        }
-      } catch (e) {
-        console.warn('Could not poll scan status:', e);
-      }
-    }, 1500);
   },
 
   // ─── Library check of the store ───────────────────────────────────────

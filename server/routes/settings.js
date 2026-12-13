@@ -7,14 +7,14 @@ const multer = require('multer');
 const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } });
 
 const { get, all, run, saveDb, initDatabase } = require('../database');
-const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR, USE_LIBRARY_FOLDER } = require('../config');
+const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { version: APP_VERSION } = require('../../package.json');
 
-const LIBRARY_FOLDER_OFF = 'Scanning the library folder is turned off. LayerLoft keeps its models in its own store: use Upload, Import Folder or "Copy into the store" instead. Set USE_LIBRARY_FOLDER=true to scan the library folder again.';
+const LIBRARY_SCAN_REMOVED = 'LayerLoft no longer scans or syncs a library folder: it keeps its models in its own store and never changes your own files. Use Upload, Import Folder or "Copy into the store" instead.';
 const { authenticate } = require('../middleware/auth');
 const { getSettingBool, hashFileStream } = require('../utils/modelHelpers');
 const { getBlockedIPs, unblockIP } = require('../middleware/rateLimit');
-const { syncLibraryWithDisk, setupBackgroundScanner, setupBackgroundSync, setupStoreCheck } = require('../services/backgroundTasks');
+const { setupStoreCheck } = require('../services/backgroundTasks');
 const logger = require('../utils/logger');
 
 // ─── PUBLIC CONFIG ──────────────────────────────────────────────────────────
@@ -52,7 +52,6 @@ router.get('/system/public-config', (req, res) => {
     default_landing_page: defaultLandingRow ? defaultLandingRow.value : 'dashboard',
     default_theme: defaultThemeRow ? defaultThemeRow.value : 'glass',
     default_accent: defaultAccentRow ? defaultAccentRow.value : 'blue',
-    library_folder: USE_LIBRARY_FOLDER,
     version: APP_VERSION,
     ...featureFlags
   });
@@ -73,8 +72,9 @@ router.get('/system/storage', authenticate, async (req, res) => {
       store_path: STORE_PATH,
       database_path: DB_PATH,
       database_bytes: databaseBytes,
-      library_folder: USE_LIBRARY_FOLDER,
-      library_path: USE_LIBRARY_FOLDER ? LIBRARY_PATH : null,
+      // A GyroidVault library folder left from before. Only shown when it exists:
+      // LayerLoft only reads it, for "Copy into the store".
+      old_library_path: fs.existsSync(LIBRARY_PATH) ? LIBRARY_PATH : null,
       store: await storeUsage()
     });
   } catch (err) {
@@ -195,9 +195,6 @@ router.get('/settings/system', authenticate, (req, res) => {
       config[s.key] = s.value;
     }
   });
-  if (config.auto_sync_interval === undefined) {
-    config.auto_sync_interval = process.env.SYNC_INTERVAL_HOURS !== undefined ? String(process.env.SYNC_INTERVAL_HOURS) : '1';
-  }
   res.json(config);
 });
 
@@ -212,16 +209,6 @@ router.post('/settings/system', authenticate, (req, res) => {
       run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, String(value)]);
     }
     
-    // Refresh background scanner if interval changed
-    if (config.auto_scan_interval !== undefined) {
-      setupBackgroundScanner();
-    }
-
-    // Refresh background sync if interval changed
-    if (config.auto_sync_interval !== undefined) {
-      setupBackgroundSync();
-    }
-
     // Refresh the scheduled library check of the store if its interval changed
     if (config.store_check_interval !== undefined) {
       setupStoreCheck();
@@ -420,53 +407,12 @@ router.delete('/users/:id', authenticate, (req, res) => {
   }
 });
 
-// ─── LIBRARY SCANNER ────────────────────────────────────────────────────────
-router.post('/library/scan', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  if (!USE_LIBRARY_FOLDER) return res.status(409).json({ error: LIBRARY_FOLDER_OFF, library_folder: false });
-  try {
-    const { startScanAsync } = require('../utils/library');
-    const result = startScanAsync(LIBRARY_PATH);
-    if (result.alreadyRunning) {
-      return res.status(409).json({ error: 'A library scan is already in progress', status: result.status });
-    }
-    res.json({ message: 'Library scan started in background', status: result.status });
-  } catch (e) {
-    console.error('Scan start error:', e);
-    res.status(500).json({ error: e.message });
-  }
-});
-
-router.get('/library/scan/status', authenticate, (req, res) => {
-  try {
-    const { getScanStatus } = require('../utils/library');
-    res.json(getScanStatus());
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-router.post('/library/scan/cancel', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  try {
-    const { cancelScan, getScanStatus } = require('../utils/library');
-    const cancelled = cancelScan();
-    res.json({ cancelled, status: getScanStatus() });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-router.post('/library/sync', authenticate, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  if (!USE_LIBRARY_FOLDER) return res.status(409).json({ error: LIBRARY_FOLDER_OFF, library_folder: false });
-  try {
-    await syncLibraryWithDisk();
-    res.json({ success: true, message: 'Library synchronized with disk' });
-  } catch (e) {
-    res.status(500).json({ error: e.message || 'Failed to synchronize library' });
-  }
-});
+// ─── OLD LIBRARY SCANNER (removed) ──────────────────────────────────────────
+// GyroidVault scanned and synced a library folder. LayerLoft doesn't, so these
+// answer 410 Gone with a message instead of a bare 404 for older scripts.
+for (const [method, route] of [['post', '/library/scan'], ['get', '/library/scan/status'], ['post', '/library/scan/cancel'], ['post', '/library/sync']]) {
+  router[method](route, authenticate, (req, res) => res.status(410).json({ error: LIBRARY_SCAN_REMOVED }));
+}
 
 // ─── UPDATES & RELEASE NOTES ────────────────────────────────────────────────
 let lastUpdateCheck = { time: 0, data: null };

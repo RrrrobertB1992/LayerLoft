@@ -55,6 +55,30 @@ function getThumbUrl(thumbnail, folderPath = null) {
 }
 
 /**
+ * The path of a file LayerLoft itself put in data/uploads, or null. Only a plain
+ * file name counts, so a stored name can never point outside the uploads folder.
+ */
+function ownUploadPath(name) {
+  if (!name || typeof name !== 'string' || name !== path.basename(name) || name === '.' || name === '..') return null;
+  return path.join(UPLOADS_DIR, name);
+}
+
+/**
+ * Deletes a file LayerLoft put in data/uploads. When the database row also names a
+ * library path, the upload is only deleted if it is that same file, so a file of
+ * yours that happens to share a name with an upload is never touched.
+ */
+function removeOwnUpload(name, libraryPath = null) {
+  const p = ownUploadPath(name);
+  if (!p) return false;
+  if (libraryPath && path.resolve(String(libraryPath).split('::')[0]) !== path.resolve(p)) return false;
+  try {
+    if (fs.existsSync(p) && fs.statSync(p).isFile()) { fs.unlinkSync(p); return true; }
+  } catch (err) { /* already gone */ }
+  return false;
+}
+
+/**
  * Internal deletion helper for models and their underlying files on disk
  */
 function deleteModelInternal(id, deleteDisk = false) {
@@ -66,12 +90,8 @@ function deleteModelInternal(id, deleteDisk = false) {
   // same file again (or a rebuild) brings the model back.
   if (model.content_hash) {
     const store = require('./store');
-    if (model.thumbnail) {
-      const up = path.join(UPLOADS_DIR, path.basename(model.thumbnail));
-      if (model.thumbnail === path.basename(model.thumbnail) && fs.existsSync(up)) {
-        try { fs.unlinkSync(up); } catch (err) {}
-      }
-    }
+    if (model.thumbnail) removeOwnUpload(model.thumbnail);
+    // deleteDisk removes LayerLoft's own copy, the hash folder, and nothing else.
     if (deleteDisk && model.library_path) {
       try { store.removeHashDir(model.library_path); } catch (err) { console.error('Failed to delete hash folder:', err); }
     }
@@ -83,46 +103,12 @@ function deleteModelInternal(id, deleteDisk = false) {
     run('DELETE FROM models WHERE id=?', [id]);
     return true;
   }
+  // A model outside the store (from the old library folder, or uploaded before the
+  // store) is only removed from the app. Its files are your own originals: they are
+  // never deleted, even with deleteDisk. Only LayerLoft's own copies in data/uploads go.
   const files = all('SELECT filename, library_path FROM files WHERE model_id=?', [id]);
-
-  for (const f of files) { 
-    const p = path.join(UPLOADS_DIR, f.filename); 
-    if (fs.existsSync(p)) {
-      try { fs.unlinkSync(p); } catch (err) {}
-    }
-    if (deleteDisk && f.library_path && fs.existsSync(f.library_path)) {
-      try { fs.unlinkSync(f.library_path); } catch (err) { console.error('Failed to delete physical file:', err); }
-    }
-  }
-  
-  if (model.thumbnail) { 
-    const p = path.join(UPLOADS_DIR, model.thumbnail); 
-    if (fs.existsSync(p)) {
-      try { fs.unlinkSync(p); } catch (err) {}
-    }
-    if (deleteDisk && model.library_path) {
-      let modelDir = model.library_path;
-      try {
-        if (fs.existsSync(model.library_path) && fs.statSync(model.library_path).isFile()) {
-          modelDir = path.dirname(model.library_path);
-        }
-      } catch (e) {}
-      const physicalThumb = path.join(modelDir, model.thumbnail);
-      if (fs.existsSync(physicalThumb)) {
-        try { fs.unlinkSync(physicalThumb); } catch (err) { console.error('Failed to delete physical thumbnail:', err); }
-      }
-    }
-  }
-  
-  if (deleteDisk && model.library_path && fs.existsSync(model.library_path)) {
-    try {
-      if (fs.statSync(model.library_path).isDirectory()) {
-        if (fs.readdirSync(model.library_path).length === 0) {
-          fs.rmdirSync(model.library_path);
-        }
-      }
-    } catch (err) {}
-  }
+  for (const f of files) removeOwnUpload(f.filename, f.library_path);
+  if (model.thumbnail) removeOwnUpload(model.thumbnail);
   // Explicitly remove child records in addition to FK cascade (#74)
   run('DELETE FROM files WHERE model_id=?', [id], true);
   run('DELETE FROM model_tags WHERE model_id=?', [id], true);
@@ -201,6 +187,8 @@ module.exports = {
   getFileUrl,
   getThumbUrl,
   deleteModelInternal,
+  ownUploadPath,
+  removeOwnUpload,
   getSettingBool,
   logEvent,
   hashFileStream

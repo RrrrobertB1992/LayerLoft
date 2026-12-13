@@ -5,8 +5,7 @@
  * built from the database: "@store" holds one folder per category, and each
  * category folder holds one folder per model ("<name> #<id>") with its files.
  * Moving a model between category folders changes its category; nothing on disk
- * moves. Paths that do not start with "@store" are folders on disk under
- * LIBRARY_PATH and keep working as before.
+ * moves. Folders on disk are not shown here.
  */
 const path = require('path');
 const fs = require('fs');
@@ -205,7 +204,7 @@ function modelIdsFor(p) {
 /** Moves a model folder into a category folder: its category changes, no file moves. */
 function move(source, target) {
   if (!isStorePath(source) || !isStorePath(target)) {
-    throw new BrowseError(400, 'Models in the LayerLoft library and folders on disk can\'t be moved into each other. Use Import Folder to copy disk models into the library.');
+    throw new BrowseError(400, 'Only models in the LayerLoft library can be moved, into one of its category folders. Use Import Folder to copy models from a folder on disk.');
   }
   const src = parse(source);
   const dst = parse(target);
