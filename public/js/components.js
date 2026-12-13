@@ -575,6 +575,39 @@ const UI = {
       </form>`;
   },
 
+  /** The 3MF project information of one file, in the same cells as the G-code details. */
+  threeMfInfoBlock(fileName, info) {
+    const cell = (label, val, wide = false) => `
+                  <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)${wide ? '; grid-column: span 2' : ''}">
+                    <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">${label}</div>
+                    <div style="font-weight:600; word-break:break-word">${this.escapeHtml(val)}</div>
+                  </div>`;
+    const cells = [];
+    if (info.title) cells.push(cell('Title', info.title, true));
+    if (info.designer) cells.push(cell('Designer', info.designer));
+    if (info.license) cells.push(cell('License', info.license));
+    if (info.copyright) cells.push(cell('Copyright', info.copyright, true));
+    if (info.creationDate) cells.push(cell('Created', info.creationDate));
+    if (info.modificationDate) cells.push(cell('Modified', info.modificationDate));
+    if (info.application) cells.push(cell('Saved With', info.application, true));
+    // The description is plain text from the server: any HTML in it was removed there,
+    // and it is escaped here, so links and pictures in it are never loaded.
+    const description = info.description ? `
+                  <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm); grid-column: span 2">
+                    <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Description</div>
+                    <div class="threemf-description" style="font-size:0.8rem; line-height:1.45; white-space:pre-line; word-break:break-word; max-height:180px; overflow:auto; margin-top:2px">${this.escapeHtml(info.description)}</div>
+                  </div>` : '';
+    if (!cells.length && !description) return '';
+    return `
+              <div style="padding:16px; border-bottom:1px solid var(--border)">
+                <div style="font-weight:600; margin-bottom:10px; word-break:break-all; font-size: 0.9rem;">${this.escapeHtml(fileName)}</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; font-size:0.85rem;">
+                  ${cells.join('')}
+                  ${description}
+                </div>
+              </div>`;
+  },
+
   modelDetail(model, hasPrinters = false) {
     const canEdit = App.currentUser?.role === 'admin' || (App.currentUser?.role !== 'viewer' && model.user_id === App.currentUser?.id);
     const cat = model.category_name
@@ -736,6 +769,19 @@ const UI = {
         </div>
       `;
     }
+
+    // 3MF project information (title, designer, license, ...). App.loadThreeMfInfo
+    // reads it after the page is drawn and shows the panel when a 3MF has some.
+    const threeMfFiles = (model.files || []).filter(f => f.file_type === '3mf').slice(0, 10);
+    const threeMfInfoHtml = threeMfFiles.length ? `
+        <div class="glass-panel" id="threemf-info-panel" style="margin-bottom:16px;display:none">
+          <div class="panel-header">
+            <div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>3MF Project Info</div>
+          </div>
+          <div class="panel-body no-pad">
+            ${threeMfFiles.map(f => `<div class="threemf-info-file" id="threemf-info-${f.id}" data-file-id="${f.id}" data-file-name="${this.escapeHtml(f.original_name || f.filename)}" style="display:none"></div>`).join('')}
+          </div>
+        </div>` : '';
 
     const filesHtml = (model.files || []).filter(f => f.file_type !== 'document').map(f => {
       let metaHtml = '';
@@ -952,6 +998,7 @@ const UI = {
 
         <div>
           ${gcodeHtml}
+          ${threeMfInfoHtml}
           <div class="glass-panel">
             <div class="panel-header">
               <div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print History</div>

@@ -2439,6 +2439,7 @@ const App = {
 
       this.el.innerHTML = `
         ${UI.modelDetail(model, hasPrinters)}`;
+      this.loadThreeMfInfo();
       // Initialize 3D viewer using chosen 3D preview file or first stl/3mf
       const files = model.files || [];
       const cadFiles = files.filter(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'step' || f.file_type === 'obj');
@@ -2486,6 +2487,28 @@ const App = {
     } catch (err) {
       this.toast(err.message, 'error');
     }
+  },
+
+  /** Fills the model page's "3MF Project Info" panel from the 3MF files themselves. */
+  async loadThreeMfInfo() {
+    const blocks = [...document.querySelectorAll('.threemf-info-file')];
+    await Promise.all(blocks.map(async (el) => {
+      let html = '';
+      try {
+        const res = await API.get3mfInfo(el.dataset.fileId);
+        html = UI.threeMfInfoBlock(el.dataset.fileName || '', (res && res.info) || {});
+      } catch (e) {
+        html = '';
+      }
+      // The page may have moved on to another model while the file was read.
+      if (!el.isConnected) return;
+      if (html) {
+        el.innerHTML = html;
+        el.style.display = 'block';
+        const panel = document.getElementById('threemf-info-panel');
+        if (panel) panel.style.display = 'block';
+      }
+    }));
   },
 
   switchModelDetailTab(tabName) {

@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 3.6.0 (December 13, 2026): Painted 3MF colors
+### 3.7.0 (December 13, 2026): Painted 3MF colors
 
 - **Painted 3MF colors ([#32](https://github.com/RrrrobertB1992/LayerLoft/pull/32)):** the 3D viewer and the grid previews now show the colors of OrcaSlicer, Bambu Studio and PrusaSlicer 3MF projects: each part in its filament's color, and the colors painted on with the slicer's paint tool. Modifiers, negative parts and support blockers or enforcers are left out because they aren't printed. A project in one filament shows in the viewer's color as before, and the 3MF is never changed.
+
+### 3.6.0 (December 13, 2026): 3MF project info
+
+- **3MF project info ([#30](https://github.com/RrrrobertB1992/LayerLoft/pull/30)):** a model page now shows a **3MF Project Info** panel for each 3MF file, the way G-code details are shown: title, designer, license, copyright, created and modified dates, the program that saved it, and the description as plain text (links and pictures in it are never loaded). The 3MF file is only read, never changed.
 
 ### 3.5.0 (December 13, 2026): Models stand upright
 
