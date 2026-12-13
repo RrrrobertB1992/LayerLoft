@@ -114,7 +114,14 @@ const App = {
     this.checkWhatsNew();
   },
 
+  // Only remembers whether this browser has seen the welcome window, so it shows
+  // once. It is not LayerLoft's version: that comes from package.json, through
+  // publicConfig.version (see appVersion()).
   WHATS_NEW_VERSION: '2.5.0',
+
+  appVersion() {
+    return (this.publicConfig && this.publicConfig.version) || '';
+  },
 
   isFeatureEnabled(key) {
     if (!this.publicConfig) return true;
@@ -193,10 +200,15 @@ const App = {
     try {
       const res = await API.getReleaseNotes().catch(() => ({ notes: [] }));
       this.cachedReleaseNotes = res.notes || [];
-      this.openModal('Welcome to LayerLoft v2.5', UI.whatsNewModal('2.5.0', this.cachedReleaseNotes), 'modal-lg');
+      this.openModal(this.welcomeTitle(), UI.whatsNewModal(this.appVersion(), this.cachedReleaseNotes), 'modal-lg');
     } catch (e) {
-      this.openModal('Welcome to LayerLoft v2.5', UI.whatsNewModal('2.5.0', []), 'modal-lg');
+      this.openModal(this.welcomeTitle(), UI.whatsNewModal(this.appVersion(), []), 'modal-lg');
     }
+  },
+
+  welcomeTitle() {
+    const version = this.appVersion();
+    return version ? `Welcome to LayerLoft v${version}` : 'Welcome to LayerLoft';
   },
 
   switchWhatsNewTab(tab) {

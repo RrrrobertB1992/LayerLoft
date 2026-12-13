@@ -16,13 +16,33 @@ The tech stack is the one the fork started with: Node.js (18 or newer; CI uses 2
 - One branch and one PR per feature. Keep PRs small enough to test one at a time. Do not bundle unrelated changes.
 - A PR may also contain bug fixes, as long as the fix is for something the owner would consider broken, such as the app being hard to start or a screen showing wrong information. Say in the PR description which part is the fix. This does not cover refactors, cleanups or extra features. Bug fixes can be added to a PR the owner has already started testing.
 - Start every branch from a freshly fetched `origin/main`. Do not build on an unmerged branch unless told to.
-- Several PRs may be open at the same time, as long as they do not conflict. Before opening a PR, list the open PRs and the lines each one changes (`gh api repos/RrrrobertB1992/LayerLoft/pulls/<number>/files` shows each file's changed hunks). Do not open the new PR if it changes the same function or the same lines as an open PR, or lines right next to them. Changes in different files, or in different parts of the same file, are fine. Two PRs that both add or change dependencies conflict, because they both change `package.json` and `package-lock.json`. If a change would conflict, tell the owner and wait until the other PR is merged.
+- Several PRs may be open at the same time, as long as they do not conflict. Before opening a PR, list the open PRs and the lines each one changes (`gh api repos/RrrrobertB1992/LayerLoft/pulls/<number>/files` shows each file's changed hunks). Do not open the new PR if it changes the same function or the same lines as an open PR, or lines right next to them. Changes in different files, or in different parts of the same file, are fine. Two PRs that both add or change dependencies conflict, because they both change `package.json` and `package-lock.json`. If a change would conflict, tell the owner and wait until the other PR is merged. The version line and the top of `CHANGELOG.md` are the exception: every PR changes them (see "Version numbers").
 - A feature that needs code from an unmerged PR waits for that PR to be merged, unless the owner asks for it by name. In that case, branch from the other PR's branch and make that branch the new PR's base, so the diff shows only the new work. Start the description with "Depends on #N, merge that first". Give the owner test commands that fetch and check out only the new branch, which already includes the other PR's commits. Say the merge order in the description. The safest order is to merge the new PR first (into the other PR's branch), then the other PR into `main`, so the other PR carries both. If the other PR is merged first, the new PR's base does not move to `main` by itself, unless GitHub deletes the merged branch, and merging the new PR then puts its changes on the old branch, not on `main`. So whenever a PR that others depend on is merged, check the open PRs that are based on its branch, and change each base to `main` before it is merged: `gh api -X PATCH repos/RrrrobertB1992/LayerLoft/pulls/<number> -f base=main`. Changing a base is allowed, but never merge a PR yourself.
 - Check again for conflicts whenever you push more commits to an open PR.
 - Never force-push, rewrite shared history, or delete branches unless asked.
 - Use descriptive branch names and commit messages. Each PR description says what changed, why, and how to test it.
 - The owner is the commit author. The AI tool may be the committer.
 - End every commit message and PR description with a plain line such as `Made with help from Claude` (use the name of the tool you are). Do not add `Co-Authored-By` lines or links to AI conversations or sessions. This repository is public.
+
+## Version numbers
+
+LayerLoft has its own version number, separate from GyroidVault's. Its own line started at 3.0.0, after GyroidVault 2.5.0. The number lives in one place: `"version"` in `package.json`. The About page, the update check, `/healthz`, the public config, the welcome window and the MCP server all read it from there, so never write a version number anywhere else in the code.
+
+Every pull request raises the version once, using [semantic versioning](https://semver.org) (MAJOR.MINOR.PATCH):
+
+- **major** when updating needs the owner to do something, or something they use goes away or works in a way that breaks their setup: a removed feature, setting, environment variable or API route, or a change to how models or data are stored that needs a move, a rebuild or a manual step.
+- **minor** for a new feature or new behavior that works without any action after updating. An automatic database migration that keeps all data is minor, but say in the CHANGELOG entry that an older LayerLoft can't open the database afterwards.
+- **patch** for bug fixes, small UI fixes, and changes to docs, tests, CI or code the owner doesn't see.
+
+When a change is between two kinds, pick the higher one and explain the choice in the PR's "Decisions I made" section.
+
+How to raise it:
+
+1. Run `npm run version:bump -- <patch|minor|major> "Short title"`. It reads the version on `origin/main` (fetch first), raises it, and updates `package.json`, `package-lock.json` and the top of the LayerLoft section in `CHANGELOG.md`. For a PR based on another PR's branch, add `--from origin/<that-branch>`.
+2. Under the new `### X.Y.Z (date): Title` heading in `CHANGELOG.md`, add one `- ` line per change, with a link to the pull request, in the same style as the entries below it. Update the "What's New" section of the README when the change is something the owner will notice.
+3. `npm test` checks that `package.json`, `package-lock.json` and the newest CHANGELOG entry agree. CI also checks that the version is higher than on the branch the PR merges into (`npm run version:check -- --base origin/main` runs the same check locally).
+
+Because every PR changes the version line, two open PRs conflict there, and in the top of `CHANGELOG.md`. That conflict is expected and is not a reason to wait. When one is merged, update the other by merging `origin/main` into its branch (never rebase or force-push). In `CHANGELOG.md` keep both entries, with this PR's own on top; in `package.json` and `package-lock.json` take either version. Then run the bump command again with the same kind. It renumbers this PR's entry instead of adding a second one, and sets the right number in both JSON files.
 
 ## Quality gates
 

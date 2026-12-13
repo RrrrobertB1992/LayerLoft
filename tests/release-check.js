@@ -301,6 +301,66 @@ async function runStaticAndUiChecks() {
     assert(cssContent.includes('.detail-actions .btn{white-space:nowrap'), 'Expected .detail-actions .btn to have white-space:nowrap (Issue #80)');
   });
 
+  await check('Version numbers: package.json, package-lock.json and the newest CHANGELOG.md entry agree, and nothing else hard-codes a version', () => {
+    const { checkVersionFiles } = require(path.join(ROOT_DIR, 'scripts', 'version.js'));
+    const problems = checkVersionFiles(ROOT_DIR);
+    assert(problems.length === 0, `Version files disagree (see "Version numbers" in AGENTS.md): ${problems.join('; ')}`);
+
+    const appVersion = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version;
+    const mcpCode = fs.readFileSync(path.join(ROOT_DIR, 'server/mcp/handler.js'), 'utf8');
+    assert(!/version:\s*'\d+\.\d+\.\d+'/.test(mcpCode), 'The MCP server has its own hard-coded version instead of the one in package.json');
+
+    // The welcome window shows the version it is given, not GyroidVault's 2.5.
+    const welcome = UI.whatsNewModal('9.8.7', []);
+    assert(welcome.includes('9.8.7') && !/LayerLoft 2\.5|v2\.5/.test(welcome), 'The welcome window should show the version it is given and no hard-coded 2.5');
+    const savedConfig = App.publicConfig;
+    App.publicConfig = { version: appVersion };
+    assert(App.appVersion() === appVersion && App.welcomeTitle() === `Welcome to LayerLoft v${appVersion}`, 'The welcome window title should use the version from the public config');
+    App.publicConfig = {};
+    assert(App.welcomeTitle() === 'Welcome to LayerLoft', 'Without a known version the welcome title should leave the number out');
+    App.publicConfig = savedConfig;
+  });
+
+  await check('Version numbers: npm run version:bump works out the next version from the base branch and updates the changelog', () => {
+    const v = require(path.join(ROOT_DIR, 'scripts', 'version.js'));
+    assert(v.bumpVersion('2.5.0', 'major') === '3.0.0', 'major bump');
+    assert(v.bumpVersion('3.0.0', 'minor') === '3.1.0', 'minor bump');
+    assert(v.bumpVersion('3.1.9', 'patch') === '3.1.10', 'patch bump');
+    assert(v.compareVersions('3.0.10', '3.0.9') === 1 && v.compareVersions('3.0.0', '3.0.0') === 0 && v.compareVersions('2.9.9', '3.0.0') === -1, 'compareVersions should compare numerically');
+    let threw = false;
+    try { v.bumpVersion('3.0.0', 'huge'); } catch (e) { threw = true; }
+    assert(threw, 'An unknown bump type should be refused');
+
+    const date = new Date(2026, 11, 13);
+    const base = '# Changelog\n\n## LayerLoft\n\n### 3.0.0 (December 12, 2026): First\n\n- **A:** a\n\n## GyroidVault (before the fork)\n\n### v2.5.0\n\n- old\n';
+    // A new entry goes on top of the LayerLoft section, never into GyroidVault's.
+    const added = v.updateChangelog(base, { newVersion: '3.0.1', baseChangelogText: base, title: 'Fix things', date });
+    assert(added.added && added.text.indexOf('### 3.0.1 (December 13, 2026): Fix things') < added.text.indexOf('### 3.0.0'), 'The new entry should be added above the previous one');
+    const newest = v.newestChangelogEntry(added.text);
+    assert(newest.version === '3.0.1' && newest.bullets === 0, 'A fresh entry has no lines yet, so the check asks for them');
+    // Running the bump again on the same branch (after main moved on and was merged in) renumbers its own entry.
+    const mainMovedOn = base.replace('## LayerLoft\n', '## LayerLoft\n\n### 3.1.0 (December 13, 2026): Other PR\n\n- **B:** b\n');
+    const withLine = mainMovedOn.replace('## LayerLoft\n', '## LayerLoft\n\n### 3.0.1 (December 13, 2026): Fix things\n\n- **Fix:** b\n');
+    const again = v.updateChangelog(withLine, { newVersion: '3.1.1', baseChangelogText: mainMovedOn, title: '', date });
+    assert(!again.added && again.text.includes('### 3.1.1 (December 13, 2026): Fix things') && !again.text.includes('### 3.0.1'), 'Re-running the bump should renumber this branch\'s own entry');
+    assert(v.newestChangelogEntry(again.text).bullets === 1, 'The renumbered entry keeps its lines');
+    threw = false;
+    try { v.updateChangelog(base, { newVersion: '3.0.1', baseChangelogText: base, title: '', date }); } catch (e) { threw = true; }
+    assert(threw, 'A new entry needs a title');
+
+    // checkVersionFiles finds a lockfile or changelog that was left behind.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-version-'));
+    try {
+      fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ version: '3.0.1' }));
+      fs.writeFileSync(path.join(tmp, 'package-lock.json'), JSON.stringify({ version: '3.0.0', packages: { '': { version: '3.0.0' } } }));
+      fs.writeFileSync(path.join(tmp, 'CHANGELOG.md'), base);
+      const found = v.checkVersionFiles(tmp).join('\n');
+      assert(/package-lock\.json says 3\.0\.0/.test(found) && /newest CHANGELOG\.md entry is 3\.0\.0/.test(found), `Expected the stale lockfile and changelog to be reported, got: ${found}`);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   await check('Format filter resets when changing categories or navigating without format param (Issue #76 guard)', () => {
     const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
     assert(appSrc.includes("const activeFormat = params.format || 'all';"), 'renderModels must reset activeFormat to "all" when params.format is omitted');
@@ -3307,6 +3367,8 @@ async function runE2ETests() {
       assert(initRes.status === 200, `Expected 200 for MCP initialize, got ${initRes.status}`);
       assert(initRes.data.result.protocolVersion === '2024-11-05', 'Expected MCP protocolVersion 2024-11-05');
       assert(initRes.data.result.serverInfo.name === 'layerloft-mcp', 'Expected serverInfo.name layerloft-mcp');
+      const appVersion = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version;
+      assert(initRes.data.result.serverInfo.version === appVersion, `MCP serverInfo.version should be ${appVersion} from package.json, got ${initRes.data.result.serverInfo.version}`);
 
       // 2. Discover MCP tools list
       const listToolsRes = await apiReq('/api/mcp', {
