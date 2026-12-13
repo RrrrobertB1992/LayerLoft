@@ -1,0 +1,121 @@
+{
+  "about": "LayerLoft sorting rules. On import, each model's name, main file name and folder names are matched against these keywords. The nearest name wins (model name, then main file, then the folders from the closest outwards); within one name, the rule with the longest matching keyword wins, and on a tie the one higher in the list. The winning rule adds its tags, and every matching tag rule adds its tag. A model no rule matches goes to unsortedCategory. Keywords match whole words, ignoring case, and also match with an s or es added. A keyword with a space matches those words next to each other. Edit this file in your data folder (sorting-rules.json), then use 'Sort Unsorted models' to apply it to models that are still unsorted.",
+  "version": 1,
+  "unsortedCategory": "Unsorted",
+  "rules": [
+    {
+      "category": "Calibration & Test Prints",
+      "tags": ["calibration"],
+      "keywords": ["benchy", "calibration", "calibration cube", "xyz cube", "test print", "torture test", "temp tower", "temperature tower", "retraction test", "overhang test", "bridge test", "bridging test", "tolerance test", "first layer test", "flow test"]
+    },
+    {
+      "category": "3D Printer Parts & Upgrades",
+      "tags": ["printer-parts"],
+      "keywords": ["3d printer", "printer upgrade", "ender", "prusa", "bambu", "voron", "creality", "anycubic", "elegoo", "extruder", "hotend", "hot end", "nozzle", "spool holder", "spool", "filament guide", "filament", "fan duct", "part cooling", "bltouch", "cr touch", "belt tensioner", "print head", "toolhead", "klipper", "mmu", "ams"]
+    },
+    {
+      "category": "Miniatures & Figures",
+      "tags": ["miniature"],
+      "keywords": ["miniature", "mini", "minis", "figurine", "figure", "bust", "statue", "dnd", "d&d", "warhammer", "40k", "28mm", "32mm", "54mm", "75mm", "npc", "monster", "dragon", "orc", "goblin", "elf", "dwarf", "knight", "warrior", "wizard", "skeleton", "undead", "creature", "hero", "villain", "character"]
+    },
+    {
+      "category": "Terrain & Scenery",
+      "tags": ["terrain"],
+      "keywords": ["terrain", "scenery", "dungeon", "dungeon tile", "ruins", "ruin", "diorama", "scatter", "openlock", "dragonlock", "tavern", "battlemap", "wargame terrain", "wargaming"]
+    },
+    {
+      "category": "Tabletop Games & Dice",
+      "tags": ["tabletop"],
+      "keywords": ["dice", "dice tower", "dice tray", "d20", "d12", "d10", "d8", "d6", "d4", "boardgame", "board game", "meeple", "deck box", "card holder", "card box", "game insert", "token holder", "chess", "chess piece", "checkers", "catan", "gloomhaven", "card game"]
+    },
+    {
+      "category": "Cosplay & Props",
+      "tags": ["cosplay"],
+      "keywords": ["cosplay", "prop", "replica", "helmet", "armor", "armour", "gauntlet", "sword", "dagger", "axe", "blaster", "lightsaber", "wand", "shield", "costume", "mask"]
+    },
+    {
+      "category": "Organization & Storage",
+      "tags": ["storage"],
+      "keywords": ["gridfinity", "bin", "drawer", "organizer", "organiser", "storage", "tray", "container", "box", "case", "caddy", "rack", "sorter", "divider", "toolbox", "parts bin"]
+    },
+    {
+      "category": "Tools & Workshop",
+      "tags": ["tool"],
+      "keywords": ["tool", "wrench", "spanner", "clamp", "jig", "vise", "vice", "screwdriver", "caliper", "hex key", "allen key", "drill", "drill guide", "bit holder", "hammer", "pliers", "workshop", "workbench", "sanding", "router", "saw", "measuring", "gauge", "template", "pegboard", "funnel"]
+    },
+    {
+      "category": "Electronics & Enclosures",
+      "tags": ["electronics"],
+      "keywords": ["electronics", "enclosure", "raspberry pi", "raspberry", "rpi", "pi case", "arduino", "esp32", "esp8266", "pcb", "project box", "sensor", "led", "led strip", "power supply", "psu", "battery", "solder", "soldering", "breadboard", "nas", "server rack", "router mount"]
+    },
+    {
+      "category": "Phone & Tech Accessories",
+      "tags": ["tech"],
+      "keywords": ["phone", "iphone", "android", "smartphone", "tablet", "ipad", "laptop", "macbook", "headphone", "headphones", "headset", "earbuds", "airpods", "charger", "charging", "dock", "controller", "gamepad", "joystick", "keyboard", "keycap", "mouse", "monitor", "webcam", "cable clip", "cable holder", "cable management", "usb", "hdmi", "sd card", "switch", "playstation", "xbox", "steam deck"]
+    },
+    {
+      "category": "Jewelry & Wearables",
+      "tags": ["wearable"],
+      "keywords": ["jewelry", "jewellery", "ring", "pendant", "earring", "bracelet", "necklace", "brooch", "watch band", "watch strap", "keychain", "key chain", "keyring", "key ring", "glasses", "sunglasses", "buckle"]
+    },
+    {
+      "category": "Toys & Fun",
+      "tags": ["toy"],
+      "keywords": ["toy", "fidget", "fidget spinner", "spinner", "puzzle", "articulated", "flexi", "print in place", "marble run", "marble", "yoyo", "yo yo", "spinning top", "kids", "slingshot", "catapult", "launcher", "robot", "dinosaur", "dino", "octopus", "axolotl", "animal"]
+    },
+    {
+      "category": "Vehicles & Scale Models",
+      "tags": ["vehicle"],
+      "keywords": ["vehicle", "car", "truck", "tank", "plane", "airplane", "aeroplane", "aircraft", "jet", "helicopter", "drone", "ship", "boat", "submarine", "rocket", "spaceship", "starship", "train", "locomotive", "rc", "scale model", "motorcycle", "bike", "bicycle"]
+    },
+    {
+      "category": "Home Decor & Art",
+      "tags": ["decor"],
+      "keywords": ["decor", "decoration", "vase", "planter", "plant pot", "flower pot", "pot", "lamp", "lampshade", "lamp shade", "light", "lithophane", "sculpture", "ornament", "frame", "picture frame", "photo frame", "wall art", "art", "candle", "candle holder", "christmas", "xmas", "halloween", "easter", "valentine", "bowl", "clock", "sign", "logo", "nameplate", "relief"]
+    },
+    {
+      "category": "Kitchen & Household",
+      "tags": ["household"],
+      "keywords": ["kitchen", "household", "home", "bathroom", "soap", "toothbrush", "towel", "coaster", "cup", "mug", "bottle", "bottle opener", "lid", "jar", "spice", "cookie cutter", "utensil", "knife", "hook", "hanger", "coat hook", "door", "doorstop", "door stop", "handle", "knob", "drawer pull", "shelf", "shelf bracket", "curtain", "blind", "wall mount", "wall hook", "clip", "bag clip", "chip clip", "napkin", "paper towel", "toilet", "sink", "shower", "cleaning", "laundry", "vacuum", "dishwasher", "fridge", "magnet"]
+    },
+    {
+      "category": "Office & Stationery",
+      "tags": ["office"],
+      "keywords": ["office", "desk", "desk organizer", "pen", "pen holder", "pencil", "stationery", "business card", "card stand", "notebook", "bookmark", "book stand", "bookend", "ruler", "stamp", "stencil", "paper clip", "tape dispenser", "label", "name tag", "whiteboard", "calendar"]
+    },
+    {
+      "category": "Garden & Outdoor",
+      "tags": ["outdoor"],
+      "keywords": ["garden", "gardening", "outdoor", "birdhouse", "bird feeder", "feeder", "hose", "hose connector", "sprinkler", "watering", "seed", "greenhouse", "camping", "tent", "tent peg", "hiking", "fishing", "lure", "pool", "patio", "fence", "gate"]
+    },
+    {
+      "category": "Pets",
+      "tags": ["pet"],
+      "keywords": ["pet", "pets", "dog", "puppy", "cat", "kitten", "aquarium", "fish tank", "hamster", "rabbit", "bird toy", "leash", "collar", "pet bowl", "litter"]
+    },
+    {
+      "category": "Mechanical Parts",
+      "tags": ["mechanical"],
+      "keywords": ["gear", "gearbox", "bearing", "hinge", "spring", "pulley", "bolt", "nut", "screw", "washer", "spacer", "coupler", "coupling", "shaft", "axle", "adapter", "bracket", "mount", "standoff", "bushing", "pivot", "linkage", "cam", "sprocket", "thread", "threaded", "knurled", "replacement part", "spare part"]
+    },
+    {
+      "category": "Medical & Accessibility",
+      "tags": ["accessibility"],
+      "keywords": ["accessibility", "assistive", "prosthetic", "prosthesis", "splint", "brace", "pill", "pill box", "pill organizer", "grip aid", "ear saver"]
+    }
+  ],
+  "tagRules": [
+    { "tag": "gridfinity", "keywords": ["gridfinity"] },
+    { "tag": "print-in-place", "keywords": ["print in place", "pip", "printinplace"] },
+    { "tag": "articulated", "keywords": ["articulated", "flexi", "flexible"] },
+    { "tag": "no-supports", "keywords": ["no supports", "supportless", "support free", "supportfree"] },
+    { "tag": "supported", "keywords": ["supported", "presupported", "pre supported"] },
+    { "tag": "multicolor", "keywords": ["multicolor", "multi color", "multicolour", "multi colour", "multi material", "mmu", "ams", "dual color", "two color"] },
+    { "tag": "vase-mode", "keywords": ["vase mode", "spiral vase", "spiralize"] },
+    { "tag": "remix", "keywords": ["remix", "remixed"] },
+    { "tag": "resin", "keywords": ["resin", "sla", "msla", "dlp"] },
+    { "tag": "lithophane", "keywords": ["lithophane"] },
+    { "tag": "wall-mount", "keywords": ["wall mount", "wall mounted", "wallmount"] },
+    { "tag": "parametric", "keywords": ["parametric", "customizable", "customisable", "openscad"] }
+  ]
+}

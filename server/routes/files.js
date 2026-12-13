@@ -323,70 +323,50 @@ router.post('/:id/send-to-printer', authenticate, async (req, res) => {
 });
 
 // ─── Slicer Upload Handler (mounted at /api/upload-slicer) ───────────────────
-const uploadSlicerHandler = [authenticate, upload.single('file'), (req, res) => {
+// A file sent from a slicer is imported into the store like any other upload and
+// sorted by the rules. Sending the same file again finds the model it is already in.
+const uploadSlicerHandler = [authenticate, upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
   try {
     const filename = path.basename(req.file.originalname);
-    const name = path.parse(filename).name;
-    const userId = req.user.id;
-    const safeName = name.replace(/[<>:"/\\|?*]/g, '').trim() || `model_${Date.now()}`;
-    const libPath = path.join(LIBRARY_PATH, safeName);
-    if (!path.resolve(libPath).startsWith(path.resolve(LIBRARY_PATH))) {
-      return res.status(400).json({ error: 'Invalid library destination' });
+    if (looksExecutable(req.file.path)) {
+      console.error(`[SECURITY] Blocked slicer upload of ${filename}: executable magic bytes`);
+      return res.status(400).json({ error: 'This file can not be imported' });
     }
-    if (!fs.existsSync(libPath)) fs.mkdirSync(libPath, { recursive: true });
-
-    let finalDest = path.join(libPath, filename);
-    let counter = 1;
-    while (fs.existsSync(finalDest)) {
-      const ext = path.extname(filename);
-      const base = path.basename(filename, ext);
-      finalDest = path.join(libPath, `${base}_${counter}${ext}`);
-      counter++;
-    }
-    if (!path.resolve(finalDest).startsWith(path.resolve(LIBRARY_PATH))) {
-      return res.status(400).json({ error: 'Invalid file destination' });
-    }
-    fs.copyFileSync(req.file.path, finalDest);
-    try { fs.unlinkSync(req.file.path); } catch (e) {}
-
-    // Extract metadata & thumbnail
-    const fileType = getFileType(filename);
-    const size = fs.statSync(finalDest).size;
-    let metadata = null;
-    let thumbnail = null;
-
-    if (fileType === 'gcode') {
-      const { parseGcodeMetadata, extractGcodeThumbnail } = require('../utils/gcode');
-      const meta = parseGcodeMetadata(finalDest);
-      if (meta) metadata = JSON.stringify(meta);
-      thumbnail = extractGcodeThumbnail(finalDest, UPLOADS_DIR);
-    } else if (fileType === '3mf') {
-      const { extract3mfThumbnail } = require('../utils/3mf');
-      thumbnail = extract3mfThumbnail(finalDest, UPLOADS_DIR);
-    } else if (fileType === 'f3d') {
-      const { extractF3dThumbnail } = require('../utils/f3d');
-      thumbnail = extractF3dThumbnail(finalDest, UPLOADS_DIR);
-    }
-
-    // Create new model
-    const r = run('INSERT INTO models (name, user_id, library_path, thumbnail) VALUES (?, ?, ?, ?)',
-      [name, userId, libPath, thumbnail]);
-    const modelId = r.lastId;
-
-    const rFile = run('INSERT INTO files (model_id, filename, original_name, file_size, file_type, metadata, library_path, thumbnail) VALUES (?,?,?,?,?,?,?,?)',
-      [modelId, path.basename(finalDest), filename, size, fileType, metadata, finalDest, thumbnail]);
-    
-    if (fileType === 'stl' || fileType === '3mf') {
-      run('UPDATE models SET preview_file_id=? WHERE id=?', [rFile.lastId, modelId]);
-    }
-      
-    res.status(201).json({ success: true, model_id: modelId, message: 'Uploaded successfully' });
+    const store = require('../utils/store');
+    const result = await store.importModel({
+      name: path.parse(filename).name,
+      files: [{ path: req.file.path, relPath: filename }],
+      userId: req.user.id,
+      source: { kind: 'slicer', names: [filename] }
+    });
+    res.status(result.status === 'imported' ? 201 : 200).json({
+      success: true,
+      status: result.status,
+      model_id: result.modelId,
+      name: result.name,
+      message: result.status === 'imported' ? 'Uploaded successfully' : `Already in your library as "${result.name}"`
+    });
   } catch (e) {
-    console.error(e);
-    res.status(500).json({ error: 'Failed to process slicer upload' });
+    console.error('Slicer upload failed:', e);
+    res.status(400).json({ error: e.message || 'Failed to process slicer upload' });
+  } finally {
+    fs.promises.unlink(req.file.path).catch(() => {});
   }
 }];
+
+function looksExecutable(filePath) {
+  try {
+    const buffer = Buffer.alloc(4);
+    const fd = fs.openSync(filePath, 'r');
+    fs.readSync(fd, buffer, 0, 4, 0);
+    fs.closeSync(fd);
+    const hex = buffer.toString('hex').toUpperCase();
+    return hex.startsWith('4D5A') || hex.startsWith('7F454C46') || hex.startsWith('2321');
+  } catch (e) {
+    return false;
+  }
+}
 
 module.exports = {
   router,

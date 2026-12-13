@@ -8,7 +8,7 @@ const cookieParser = require('cookie-parser');
 const jwt = require('jsonwebtoken');
 
 // Centralized configuration and logging
-const { PORT, UPLOADS_DIR, LIBRARY_PATH, STORE_PATH } = require('./config');
+const { PORT, UPLOADS_DIR, LIBRARY_PATH, STORE_PATH, USE_LIBRARY_FOLDER } = require('./config');
 const logger = require('./utils/logger');
 
 // Global unhandled error logging for Docker / Unraid visibility
@@ -21,6 +21,7 @@ process.on('unhandledRejection', (reason, promise) => {
 
 // Database & Middleware
 const { initDatabase, get, saveDb } = require('./database');
+const serverLock = require('./utils/serverLock');
 const { setUploadsDir } = require('./middleware/upload');
 const { getJwtSecret } = require('./middleware/auth');
 const { apiLimiter } = require('./middleware/rateLimit');
@@ -202,12 +203,14 @@ app.use((err, req, res, next) => {
     process.exit(1);
   }
   setUploadsDir(UPLOADS_DIR);
+  serverLock.claim();
 
   // Graceful shutdown handling
   const shutdown = () => {
     logger.info('System', 'Shutting down server, saving database...');
     stopBackgroundServices();
     saveDb(true);
+    serverLock.release();
     process.exit(0);
   };
   process.on('SIGINT', shutdown);
@@ -216,8 +219,10 @@ app.use((err, req, res, next) => {
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     logger.info('System', `LayerLoft running on http://0.0.0.0:${PORT}`);
-    logger.info('System', `Active library storage path: ${LIBRARY_PATH}`);
-    logger.info('System', `Hash store path: ${STORE_PATH}`);
+    logger.info('System', `Model store: ${STORE_PATH}`);
+    logger.info('System', USE_LIBRARY_FOLDER
+      ? `Library folder (scanned, USE_LIBRARY_FOLDER=true): ${LIBRARY_PATH}`
+      : `Library folder scanning is off. Models still in ${LIBRARY_PATH} are read from there until they are copied into the store.`);
     startBackgroundServices();
   });
 
