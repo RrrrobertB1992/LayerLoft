@@ -2638,6 +2638,74 @@ const App = {
     }, 1500);
   },
 
+  // ─── Library check of the store ───────────────────────────────────────
+  libraryCheckTimer: null,
+  libraryCheckStatus: null,
+
+  /** Shows the last library check on the System & Storage page, if it is open. */
+  async refreshLibraryCheck() {
+    let status;
+    try { status = await API.getStoreCheck(); } catch (e) { return null; }
+    this.libraryCheckStatus = status;
+    const box = document.getElementById('store-check-info');
+    if (box) box.innerHTML = UI.storeCheckInfo(status);
+    const btn = document.getElementById('store-check-btn');
+    if (btn) btn.disabled = !!status.running;
+    if (status.running) this.monitorLibraryCheck();
+    return status;
+  },
+
+  async checkLibrary() {
+    try {
+      await API.startStoreCheck();
+    } catch (err) {
+      if (err.status !== 409) { this.toast('The library check could not start: ' + err.message, 'error'); return; }
+    }
+    this.toast('Checking the library…');
+    this.monitorLibraryCheck(true);
+  },
+
+  monitorLibraryCheck(announce = false) {
+    if (this.libraryCheckTimer) return;
+    const toolbarBtn = document.getElementById('check-library-btn');
+    if (toolbarBtn) toolbarBtn.disabled = true;
+    const tick = async () => {
+      const status = await this.refreshLibraryCheck();
+      if (!status || status.running) return;
+      clearInterval(this.libraryCheckTimer);
+      this.libraryCheckTimer = null;
+      const btn = document.getElementById('check-library-btn');
+      if (btn) btn.disabled = false;
+      const r = status.report;
+      if (!announce || !r) return;
+      if (r.error) { this.toast('The library check failed: ' + r.error, 'error'); return; }
+      const c = r.counts;
+      const found = c.missingFiles + c.modelsMissingFolder + c.notInLibrary + c.strayFiles + c.unknownEntries + c.brokenMeta;
+      this.toast(found
+        ? `Library check found ${found} thing${found === 1 ? '' : 's'} to look at. Details are in Settings, System & Storage.`
+        : `✓ Library check: all ${r.models} models are complete in the store.`, found ? 'error' : undefined);
+    };
+    this.libraryCheckTimer = setInterval(tick, 1000);
+    tick();
+  },
+
+  /** Adds models from the last check's "in the store but not in the library" list back. */
+  async addBackToLibrary(hash) {
+    const listed = (this.libraryCheckStatus && this.libraryCheckStatus.report && this.libraryCheckStatus.report.notInLibrary) || [];
+    const hashes = hash ? [hash] : listed.map(n => n.hash);
+    if (!hashes.length) return;
+    try {
+      const res = await API.addBackToLibrary(hashes);
+      const added = res.added.length;
+      this.toast(added
+        ? `Added ${added} model${added === 1 ? '' : 's'} back to the library.${res.skipped.length ? ` ${res.skipped.length} skipped.` : ''}`
+        : `Nothing was added: ${res.skipped.map(s => s.reason).join(', ')}`, added ? undefined : 'error');
+      await this.refreshLibraryCheck();
+    } catch (err) {
+      this.toast('Adding back failed: ' + err.message, 'error');
+    }
+  },
+
   // ─── Folder / USB import ──────────────────────────────────────────────
   folderImportTimer: null,
   sortingRules: null,
@@ -3028,6 +3096,7 @@ const App = {
           API.getStorageInfo()
             .then(info => { const el = document.getElementById('system-storage-info'); if (el) el.innerHTML = UI.storageInfo(info); })
             .catch(err => { const el = document.getElementById('system-storage-info'); if (el) el.innerHTML = UI.storageInfo({ error: err.message || 'unknown error' }); });
+          this.refreshLibraryCheck();
         } else if (tab === 'mcp') {
           content.innerHTML = `
             <div class="glass-panel">

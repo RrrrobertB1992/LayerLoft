@@ -1252,6 +1252,10 @@ const UI = {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><polyline points="12 11 12 17"></polyline><polyline points="9 14 12 17 15 14"></polyline></svg>
           Import Folder
         </button>
+        <button class="btn btn-secondary btn-sm" id="check-library-btn" onclick="App.checkLibrary()" title="Check that every file in LayerLoft's library is still in the store" style="${App.publicConfig && App.publicConfig.library_folder ? 'display:none' : ''}">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          Check Library
+        </button>
         <button class="btn btn-primary btn-sm" id="scan-btn" onclick="App.handleScanLibrary()" style="${App.publicConfig && App.publicConfig.library_folder ? '' : 'display:none'}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
           Scan Library
@@ -1923,6 +1927,48 @@ const UI = {
       </div>`;
   },
 
+  /** The last library check of the store, for the System & Storage page. */
+  storeCheckInfo(status) {
+    const muted = (text) => `<div style="font-size:0.8rem;color:var(--text-muted)">${text}</div>`;
+    if (!status) return muted('Reading the last check…');
+    if (status.running) return muted('Checking the library…');
+    const r = status.report;
+    if (!r) return muted('No check has run since LayerLoft started. Press Check Now to run one.');
+    const when = r.finishedAt ? new Date(r.finishedAt).toLocaleString() : '';
+    if (r.error) return muted(`The last check (${this.escapeHtml(when)}) could not finish: ${this.escapeHtml(r.error)}`);
+    const c = r.counts || {};
+    const total = (c.missingFiles || 0) + (c.modelsMissingFolder || 0) + (c.notInLibrary || 0) + (c.strayFiles || 0) + (c.unknownEntries || 0) + (c.brokenMeta || 0);
+    const head = `<div style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:8px">Last check ${this.escapeHtml(when)}: ${r.models} model${r.models === 1 ? '' : 's'}, ${r.filesChecked} file${r.filesChecked === 1 ? '' : 's'}.</div>`;
+    if (!total) return head + `<div style="font-size:0.85rem;color:var(--success)">✓ Every file in the library is in the store, and the store holds nothing else.</div>`;
+    const SHOW = 20;
+    const section = (title, desc, count, items, render) => {
+      if (!count) return '';
+      const more = count > Math.min(items.length, SHOW) ? `<li style="color:var(--text-muted)">and ${count - Math.min(items.length, SHOW)} more</li>` : '';
+      return `<div style="margin-top:10px">
+        <div style="font-weight:600;font-size:0.85rem;color:var(--text-primary)">${title} (${count})</div>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin:2px 0 4px">${desc}</div>
+        <ul style="margin:0;padding-left:18px;font-size:0.8rem;color:var(--text-secondary)">${items.slice(0, SHOW).map(render).join('')}${more}</ul>
+      </div>`;
+    };
+    const modelLink = (id, name) => `<a href="#/models/${Number(id)}">${this.escapeHtml(name)}</a>`;
+    const code = (p) => `<code>${this.escapeHtml(p)}</code>`;
+    const notIn = r.notInLibrary || [];
+    return head
+      + section('Missing files', 'The library lists these files, but they are gone from the store. Restore them from a backup of the store folder.', c.missingFiles, r.missingFiles || [],
+        f => `<li>${modelLink(f.modelId, f.modelName)}: ${this.escapeHtml(f.file)}</li>`)
+      + section('Models with no folder', 'The whole store folder of these models is gone. Restore it from a backup of the store folder.', c.modelsMissingFolder, r.modelsMissingFolder || [],
+        m => `<li>${modelLink(m.modelId, m.name)}</li>`)
+      + section('In the store but not in the library', 'Usually models that were removed from LayerLoft but kept on disk, or ones the database lost. Add them back to show them in the library again.', c.notInLibrary, notIn,
+        n => `<li>${this.escapeHtml(n.name)}${n.category ? ` (${this.escapeHtml(n.category)})` : ''}, ${n.files} file${n.files === 1 ? '' : 's'} <button type="button" class="btn btn-ghost btn-xs" onclick="App.addBackToLibrary('${n.hash}')">Add back</button></li>`)
+      + (notIn.length > 1 ? `<button type="button" class="btn btn-secondary btn-xs" style="margin-top:6px" onclick="App.addBackToLibrary()">Add all ${notIn.length} back</button>` : '')
+      + section('Files added by hand', 'These files are inside a model\'s store folder, but the library doesn\'t list them, so LayerLoft ignores them. Add files with Upload on the model\'s page instead.', c.strayFiles, r.strayFiles || [],
+        f => `<li>${modelLink(f.modelId, f.modelName)}: ${code(f.path)}</li>`)
+      + section('Other things in the store', 'These are not LayerLoft model folders, so LayerLoft ignores them.', c.unknownEntries, r.unknownEntries || [],
+        e => `<li>${code(e.path)}${e.reason ? ` (${this.escapeHtml(e.reason)})` : ''}</li>`)
+      + section('Unreadable meta.json', 'LayerLoft cannot read these model descriptions, so a rebuild would skip them.', c.brokenMeta, r.brokenMeta || [],
+        e => `<li>${code(e.path)}: ${this.escapeHtml(e.error)}</li>`);
+  },
+
   systemSettingsForm(config = {}) {
     config = config || {};
     const currentScanMode = config.scan_grouping_mode || 'folder';
@@ -1936,9 +1982,21 @@ const UI = {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             Model Store & Import
           </h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">LayerLoft keeps its own copy of every model in its store. Uploads, slicer sends and Import Folder copy models there and sort them automatically. The folders you import from are only read, never changed.</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">The store is LayerLoft's library: it keeps its own copy of every model there and manages the folder itself. Uploads, slicer sends and Import Folder copy models there and sort them automatically. The folders you import from are only read, never changed.</p>
 
           <div id="system-storage-info" style="margin-bottom: 16px;">${this.storageInfo(null)}</div>
+
+          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px; margin-bottom: 16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Library Check</div>
+              <button type="button" class="btn btn-secondary btn-sm" id="store-check-btn" onclick="App.checkLibrary()">Check Now</button>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 10px;">Compares LayerLoft's library with the store: files that went missing, models that are in the store but not in the library, and files added to the store by hand. It only reports; nothing is deleted or changed.</div>
+            <div id="store-check-info">${this.storeCheckInfo(null)}</div>
+            <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin: 12px 0 4px;">Library Check Interval (Hours)</label>
+            <input type="number" name="store_check_interval" value="${config.store_check_interval !== undefined && config.store_check_interval !== '' ? this.escapeHtml(config.store_check_interval) : 24}" min="0" max="168" class="form-input" style="width: 100%; max-width: 240px;">
+            <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">How often LayerLoft checks the store by itself. Set to 0 to disable (lets NAS/HDDs spin down). Default is 24h.</span>
+          </div>
 
           <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Import Folder Grouping</label>
           <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 8px;">How <strong>Import Folder</strong> turns the files in the folder you import into models${libraryFolderOn ? ', and how the library folder is scanned' : ''}.</span>
@@ -1971,13 +2029,13 @@ const UI = {
           <div style="${libraryFolderOn ? '' : 'display:none'}">
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 14px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px;">
-              <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Auto-Scan Interval (Hours)</label>
+              <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Library Folder Scan Interval (Hours)</label>
               <input type="number" name="auto_scan_interval" value="${config.auto_scan_interval !== undefined ? config.auto_scan_interval : 24}" min="0" max="168" class="form-input" style="width: 100%; margin-top: 6px;">
               <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Periodically scan the library folder for new files & folders. Set to 0 to disable. Default is 24h.</span>
             </div>
 
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px;">
-              <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Auto-Sync Interval (Hours)</label>
+              <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Library Folder Sync Interval (Hours)</label>
               <input type="number" name="auto_sync_interval" value="${config.auto_sync_interval !== undefined ? config.auto_sync_interval : 1}" min="0" max="168" class="form-input" style="width: 100%; margin-top: 6px;">
               <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Check the library folder against the disk & remove entries for deleted files. Set to 0 to disable (spins down NAS/HDDs). Default is 1h.</span>
             </div>

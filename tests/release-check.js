@@ -217,6 +217,14 @@ async function runStaticAndUiChecks() {
       ['UI.storageInfo (loading)', () => UI.storageInfo(null)],
       ['UI.storageInfo', () => UI.storageInfo({ store_path: '/srv/store', data_dir: '/srv/data', database_bytes: 4096, library_folder: false, library_path: null, store: { models: 2, files: 7, bytes: 123456 } })],
       ['UI.storageInfo (error)', () => UI.storageInfo({ error: 'Forbidden' })],
+      ['UI.storeCheckInfo (loading)', () => UI.storeCheckInfo(null)],
+      ['UI.storeCheckInfo (running)', () => UI.storeCheckInfo({ running: true, report: null })],
+      ['UI.storeCheckInfo (none yet)', () => UI.storeCheckInfo({ running: false, report: null })],
+      ['UI.storeCheckInfo', () => UI.storeCheckInfo({ running: false, report: { finishedAt: '2026-12-13T01:00:00Z', models: 3, filesChecked: 9,
+        counts: { missingFiles: 1, modelsMissingFolder: 1, notInLibrary: 2, strayFiles: 1, unknownEntries: 1, brokenMeta: 1 },
+        missingFiles: [{ fileId: 1, modelId: 2, modelName: 'Bin <b>', file: 'bin.png' }], modelsMissingFolder: [{ modelId: 3, name: 'Hook' }],
+        notInLibrary: [{ hash: 'a'.repeat(64), name: 'Cone', category: 'Toys', files: 2 }, { hash: 'b'.repeat(64), name: 'Vase', category: null, files: 1 }],
+        strayFiles: [{ modelId: 2, modelName: 'Bin', path: 'ab/x/files/y.stl' }], unknownEntries: [{ path: 'stuff' }], brokenMeta: [{ path: 'cd/z', error: 'bad JSON' }] } })],
       ['UI.aboutSection', () => UI.aboutSection({ currentVersion: '2.5.0' })],
       ['UI.securitySettingsForm', () => UI.securitySettingsForm({ private_instance: 'false', open_registration: 'false' })],
       ['UI.maintenanceSettingsForm', () => UI.maintenanceSettingsForm()],
@@ -1792,6 +1800,88 @@ async function runStoreOnlyTests() {
       assert(hook && hook.content_hash === sha256(oldHook), 'Desk Hook was not restored');
       const d = (await api(`/api/models/${hook.id}`)).data;
       assert(d.files.length === 3 && d.tags.some(t => t.name === 'keepme'), `Restored Desk Hook is incomplete: ${d.files.length} files, tags ${JSON.stringify(d.tags)}`);
+    });
+
+    // ─── Library check: the store is LayerLoft's own library ─────────────
+    const runLibraryCheck = async () => {
+      const start = await api('/api/store/check', { method: 'POST' });
+      assert(start.status === 202, `Library check did not start: ${start.status} ${JSON.stringify(start.data)}`);
+      for (let i = 0; i < 100; i++) {
+        const st = await api('/api/store/check');
+        if (!st.data.running) {
+          assert(st.data.report && !st.data.report.error, `Library check failed: ${JSON.stringify(st.data.report)}`);
+          return st.data.report;
+        }
+        await new Promise(r => setTimeout(r, 100));
+      }
+      throw new Error('Library check did not finish');
+    };
+    const hookHash = sha256(oldHook);
+
+    await check('Library check: a store that matches the library reports nothing and changes nothing', async () => {
+      const before = snapshotTree(storeDir);
+      const report = await runLibraryCheck();
+      const stored = (await api('/api/models?limit=500')).data.models.filter(m => m.content_hash).length;
+      assert(report.models >= stored && stored > 0 && report.filesChecked > 0, `Expected ${stored} models checked: ${JSON.stringify(report)}`);
+      const found = Object.values(report.counts).reduce((a, b) => a + b, 0);
+      assert(found === 0, `A clean store reported problems: ${JSON.stringify(report.counts)} ${JSON.stringify(report).slice(0, 600)}`);
+      assert(JSON.stringify(snapshotTree(storeDir)) === JSON.stringify(before), 'The check changed something in the store');
+    });
+
+    let missingName;
+    await check('Library check: reports a missing file, a model kept on disk, files added by hand and a stranger folder, and changes nothing', async () => {
+      const models = (await api('/api/models?limit=500')).data.models;
+      const bin = models.find(m => m.content_hash === binHash);
+      const hook = models.find(m => m.content_hash === hookHash);
+      assert(bin && hook, 'Drawer Bin and Desk Hook should be in the library');
+      const binDetail = (await api(`/api/models/${bin.id}`)).data;
+      const extra = binDetail.files.find(f => !/\.stl$/i.test(f.original_name) && !f.is_archive_entry);
+      assert(extra, `Drawer Bin has no extra file to remove: ${JSON.stringify(binDetail.files.map(f => f.original_name))}`);
+      missingName = extra.original_name;
+      fs.unlinkSync(extra.library_path);
+      fs.writeFileSync(path.join(hashDir(binHash), 'files', 'by-hand.stl'), makeStl('by-hand', 2));
+      fs.mkdirSync(path.join(storeDir, 'my-own-folder'), { recursive: true });
+      fs.writeFileSync(path.join(storeDir, 'my-own-folder', 'dropped.stl'), makeStl('dropped', 3));
+      const del = await api(`/api/models/${hook.id}?deleteDisk=false`, { method: 'DELETE' });
+      assert(del.status === 200, `Removing Desk Hook from the app failed: ${del.status}`);
+      const count = (await api('/api/models?limit=500')).data.models.length;
+
+      const before = snapshotTree(storeDir);
+      const report = await runLibraryCheck();
+      assert(JSON.stringify(snapshotTree(storeDir)) === JSON.stringify(before), 'The check changed something in the store');
+      assert(report.counts.missingFiles === 1 && report.missingFiles[0].file === missingName && report.missingFiles[0].modelId === bin.id, `Missing file not reported: ${JSON.stringify(report.missingFiles)}`);
+      assert(report.counts.notInLibrary === 1 && report.notInLibrary[0].hash === hookHash && report.notInLibrary[0].name === 'Desk Hook', `Model kept on disk not reported: ${JSON.stringify(report.notInLibrary)}`);
+      assert(report.strayFiles.some(f => f.path.endsWith('/files/by-hand.stl') && f.modelId === bin.id), `File added by hand not reported: ${JSON.stringify(report.strayFiles)}`);
+      assert(report.unknownEntries.some(e => e.path === 'my-own-folder'), `Stranger folder not reported: ${JSON.stringify(report.unknownEntries)}`);
+      assert(report.counts.modelsMissingFolder === 0 && report.counts.brokenMeta === 0, `Unexpected findings: ${JSON.stringify(report.counts)}`);
+      // Nothing was imported from the files added by hand, and the missing file is still listed.
+      assert((await api('/api/models?limit=500')).data.models.length === count, 'The check added or removed models');
+      const after = (await api(`/api/models/${bin.id}`)).data;
+      assert(after.files.some(f => f.original_name === missingName), 'The check removed the missing file from the library');
+      assert(!after.files.some(f => f.original_name.endsWith('by-hand.stl')), 'The check added a file someone put in by hand');
+    });
+
+    await check('Library check: "Add back" restores a model kept on disk from meta.json, only on request and only once', async () => {
+      assert((await fetch(`${base}/api/store/check/add-back`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: [hookHash] }) })).status === 401, 'Anonymous add-back was not refused');
+      assert((await api('/api/store/check/add-back', { method: 'POST', body: { hashes: [] } })).status === 400, 'An empty list was not refused');
+      const res = await api('/api/store/check/add-back', { method: 'POST', body: { hashes: [hookHash, 'not-a-hash', binHash] } });
+      assert(res.status === 200 && res.data.added.length === 1 && res.data.added[0].hash === hookHash, `Desk Hook was not added back: ${JSON.stringify(res.data)}`);
+      assert(res.data.skipped.some(s => s.hash === binHash && /already/.test(s.reason)) && res.data.skipped.some(s => s.hash === 'not-a-hash'), `Wrong skips: ${JSON.stringify(res.data.skipped)}`);
+      const d = (await api(`/api/models/${res.data.added[0].modelId}`)).data;
+      assert(d.name === 'Desk Hook' && d.files.length === 3, `Added-back model is incomplete: ${d.name}, ${d.files && d.files.length} files`);
+      const st = (await api('/api/store/check')).data;
+      assert(!st.report.notInLibrary.some(n => n.hash === hookHash) && st.report.counts.notInLibrary === 0, 'The report still lists the model that was added back');
+      const again = await api('/api/store/check/add-back', { method: 'POST', body: { hashes: [hookHash] } });
+      assert(again.data.added.length === 0, 'A model was added twice');
+    });
+
+    await check('Library check: the interval is saved with the system settings, and 0 turns it off', async () => {
+      assert((await api('/api/store/check')).data.interval_hours === 24, 'The default interval should be 24 hours');
+      assert((await api('/api/settings/system', { method: 'POST', body: { store_check_interval: '0' } })).status === 200, 'Saving the interval failed');
+      assert((await api('/api/store/check')).data.interval_hours === 0, 'An interval of 0 should turn the check off');
+      await api('/api/settings/system', { method: 'POST', body: { store_check_interval: '12' } });
+      assert((await api('/api/store/check')).data.interval_hours === 12, 'The interval was not saved');
+      assert((await api('/api/settings/system')).data.store_check_interval === '12', 'The settings API does not return the interval');
     });
   } finally {
     await server.stop();
