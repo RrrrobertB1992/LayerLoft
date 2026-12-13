@@ -1035,12 +1035,26 @@ router.put('/:id/projects', authenticate, (req, res) => {
     const { project_ids } = req.body;
     if (!Array.isArray(project_ids)) return res.status(400).json({ error: 'project_ids array required' });
 
-    // Remove existing assignments
-    run('DELETE FROM project_models WHERE model_id=?', [modelId]);
-
-    // Insert new assignments
-    for (const pid of project_ids) {
-      run('INSERT OR IGNORE INTO project_models (project_id, model_id) VALUES (?, ?)', [Number(pid), modelId]);
+    // Only the collections this user may change are touched: the model stays in
+    // other people's collections (which they may not even see), and is not added to them.
+    const isAdmin = req.user.role === 'admin';
+    const mayChange = pid => {
+      const p = get('SELECT user_id FROM projects WHERE id=?', [Number(pid)]);
+      return !!p && (isAdmin || p.user_id === req.user.id);
+    };
+    const current = all('SELECT project_id FROM project_models WHERE model_id=?', [modelId]).map(r => r.project_id);
+    const wanted = new Set(project_ids.map(Number));
+    for (const pid of current) {
+      if (!wanted.has(pid) && mayChange(pid)) run('DELETE FROM project_models WHERE project_id=? AND model_id=?', [pid, modelId]);
+    }
+    const refused = [];
+    for (const pid of wanted) {
+      if (current.includes(pid)) continue;
+      if (mayChange(pid)) run('INSERT OR IGNORE INTO project_models (project_id, model_id) VALUES (?, ?)', [pid, modelId]);
+      else refused.push(pid);
+    }
+    if (refused.length) {
+      return res.status(403).json({ error: 'Only the owner of a collection or an admin can add models to it', project_ids: refused });
     }
 
     const updatedProjects = all('SELECT p.id, p.name, p.visibility FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=?', [modelId]);

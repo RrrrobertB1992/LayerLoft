@@ -1192,7 +1192,7 @@ const App = {
   },
 
   async openBulkAddToCollection() {
-    const projects = await API.getProjects();
+    const projects = (await API.getProjects()).filter(p => UI.canEditCollection(p));
     this.openModal('Add to Collection', UI.bulkCollectionForm(projects));
   },
   async handleBulkAddToCollectionSubmit(e) {
@@ -2250,7 +2250,7 @@ const App = {
     if (!this.selectedCollectionModelIds?.length) return;
     try {
       const projects = await API.getProjects();
-      const otherProjects = projects.filter(p => p.id !== Number(currentProjectId));
+      const otherProjects = projects.filter(p => p.id !== Number(currentProjectId) && UI.canEditCollection(p));
       if (!otherProjects.length) {
         this.toast('No other collections found to copy to', 'error');
         return;
@@ -2355,7 +2355,8 @@ const App = {
     try {
       const [model, projects] = await Promise.all([API.getModel(modelId), API.getProjects()]);
       const selectedIds = (model.projects || []).map(p => p.id);
-      this.openModal('Manage Collections', UI.collectionSelectForm(projects, selectedIds, modelId));
+      // Only collections this user may change are listed; the model stays in any others.
+      this.openModal('Manage Collections', UI.collectionSelectForm(projects.filter(p => UI.canEditCollection(p)), selectedIds, modelId));
     } catch (e) {
       this.toast('Failed to load collections: ' + e.message, 'error');
     }
