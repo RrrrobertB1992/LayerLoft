@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 3.1.0 (December 13, 2026): OBJ colors from .mtl files
 
-- **OBJ colors ([#28](https://github.com/RrrrobertB1992/LayerLoft/pull/28)):** `.mtl` files are kept with a model: uploads and New Model take them, Import Folder brings them along with their OBJ, and a `.mtl` inside a ZIP is listed. The grid preview and the 3D viewer show an OBJ's colors from the `.mtl` it names with `mtllib`, or else from the `.mtl` with the same file name (`cube.obj` and `cube.mtl`), so files that were renamed or uploaded together in bulk still match. Only the colors are used, not texture pictures. An OBJ without its `.mtl` still shows in the viewer color. A `.mtl` file alone is not a model.
+- **OBJ colors ([#28](https://github.com/RrrrobertB1992/LayerLoft/pull/28)):** `.mtl` files are kept with a model: uploads and New Model take them, Import Folder brings them along with their OBJ, and a `.mtl` inside a ZIP is listed. The grid preview and the 3D viewer show an OBJ's colors from the `.mtl` it names with `mtllib`, or else from the `.mtl` with the same file name (`cube.obj` and `cube.mtl`), so files that were renamed or uploaded together in bulk still match. Import Folder names a loose model after its model file, not after a `.mtl` or picture whose name differs only in upper or lower case. Only the colors are used, not texture pictures. An OBJ without its `.mtl` still shows in the viewer color. A `.mtl` file alone is not a model.
 
 ### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
 
