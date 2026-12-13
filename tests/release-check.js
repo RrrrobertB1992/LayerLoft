@@ -1095,6 +1095,28 @@ async function runMigrationTests() {
     assert(Buffer.compare(before, Buffer.from(db.export())) === 0, 'Second run should not change the database');
   });
 
+  await check('Migrations: migration 4 removes GyroidVault\'s empty default categories and keeps the rest', () => {
+    const db = buildLegacyDb();
+    // GyroidVault's six seeded categories, as an older database has them
+    for (const [name, color] of migrationsMod.GYROIDVAULT_DEFAULT_CATEGORIES) {
+      db.run('INSERT INTO categories (name, color) VALUES (?, ?)', [name, color]);
+    }
+    const figurinesId = db.exec("SELECT id FROM categories WHERE name='Figurines'")[0].values[0][0];
+    db.run("INSERT INTO models (name, category_id) VALUES ('Dragon', ?)", [figurinesId]); // Figurines holds a model
+    db.run("UPDATE categories SET color = '#ff0000' WHERE name = 'Tools'"); // Tools was recoloured by the owner
+    db.run("INSERT INTO categories (name, color) VALUES ('Miniatures & Figures', '#8b5cf6')"); // a sorting category, empty
+    runMigrations(db);
+    const names = db.exec('SELECT name FROM categories ORDER BY name')[0].values.map(r => r[0]);
+    for (const gone of ['Functional', 'Decorative', 'Mechanical', 'Other']) {
+      assert(!names.includes(gone), `Empty default category "${gone}" should be removed: ${JSON.stringify(names)}`);
+    }
+    for (const kept of ['Figurines', 'Tools', 'Legacy Tools', 'Miniatures & Figures']) {
+      assert(names.includes(kept), `"${kept}" should be kept: ${JSON.stringify(names)}`);
+    }
+    assert(count(db, `SELECT COUNT(*) FROM models WHERE name='Dragon' AND category_id=${figurinesId}`) === 1, 'The Figurines model lost its category');
+    assert(count(db, "SELECT COUNT(*) FROM models WHERE name='Legacy Wrench' AND category_id=1") === 1, 'Legacy model lost its category');
+  });
+
   await check('Migrations: a failing migration is rolled back, recorded nowhere, and stops later ones', () => {
     const db = buildLegacyDb();
     runMigrations(db);
@@ -2732,6 +2754,18 @@ async function runE2ETests() {
       assert(getRes.status === 200, 'Failed to fetch model created by slicer upload');
       assert(getRes.data.files && getRes.data.files.length >= 1, 'No files associated with slicer model');
       assert(getRes.data.files[0].file_type === 'gcode', `Expected slicer file type "gcode", got ${getRes.data.files[0].file_type}`);
+    });
+
+    await check('A new library starts without GyroidVault\'s six default categories, but with the default materials', async () => {
+      const cats = await apiReq('/api/categories', { session: adminSession });
+      assert(cats.status === 200, `Category list failed: ${cats.status}`);
+      const names = cats.data.map(c => c.name);
+      for (const old of ['Functional', 'Decorative', 'Mechanical', 'Figurines', 'Tools', 'Other']) {
+        assert(!names.includes(old), `"${old}" should no longer be seeded: ${JSON.stringify(names)}`);
+      }
+      const mats = await apiReq('/api/materials', { session: adminSession });
+      const matNames = mats.data.map(m => m.name);
+      for (const m of ['PLA', 'PETG', 'ABS', 'ASA', 'TPU']) assert(matNames.includes(m), `Material ${m} should still be seeded: ${JSON.stringify(matNames)}`);
     });
 
     let categoryId = null;
