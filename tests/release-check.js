@@ -1155,6 +1155,19 @@ async function runStaticAndUiChecks() {
     assert(block.includes('Designer') && block.includes('3D10') && block.includes('License') && block.includes('BY-SA') && block.includes('OrcaSlicer 2.4.0'), 'The info block is missing fields');
     assert(typeof App.loadThreeMfInfo === 'function' && typeof API.get3mfInfo === 'function', 'App.loadThreeMfInfo or API.get3mfInfo is missing');
   });
+
+  await check('3MF project pictures: the first five show as tiles, the rest behind a button, and names are escaped', () => {
+    assert(UI.threeMfPicturesBlock(12, [], 0) === '', 'No pictures should render nothing');
+    const pics = Array.from({ length: 7 }, (_, i) => ({ index: i, name: i === 0 ? '<b>x</b>.png' : `p${i}.webp`, folder: 'Model Pictures', size: 1000, type: 'webp' }));
+    const html = UI.threeMfPicturesBlock(12, pics, 1);
+    assert((html.match(/<img /g) || []).length === 7 && html.includes('/api/files/12/3mf-pictures/6'), 'Every picture should get a tile that loads it from the 3MF');
+    assert(html.includes('Show 2 more pictures') && html.includes('display:none'), 'Pictures after the fifth should wait behind a button');
+    assert(html.includes('&lt;b&gt;x&lt;/b&gt;.png') && !html.includes('<b>x</b>'), 'A picture name is not escaped');
+    assert(html.includes('1 picture was left out'), 'Skipped pictures are not mentioned');
+    const block = UI.threeMfInfoBlock('only-pictures.3mf', {}, html);
+    assert(block.includes('only-pictures.3mf') && block.includes('3mf-pictures/0'), 'A 3MF with pictures but no info should still get a block');
+    assert(typeof API.get3mfPictures === 'function', 'API.get3mfPictures is missing');
+  });
 }
 
 // ─── Shared helpers for tests that start their own server ───────────────────
@@ -2959,6 +2972,45 @@ async function runStoreOnlyTests() {
       await upload(broken.data.id, [['broken.3mf', Buffer.from('not a zip at all')]]);
       const b3 = (await api(`/api/models/${broken.data.id}`)).data.files.find(f => f.file_type === '3mf');
       if (b3) assert((await api(`/api/files/${b3.id}/3mf-info`)).status === 422, 'A broken 3MF should give 422');
+    });
+
+    await check('3MF project pictures: pictures under Auxiliaries are listed and served, previews and avatars are not, and the file is unchanged', async () => {
+      const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([20, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(12, 1)]);
+      const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16, 2)]);
+      const zip = new AdmZip(make3mf('With Pictures'));
+      zip.addFile('Auxiliaries/Model Pictures/front.webp', webp);
+      zip.addFile('Auxiliaries/Model Pictures/side.png', TINY_PNG);
+      zip.addFile('Auxiliaries/Assembly Guide/step1.jpg', jpeg);
+      zip.addFile('Auxiliaries/Model Pictures/fake.png', Buffer.from('<svg onload="alert(1)"></svg>'));
+      zip.addFile('Auxiliaries/Model Pictures/huge.png', Buffer.concat([TINY_PNG.subarray(0, 8), Buffer.alloc(4 * 1024 * 1024 + 1)]));
+      zip.addFile('Auxiliaries/.thumbnails/thumbnail_3mf.png', TINY_PNG);
+      zip.addFile('Auxiliaries/Profile Pictures/avatar.webp', webp);
+      zip.addFile('Metadata/plate_1.png', TINY_PNG);
+      const buf = zip.toBuffer();
+      const m = await api('/api/models', { method: 'POST', body: { name: 'Picture Project' } });
+      await upload(m.data.id, [['pictures.3mf', buf]]);
+      const f3 = (await api(`/api/models/${m.data.id}`)).data.files.find(f => f.file_type === '3mf');
+      const res = await api(`/api/files/${f3.id}/3mf-pictures`);
+      assert(res.status === 200, `Listing failed: ${res.status} ${JSON.stringify(res.data)}`);
+      const names = res.data.pictures.map(p => p.name);
+      assert(JSON.stringify(names) === JSON.stringify(['front.webp', 'side.png', 'step1.jpg']), `Wrong pictures: ${JSON.stringify(names)}`);
+      assert(res.data.skipped === 2, `The fake and the oversized picture should be skipped: ${res.data.skipped}`);
+      const types = res.data.pictures.map(p => p.type).join(',');
+      assert(types === 'webp,png,jpeg', `Wrong types: ${types}`);
+      for (const [i, expected, type] of [[0, webp, 'webp'], [1, TINY_PNG, 'png'], [2, jpeg, 'jpeg']]) {
+        const pic = await api(`/api/files/${f3.id}/3mf-pictures/${i}`, { raw: true });
+        assert(pic.status === 200 && pic.data.equals(expected), `Picture ${i} came back wrong: ${pic.status}`);
+        assert(pic.headers.get('content-type') === `image/${type}` && pic.headers.get('x-content-type-options') === 'nosniff', `Picture ${i} has the wrong headers: ${pic.headers.get('content-type')}`);
+      }
+      assert((await api(`/api/files/${f3.id}/3mf-pictures/3`)).status === 404, 'A picture past the end should give 404');
+      assert((await api(`/api/files/${f3.id}/3mf-pictures/..%2F..%2Fetc`)).status === 404, 'A picture by name should give 404');
+      assert(sha256(fs.readFileSync(f3.library_path)) === sha256(buf), 'Reading the pictures changed the 3MF');
+      const plain = (await api('/api/models', { method: 'POST', body: { name: 'No Pictures' } })).data;
+      await upload(plain.id, [['none.3mf', make3mf('No Pictures')], ['none.stl', makeStl('none', 3)]]);
+      const files = (await api(`/api/models/${plain.id}`)).data.files;
+      const none = await api(`/api/files/${files.find(f => f.file_type === '3mf').id}/3mf-pictures`);
+      assert(none.status === 200 && none.data.pictures.length === 0 && none.data.skipped === 0, `A 3MF without pictures gave: ${JSON.stringify(none.data)}`);
+      assert((await api(`/api/files/${files.find(f => f.file_type === 'stl').id}/3mf-pictures`)).status === 404, 'An STL should have no 3MF pictures');
     });
   } finally {
     await server.stop();
