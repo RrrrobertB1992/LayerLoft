@@ -25,7 +25,7 @@ router.get('/', authenticate, (req, res) => {
       const projectIds = projects.map(p => p.id);
       const placeholders = projectIds.map(() => '?').join(',');
       const sampleModels = all(`
-        SELECT pm.project_id, m.thumbnail, m.name
+        SELECT pm.project_id, m.thumbnail, m.name, m.library_path
         FROM project_models pm
         JOIN models m ON pm.model_id = m.id
         WHERE pm.project_id IN (${placeholders})
@@ -35,8 +35,10 @@ router.get('/', authenticate, (req, res) => {
       const samplesByProject = {};
       sampleModels.forEach(sm => {
         if (!samplesByProject[sm.project_id]) samplesByProject[sm.project_id] = [];
-        if (samplesByProject[sm.project_id].length < 4 && sm.thumbnail) {
-          samplesByProject[sm.project_id].push(sm.thumbnail);
+        // The card shows these as pictures, so they are links like a model card's thumbnail.
+        const url = sm.thumbnail ? getThumbUrl(sm.thumbnail, sm.library_path) : null;
+        if (samplesByProject[sm.project_id].length < 4 && url) {
+          samplesByProject[sm.project_id].push(url);
         }
       });
 
