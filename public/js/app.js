@@ -566,6 +566,9 @@ const App = {
     // Clear selection when navigating
     this.selectedModelIds = [];
     this.selectedBrowsePaths = [];
+    this.selectedCollectionIds = [];
+    this.selectedCollectionModelIds = [];
+    this.copyingCollectionModelIds = null;
     this.renderBulkBar();
     this.renderBulkBrowseBar();
 
@@ -1976,7 +1979,10 @@ const App = {
     this.el.innerHTML = '<div class="skeleton-grid"></div>';
     try {
       this.cachedProjects = await API.getProjects();
-      this.el.innerHTML = UI.projectsPage(this.cachedProjects, this.collectionsSortBy, this.collectionsSearchQuery);
+      // Collections deleted meanwhile are no longer selected.
+      const ids = new Set(this.cachedProjects.map(p => p.id));
+      this.selectedCollectionIds = (this.selectedCollectionIds || []).filter(id => ids.has(id));
+      this.showCollectionsPage();
       this.renderSidebarCollections();
     } catch (e) { this.toast('Failed to load collections', 'error'); }
   },
@@ -1991,12 +1997,15 @@ const App = {
     this.updateCollectionsGrid();
   },
 
+  // Draws the Collections page: the header, search, sort, grid and the bar for selected collections.
+  showCollectionsPage() {
+    this.el.innerHTML = UI.projectsPage(this.cachedProjects || [], this.collectionsSortBy, this.collectionsSearchQuery);
+    this.updateCollectionsGrid();
+  },
+
   updateCollectionsGrid() {
     const grid = document.getElementById('collections-grid');
-    if (!grid) {
-      this.el.innerHTML = UI.projectsPage(this.cachedProjects, this.collectionsSortBy, this.collectionsSearchQuery);
-      return;
-    }
+    if (!grid) return;
     let filtered = (this.cachedProjects || []).slice();
     if (this.collectionsSearchQuery?.trim()) {
       const q = this.collectionsSearchQuery.toLowerCase().trim();
@@ -2022,6 +2031,12 @@ const App = {
     if (e.target.closest('.model-card-checkbox') || e.target.closest('.model-card-hover-actions') || e.target.closest('button') || e.target.closest('a')) {
       return;
     }
+    // While collections are selected, a click on a card selects it too, as on the Models page.
+    const p = (this.cachedProjects || []).find(c => c.id === Number(id));
+    if ((e.shiftKey || e.ctrlKey || e.metaKey || this.selectedCollectionIds?.length) && UI.canEditCollection(p)) {
+      this.toggleCollectionSelection(e, id);
+      return;
+    }
     this.navigate('/projects/' + id);
   },
 
@@ -2035,12 +2050,24 @@ const App = {
     } else {
       this.selectedCollectionIds.push(numId);
     }
-    this.el.innerHTML = UI.projectsPage(this.cachedProjects, this.collectionsSortBy, this.collectionsSearchQuery);
+    this.refreshCollectionsSelection();
   },
 
   clearCollectionSelection() {
     this.selectedCollectionIds = [];
-    this.el.innerHTML = UI.projectsPage(this.cachedProjects, this.collectionsSortBy, this.collectionsSearchQuery);
+    this.refreshCollectionsSelection();
+  },
+
+  // Marks the selected collection cards and shows or hides the bar, keeping the search box as it is.
+  refreshCollectionsSelection() {
+    const ids = this.selectedCollectionIds || [];
+    document.querySelectorAll('.collection-card[data-collection-id]').forEach(c => {
+      c.classList.toggle('selected', ids.includes(Number(c.dataset.collectionId)));
+    });
+    document.getElementById('collections-bulk-bar')?.remove();
+    if (ids.length && document.getElementById('collections-grid')) {
+      this.el.insertAdjacentHTML('beforeend', UI.collectionsBulkBar(ids.length));
+    }
   },
 
   async bulkDeleteCollections() {
@@ -2085,10 +2112,39 @@ const App = {
     } catch (e) { this.toast('Failed to load collection', 'error'); }
   },
 
+  // Redraws only the model cards of the collection page, so the search box keeps its focus.
+  updateCollectionModelsGrid() {
+    const grid = document.getElementById('collection-models-grid');
+    if (!grid || !this.currentProject) return;
+    grid.innerHTML = UI.collectionModelsGrid(this.currentProject, this.collectionModelSearchQuery);
+    if (typeof Viewer !== 'undefined' && Viewer.generateThumbnails) {
+      setTimeout(() => Viewer.generateThumbnails(), 50);
+    }
+  },
+
   handleCollectionModelsSearch(query) {
     this.collectionModelSearchQuery = query || '';
-    if (this.currentProject) {
-      this.el.innerHTML = UI.projectDetail(this.currentProject, this.collectionModelSearchQuery);
+    this.updateCollectionModelsGrid();
+  },
+
+  handleCollectionModelCardClick(e, modelId, openId) {
+    if (e?.target?.closest('.model-card-hover-actions') || e?.target?.closest('button') || e?.target?.closest('a')) return;
+    if ((e?.shiftKey || e?.ctrlKey || e?.metaKey || this.selectedCollectionModelIds?.length) && UI.canEditCollection(this.currentProject)) {
+      this.toggleCollectionModelSelection(e, modelId);
+      return;
+    }
+    this.navigate(`/models/${openId}`);
+  },
+
+  // Marks the selected model cards and shows or hides the bar, without redrawing the 3D previews.
+  refreshCollectionModelsSelection() {
+    const ids = this.selectedCollectionModelIds || [];
+    document.querySelectorAll('#collection-models-grid .model-card[data-model-id]').forEach(c => {
+      c.classList.toggle('selected', ids.includes(Number(c.dataset.modelId)));
+    });
+    document.getElementById('collection-models-bulk-bar')?.remove();
+    if (ids.length && this.currentProject && document.getElementById('collection-models-grid')) {
+      this.el.insertAdjacentHTML('beforeend', UI.collectionModelsBulkBar(this.currentProject.id, ids.length));
     }
   },
 
@@ -2102,16 +2158,12 @@ const App = {
     } else {
       this.selectedCollectionModelIds.push(numId);
     }
-    if (this.currentProject) {
-      this.el.innerHTML = UI.projectDetail(this.currentProject, this.collectionModelSearchQuery);
-    }
+    this.refreshCollectionModelsSelection();
   },
 
   clearCollectionModelSelection() {
     this.selectedCollectionModelIds = [];
-    if (this.currentProject) {
-      this.el.innerHTML = UI.projectDetail(this.currentProject, this.collectionModelSearchQuery);
-    }
+    this.refreshCollectionModelsSelection();
   },
 
   async openAddModelsToCollectionModal(projectId) {
@@ -2203,6 +2255,8 @@ const App = {
         this.toast('No other collections found to copy to', 'error');
         return;
       }
+      // The selection form adds these models to every collection ticked in it.
+      this.copyingCollectionModelIds = this.selectedCollectionModelIds.slice();
       this.openModal('Copy Models to Collection', UI.collectionSelectForm(otherProjects, [], null));
     } catch (e) {
       this.toast(e.message, 'error');
@@ -2325,6 +2379,16 @@ const App = {
         } else {
           this.fetchAndRenderModels();
         }
+      } else if (this.copyingCollectionModelIds?.length > 0) {
+        // Copy the models selected on a collection's page to other collections.
+        const ids = this.copyingCollectionModelIds;
+        for (const pid of selectedProjectIds) {
+          await API.bulkAddModelsToProject(pid, ids);
+        }
+        this.toast(`Copied ${UI.countOf(ids.length, 'model')} to ${UI.countOf(selectedProjectIds.length, 'collection')}`);
+        this.copyingCollectionModelIds = null;
+        this.clearCollectionModelSelection();
+        this.closeModal();
       } else if (this.selectedModelIds?.length > 0) {
         // Bulk add
         for (const pid of selectedProjectIds) {

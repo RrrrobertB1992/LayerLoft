@@ -344,6 +344,10 @@ async function runStaticAndUiChecks() {
       ['UI.toolbar', () => UI.toolbar(mockCategories, mockTags, mockUsers, 'all')],
       ['UI.modelDetail', () => UI.modelDetail(mockModel, true)],
       ['UI.projectsPage', () => UI.projectsPage(mockProjects)],
+      ['UI.collectionsBulkBar', () => UI.collectionsBulkBar(2)],
+      ['UI.collectionModelsBulkBar', () => UI.collectionModelsBulkBar(1, 2)],
+      ['UI.addModelsToCollectionModal', () => UI.addModelsToCollectionModal([mockModel], [1], 1)],
+      ['UI.editProjectModal', () => UI.editProjectModal(mockProjects[0])],
       ['UI.projectCard', () => UI.projectCard(mockProjects[0])],
       ['UI.projectDetail', () => UI.projectDetail({ ...mockProjects[0], models: [mockModel] })],
       ['UI.folderCard', () => UI.folderCard({ name: 'Subfolder', path: 'Subfolder', itemCount: 4, thumbnails: ['/uploads/a.png', '/uploads/b.png'] })],
@@ -402,6 +406,79 @@ async function runStaticAndUiChecks() {
       }
     }
     assert(missingHandlers.size === 0, `Missing App handlers: ${[...missingHandlers].join(', ')}`);
+  });
+
+  await check('Every UI.* template that app.js and components.js call exists on UI', () => {
+    const missing = new Set();
+    const re = /\bUI\.([a-zA-Z0-9_]+)\s*\(/g;
+    let m;
+    for (const src of [appCode, compCode]) {
+      while ((m = re.exec(src)) !== null) {
+        if (typeof UI[m[1]] !== 'function') missing.add(`UI.${m[1]}`);
+      }
+    }
+    assert(missing.size === 0, `Missing UI templates: ${[...missing].join(', ')}`);
+  });
+
+  await check('Collections: the owner gets select, bulk delete, add, edit, remove and copy buttons; others only see the collection', () => {
+    const own = { id: 7, name: 'Voron <Build>', description: 'Parts & bits', visibility: 'private', user_id: 1, model_count: 2,
+      sample_thumbnails: ['/uploads/a.png', '/store/ab/x/thumbs/b.png'] };
+    const other = { id: 8, name: 'Shared', description: '', visibility: 'public', user_id: 2, model_count: 0, sample_thumbnails: [] };
+    const savedUser = App.currentUser;
+    const savedSelected = App.selectedCollectionIds;
+    const savedModelSel = App.selectedCollectionModelIds;
+    try {
+      App.currentUser = { id: 1, username: 'owner', role: 'user' };
+      App.selectedCollectionIds = [];
+      let page = UI.projectsPage([own, other], 'name', 'vor');
+      assert(page.includes('id="collections-grid"'), 'Expected the Collections page to have the grid that the search and sort fill');
+      assert(page.includes('App.handleCollectionsSearch') && page.includes('App.handleCollectionsSort'), 'Expected a search box and a sort menu on the Collections page');
+      assert(/<option value="name" selected>/.test(page), 'Expected the sort menu to show the chosen sort');
+      assert(!page.includes('collections-bulk-bar'), 'Expected no bulk bar while nothing is selected');
+      const ownCard = UI.projectCard(own);
+      assert(ownCard.includes(`App.toggleCollectionSelection(event, 7)`), 'Expected a select box on a collection its owner can change');
+      assert(ownCard.includes('collection-collage-grid') && ownCard.includes('/store/ab/x/thumbs/b.png'), 'Expected the card to show its models\' pictures');
+      assert(ownCard.includes('Voron &lt;Build&gt;') && !ownCard.includes('<Build>'), 'Expected the collection name to be escaped');
+      assert(!UI.projectCard(other).includes('toggleCollectionSelection'), 'Expected no select box on someone else\'s collection');
+      App.selectedCollectionIds = [7];
+      page = UI.projectsPage([own, other]);
+      assert(page.includes('collections-bulk-bar') && page.includes('App.bulkDeleteCollections()') && page.includes("App.bulkSetCollectionsVisibility('private')"),
+        'Expected the bulk bar with Delete and Make Private once a collection is selected');
+
+      const model = { ...mockModel, id: 3 };
+      App.selectedCollectionModelIds = [];
+      let detail = UI.projectDetail({ ...own, models: [model], total_files: 2, total_size: 2048, file_types: ['stl'] });
+      for (const handler of ['App.openAddModelsToCollectionModal(7)', 'App.openEditProjectModal(7)', 'App.deleteProject(7)', 'App.downloadCollectionZip(7)',
+        'App.removeFromProject(7, 3)', 'App.toggleCollectionModelSelection(event, 3)', 'App.handleCollectionModelsSearch']) {
+        assert(detail.includes(handler), `Expected ${handler} on the owner's collection page`);
+      }
+      assert(detail.includes('id="collection-models-grid"'), 'Expected the collection page grid that the search redraws');
+      assert(!detail.includes('App.toggleModelSelection('), 'Expected the collection page cards to use the collection\'s own selection');
+      App.selectedCollectionModelIds = [3];
+      detail = UI.projectDetail({ ...own, models: [model] });
+      assert(detail.includes('App.bulkRemoveFromCollection(7)') && detail.includes('App.bulkAddSelectedToAnotherCollection(7)'),
+        'Expected Remove from Collection and Copy to Collection once a model is selected');
+      const searched = UI.collectionModelsGrid({ ...own, models: [model, { ...mockModel, id: 4, name: 'Benchy' }] }, 'bench');
+      assert(searched.includes('data-model-id="4"') && !searched.includes('data-model-id="3"'), 'Expected the collection search to keep only matching models');
+
+      App.currentUser = { id: 2, username: 'someone', role: 'user' };
+      App.selectedCollectionModelIds = [3];
+      const viewerDetail = UI.projectDetail({ ...own, models: [model] });
+      for (const handler of ['openAddModelsToCollectionModal', 'openEditProjectModal', 'deleteProject', 'removeFromProject', 'toggleCollectionModelSelection', 'bulkRemoveFromCollection']) {
+        assert(!viewerDetail.includes(handler), `Expected no ${handler} on someone else's collection`);
+      }
+      assert(viewerDetail.includes('App.downloadCollectionZip(7)'), 'Expected Download ZIP for anyone who can see the collection');
+
+      const picker = UI.addModelsToCollectionModal([{ id: 3, name: 'A' }, { id: 4, name: 'B' }], [3], 7);
+      assert(/value="3" checked/.test(picker) && !/value="4" checked/.test(picker) && picker.includes('App.handleAddModelsToCollectionSubmit(event, 7)'),
+        'Expected the Add Models list to tick the models already in the collection');
+      const edit = UI.editProjectModal(own);
+      assert(edit.includes('App.handleProjectUpdateSubmit(event, 7)') && /value="private" selected/.test(edit), 'Expected the Edit form to show the collection\'s settings');
+    } finally {
+      App.currentUser = savedUser;
+      App.selectedCollectionIds = savedSelected;
+      App.selectedCollectionModelIds = savedModelSel;
+    }
   });
 
   await check('WhatsNew popup only triggers once and Detail Header CSS does not overflow button row (Issues #79 & #80 guard)', () => {
@@ -3006,6 +3083,13 @@ async function runStoreOnlyTests() {
       const old = (await api('/api/models?limit=500')).data.models.find(m => m.name === 'Old Bin');
       assert(old && !old.content_hash, 'The duplicate old model was changed');
       assert(readMeta(h).tags.includes('keepme'), 'meta.json does not have the tags');
+      // The collection card shows the model's picture from the store, by the same link as the model card.
+      assert(d.thumbnail_url, `Expected Desk Hook to have its picture as cover: ${JSON.stringify(d.thumbnail)}`);
+      const card = (await api('/api/projects')).data.find(p => p.name === 'Desk Stuff');
+      assert(card && JSON.stringify(card.sample_thumbnails) === JSON.stringify([d.thumbnail_url]),
+        `Expected the collection card picture to be ${d.thumbnail_url}, got ${JSON.stringify(card && card.sample_thumbnails)}`);
+      const pic = await api(d.thumbnail_url, { raw: true });
+      assert(pic.status === 200, `The collection card picture ${d.thumbnail_url} did not load: ${pic.status}`);
     });
 
     await check('Old library folder: deleting a model that was never copied, even "from disk", only removes it from LayerLoft', async () => {

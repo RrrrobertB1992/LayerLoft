@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🗂️ **Collection buttons:** collections can be searched, sorted, selected and deleted together, and a collection's page has buttons to add, take out or copy models, edit it and download it as a ZIP.
 - 🔒 **Package updates:** `npm audit` reports no known vulnerabilities any more, and `multer` is now 2.x. LayerLoft needs Node.js 20 or newer from 4.0.0 on.
 - 📐 **3MF files keep their size:** OrcaSlicer and Bambu Studio 3MFs without slicer colors, and 3MFs saved in inches or centimetres, now show at their real size in the 3D viewer.
 - ⏪ **Two ways to restore a backup:** **Restore Database** can put back only the database, or the database and each model's `meta.json` in the store, so `npm run rebuild` can't bring back what the restore rolled back.

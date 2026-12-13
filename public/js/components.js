@@ -217,7 +217,9 @@ const UI = {
   },
 
   // ── Model Card ──
-  modelCard(m) {
+  // opts.collectionId: the card is on that collection's page, which its owner can change.
+  modelCard(m, opts = {}) {
+    const inCollection = opts.collectionId ? Number(opts.collectionId) : null;
     let thumb;
     if (m.thumbnail) {
       const thumbUrl = m.thumbnail.startsWith('/') ? m.thumbnail : `/uploads/${m.thumbnail}`;
@@ -246,8 +248,10 @@ const UI = {
     const canEdit = App.currentUser?.role === 'admin' || (canManage && m.user_id === App.currentUser?.id);
     const plusBtn = canEdit ? `<button class="btn btn-ghost btn-xs btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to project" style="margin-top:-4px;margin-right:-8px;padding:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>` : '';
 
-    const isSelected = App.selectedModelIds?.includes(m.id);
-    const checkboxHtml = canManage ? `<div class="model-card-checkbox" onclick="App.toggleModelSelection(event, ${m.id})"></div>` : '';
+    const isSelected = inCollection ? App.selectedCollectionModelIds?.includes(m.id) : App.selectedModelIds?.includes(m.id);
+    const checkboxHtml = inCollection
+      ? `<div class="model-card-checkbox" onclick="App.toggleCollectionModelSelection(event, ${m.id})" title="Select"></div>`
+      : (canManage ? `<div class="model-card-checkbox" onclick="App.toggleModelSelection(event, ${m.id})"></div>` : '');
 
     const quickActions = `
       <div class="model-card-hover-actions">
@@ -257,6 +261,9 @@ const UI = {
         ${canManage ? `<button type="button" class="card-hover-btn btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to collection" aria-label="Add to collection">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
         </button>` : ''}
+        ${inCollection ? `<button type="button" class="card-hover-btn" onclick="event.stopPropagation();App.removeFromProject(${inCollection}, ${m.id})" title="Remove from this collection (the model stays in your library)" aria-label="Remove from this collection">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+        </button>` : ''}
         <a href="/api/models/${m.id}/download" class="card-hover-btn" onclick="event.stopPropagation()" download title="Download all files (.zip)" aria-label="Download all files (.zip)">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         </a>
@@ -265,7 +272,10 @@ const UI = {
 
     const versionBadge = m.version_count > 0 ? `<span class="badge" style="background:rgba(16,185,129,0.15);color:#10b981;border:1px solid rgba(16,185,129,0.3);font-size:0.65rem;padding:1px 5px" title="${m.version_count + 1} versions available">v${m.version_count + 1}</span>` : '';
 
-    return `<div class="model-card ${isSelected ? 'selected' : ''}" onclick="App.handleModelCardClick(event, ${m.latest_version_id || m.id})" data-model-id="${m.id}">
+    const cardClick = inCollection
+      ? `App.handleCollectionModelCardClick(event, ${m.id}, ${m.latest_version_id || m.id})`
+      : `App.handleModelCardClick(event, ${m.latest_version_id || m.id})`;
+    return `<div class="model-card ${isSelected ? 'selected' : ''}" onclick="${cardClick}" data-model-id="${m.id}">
       ${checkboxHtml}
       <div class="model-card-thumb">${thumb}<div class="model-card-badges">${types} ${versionBadge}</div>${quickActions}</div>
       <div class="model-card-body">
@@ -2659,49 +2669,194 @@ const UI = {
       </div>`;
   },
 
-  projectsPage(projects) {
-    const list = projects.map(p => this.projectCard(p)).join('');
+  // Can the signed-in user change this collection? Only its owner or an admin.
+  canEditCollection(p) {
+    const u = App.currentUser;
+    return !!(u && (u.role === 'admin' || (u.role !== 'viewer' && p && p.user_id === u.id)));
+  },
+
+  projectsPage(projects = [], sortBy = 'recent', searchQuery = '') {
+    const canCreate = App.currentUser && App.currentUser.role !== 'viewer';
+    const selected = (App.selectedCollectionIds || []).filter(id => projects.some(p => p.id === id));
+    const sortOpt = (v, label) => `<option value="${v}" ${sortBy === v ? 'selected' : ''}>${label}</option>`;
     return `
       <div class="page-header">
         <div><h1 class="page-title">Collections</h1><p class="page-subtitle">Group models into collections</p></div>
-        ${App.currentUser?.role !== 'viewer' ? '<button class="btn btn-primary" onclick="App.showCreateProject()">+ New Collection</button>' : ''}
+        ${canCreate ? '<button class="btn btn-primary" onclick="App.showCreateProject()">+ New Collection</button>' : ''}
       </div>
-      <div class="model-grid">
-        ${list || '<div class="empty-state" style="grid-column: 1/-1">No collections yet</div>'}
+      <div class="toolbar">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" placeholder="Search collections..." id="collections-search-input" value="${this.esc(searchQuery)}" oninput="App.handleCollectionsSearch(this.value)">
+        </div>
+        <select class="filter-select" id="collections-sort" onchange="App.handleCollectionsSort(this.value)" title="Sort collections">
+          ${sortOpt('recent', 'Newest first')}${sortOpt('name', 'Name')}${sortOpt('models', 'Most models')}
+        </select>
+      </div>
+      <div class="model-grid" id="collections-grid"></div>
+      ${selected.length ? this.collectionsBulkBar(selected.length) : ''}`;
+  },
+
+  collectionsBulkBar(count) {
+    return `
+      <div class="bulk-action-bar active" id="collections-bulk-bar">
+        <div class="bulk-count">${this.countOf(count, 'collection')} selected</div>
+        <div class="bulk-actions">
+          <button class="btn btn-secondary btn-sm" onclick="App.bulkSetCollectionsVisibility('public')" title="Everyone signed in can see them">Make Public</button>
+          <button class="btn btn-secondary btn-sm" onclick="App.bulkSetCollectionsVisibility('private')" title="Only the owner and admins can see them">Make Private</button>
+          <button class="btn btn-danger btn-sm" onclick="App.bulkDeleteCollections()" style="display:inline-flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Delete</button>
+          <button class="btn btn-ghost btn-sm" onclick="App.clearCollectionSelection()">✕ Clear</button>
+        </div>
       </div>`;
   },
 
   projectCard(p) {
+    const thumbs = (p.sample_thumbnails || []).filter(Boolean);
+    let thumb;
+    if (thumbs.length >= 2) {
+      const cells = thumbs.slice(0, 4).map(t => `<div class="collection-collage-cell"><img src="${this.esc(t)}" alt="" loading="lazy"></div>`).join('');
+      thumb = `<div class="collection-collage-grid">${cells}</div>`;
+    } else if (thumbs.length === 1) {
+      thumb = `<img class="collection-single-thumb" src="${this.esc(thumbs[0])}" alt="" loading="lazy">`;
+    } else {
+      thumb = '<div class="collection-empty-thumb"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>';
+    }
+    const lock = p.visibility === 'private' ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;color:var(--accent-purple)" aria-label="Private"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : '';
+    const canEdit = this.canEditCollection(p);
+    const isSelected = (App.selectedCollectionIds || []).includes(p.id);
+    const checkbox = canEdit ? `<div class="model-card-checkbox" onclick="App.toggleCollectionSelection(event, ${p.id})" title="Select"></div>` : '';
     return `
-      <div class="model-card" onclick="App.navigate('/projects/${p.id}')">
-        <div class="model-card-thumb">
-          ${p.thumbnail ? `<img src="/uploads/${p.thumbnail}">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);opacity:.35"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>'}
-        </div>
-        <div class="model-card-body">
-          <div class="model-card-title">${p.visibility === 'private' ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;color:var(--accent-purple)"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : ''}${p.name}</div>
-          <div class="model-card-meta">${UI.countOf(p.model_count, 'model')}</div>
+      <div class="model-card collection-card ${isSelected ? 'selected' : ''}" data-collection-id="${p.id}" onclick="App.handleCollectionCardClick(event, ${p.id})">
+        ${checkbox}
+        <div class="collection-thumb-wrapper">${thumb}</div>
+        <div class="collection-card-body">
+          <div class="collection-card-title">${lock}<span style="overflow:hidden;text-overflow:ellipsis">${this.esc(p.name)}</span></div>
+          ${p.description ? `<div class="collection-card-desc">${this.esc(p.description)}</div>` : ''}
+          <div class="model-card-meta">${this.countOf(p.model_count || 0, 'model')}</div>
         </div>
       </div>`;
   },
 
-  projectDetail(project) {
-    const models = project.models.map(m => this.modelCard(m)).join('');
+  // The model cards on a collection's page: the same cards as the Models page, with
+  // this collection's own selection and a button that takes the model out of it.
+  collectionModelsGrid(project, searchQuery = '') {
+    const q = (searchQuery || '').toLowerCase().trim();
+    const models = (project.models || []).filter(m => !q
+      || (m.name || '').toLowerCase().includes(q)
+      || (m.description || '').toLowerCase().includes(q)
+      || (m.category_name || '').toLowerCase().includes(q));
+    if (!models.length) {
+      return `<div class="empty-state" style="grid-column: 1/-1">${(project.models || []).length ? 'No models in this collection match your search' : 'No models in this collection yet'}</div>`;
+    }
+    const canEdit = this.canEditCollection(project);
+    return models.map(m => this.modelCard(m, { collectionId: canEdit ? project.id : null })).join('');
+  },
+
+  collectionModelsBulkBar(projectId, count) {
+    return `
+      <div class="bulk-action-bar active" id="collection-models-bulk-bar">
+        <div class="bulk-count">${this.countOf(count, 'model')} selected</div>
+        <div class="bulk-actions">
+          <button class="btn btn-secondary btn-sm" onclick="App.bulkAddSelectedToAnotherCollection(${projectId})" style="display:inline-flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>Copy to Collection</button>
+          <button class="btn btn-danger btn-sm" onclick="App.bulkRemoveFromCollection(${projectId})" title="The models stay in your library">Remove from Collection</button>
+          <button class="btn btn-ghost btn-sm" onclick="App.clearCollectionModelSelection()">✕ Clear</button>
+        </div>
+      </div>`;
+  },
+
+  projectDetail(project, searchQuery = '') {
+    const canEdit = this.canEditCollection(project);
+    const count = (project.models || []).length;
+    const selected = (App.selectedCollectionModelIds || []).filter(id => (project.models || []).some(m => m.id === id));
+    const types = (project.file_types || []).filter(t => t !== 'image').map(t => `<span class="badge badge-${t}">${this.esc(t)}</span>`).join(' ');
+    const lock = project.visibility === 'private' ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px;color:var(--accent-purple)"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : '';
+    const editButtons = canEdit ? `
+          <button class="btn btn-primary btn-sm" onclick="App.openAddModelsToCollectionModal(${project.id})">+ Add Models</button>
+          <button class="btn btn-secondary btn-sm" onclick="App.openEditProjectModal(${project.id})">Edit</button>
+          <button class="btn btn-danger btn-sm" onclick="App.deleteProject(${project.id})" style="display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Delete</button>` : '';
     return `
       <div class="page-header">
         <div>
           <div class="breadcrumbs" style="margin-bottom:8px">
             <a href="#/collections"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg> Back to Collections</a>
           </div>
-          <h1 class="page-title">${project.visibility === 'private' ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px;color:var(--accent-purple)"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : ''}${project.name}</h1>
-          <p class="page-subtitle">${project.description || 'No description'}</p>
+          <h1 class="page-title">${lock}${this.esc(project.name)}</h1>
+          <p class="page-subtitle">${project.description ? this.esc(project.description) : 'No description'}</p>
         </div>
-        <div style="display:flex;gap:8px">
-          <button class="btn btn-danger btn-sm" onclick="App.deleteProject(${project.id})" style="display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Delete</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          ${count ? `<button class="btn btn-secondary btn-sm" onclick="App.downloadCollectionZip(${project.id})" title="Download every model's files as one .zip">Download ZIP</button>` : ''}
+          ${editButtons}
         </div>
       </div>
-      <div class="model-grid">
-        ${models || '<div class="empty-state" style="grid-column: 1/-1">No models in this collection yet</div>'}
-      </div>`;
+      <div class="collection-stats-ribbon">
+        <span class="collection-stat-pill"><strong>${this.countOf(count, 'model')}</strong></span>
+        <span class="collection-stat-divider"></span>
+        <span class="collection-stat-pill"><strong>${this.countOf(project.total_files || 0, 'file')}</strong></span>
+        <span class="collection-stat-divider"></span>
+        <span class="collection-stat-pill"><strong>${this.formatSize(project.total_size || 0)}</strong></span>
+        ${types ? `<span class="collection-stat-divider"></span><span class="collection-stat-pill">${types}</span>` : ''}
+      </div>
+      ${count ? `
+      <div class="toolbar">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" placeholder="Search this collection..." id="collection-models-search-input" value="${this.esc(searchQuery)}" oninput="App.handleCollectionModelsSearch(this.value)">
+        </div>
+      </div>` : ''}
+      <div class="model-grid" id="collection-models-grid">
+        ${this.collectionModelsGrid(project, searchQuery)}
+      </div>
+      ${canEdit && selected.length ? this.collectionModelsBulkBar(project.id, selected.length) : ''}`;
+  },
+
+  // Add or take out models: every library model with a tick for those in the collection.
+  addModelsToCollectionModal(models = [], currentModelIds = [], projectId) {
+    const items = models.map(m => `
+        <label class="collection-model-picker-item" style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:6px;cursor:pointer;user-select:none">
+          <input type="checkbox" name="model_ids" value="${m.id}" ${currentModelIds.includes(m.id) ? 'checked' : ''} style="accent-color:var(--accent-primary);width:16px;height:16px;cursor:pointer">
+          <span style="font-weight:500;font-size:.88rem;color:var(--text-primary);flex:1">${this.esc(m.name)}</span>
+          ${m.category_name ? `<span style="font-size:.72rem;color:var(--text-muted)">${this.esc(m.category_name)}</span>` : ''}
+        </label>`).join('');
+    return `
+      <form onsubmit="App.handleAddModelsToCollectionSubmit(event, ${Number(projectId)})">
+        <p style="font-size:.85rem;color:var(--text-secondary);margin-bottom:10px">Ticked models are in this collection. Untick a model to take it out; it stays in your library.</p>
+        <div style="display:flex;gap:8px;margin-bottom:12px">
+          <input type="text" class="form-input" placeholder="Search models..." oninput="App.filterModelPickerList(this.value)" style="flex:1;font-size:.85rem;padding:8px 12px">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.toggleSelectAllPickerModels()">Tick / untick all shown</button>
+        </div>
+        <div id="model-picker-list" style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;margin-bottom:18px;border:1px solid var(--border);border-radius:8px;padding:6px;background:var(--bg-secondary)">
+          ${items || '<div style="padding:16px;text-align:center;color:var(--text-muted)">Your library has no models yet</div>'}
+        </div>
+        <div class="form-actions" style="display:flex;justify-content:flex-end;gap:10px">
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>`;
+  },
+
+  editProjectModal(project) {
+    return `
+      <form onsubmit="App.handleProjectUpdateSubmit(event, ${Number(project.id)})" class="form-grid">
+        <div class="form-group">
+          <label>Collection Name</label>
+          <input type="text" name="name" value="${this.esc(project.name || '')}" required class="form-input">
+        </div>
+        <div class="form-group">
+          <label>Description</label>
+          <textarea name="description" class="form-textarea">${this.esc(project.description || '')}</textarea>
+        </div>
+        <div class="form-group">
+          <label>Visibility</label>
+          <select name="visibility" class="form-input">
+            <option value="public" ${project.visibility !== 'private' ? 'selected' : ''}>Public (Visible to everyone)</option>
+            <option value="private" ${project.visibility === 'private' ? 'selected' : ''}>Private (Only you can see this)</option>
+          </select>
+        </div>
+        <div style="margin-top:20px;display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>`;
   },
 
   projectForm(project = null) {

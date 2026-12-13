@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.1.0 (December 13, 2026): Collection buttons: select, bulk delete, add, edit, remove and copy
+
+- **Collections page ([#43](https://github.com/RrrrobertB1992/LayerLoft/pull/43)):** a search box and a sort menu (newest, name, most models). Each collection you own has a select box, and selected collections get a bar to make them public or private or delete them (the models in them stay). Cards show pictures of the models inside.
+- **A collection's page ([#43](https://github.com/RrrrobertB1992/LayerLoft/pull/43)):** new **+ Add Models**, **Edit** and **Download ZIP** buttons, a search box, and the number of models, files and their size. Each model card has a button to take it out of the collection, and selected models can be taken out or copied to other collections together. Only the collection's owner and admins see the buttons that change it. The code for these was there from GyroidVault, but nothing showed the buttons, and two of the forms they open were missing.
+
 ### 4.0.1 (December 13, 2026): Upload file names and error messages
 
 - **Accented file names ([#42](https://github.com/RrrrobertB1992/LayerLoft/pull/42)):** files whose names have letters like Ü, ë or Ø kept a garbled name after uploading (`Ünicode.stl` became `Ãnicode.stl`), because the upload reader took the browser's UTF-8 names for Latin-1. Uploads, Import Folder, slicer sends and Restore Database now read them as UTF-8. Files uploaded before keep their garbled name until you rename them.
