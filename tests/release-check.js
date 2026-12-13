@@ -663,6 +663,63 @@ async function runStaticAndUiChecks() {
     assert(/background:/.test(rule) && /z-index:/.test(rule), 'The sticky dialog title bar needs a background and a z-index, or the form shows through it when scrolled');
   });
 
+  await check('Folders view: a Folders button sits next to Grid and List, and every sort works on folders and files', async () => {
+    const bar = UI.toolbar([], [], []);
+    assert(bar.includes('id="view-mode-folders"') && bar.includes("App.setLibraryView('folder')"), 'The toolbar should have a Folders button');
+    const css = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8');
+    assert(/body\[data-enable-browse="false"\] #view-mode-folders/.test(css), 'Turning the Folders view off in Settings should hide its button');
+
+    const items = [
+      { name: 'b10', size: 50, created_at: '2026-01-02 00:00:00', updated_at: '2026-03-01 00:00:00', print_count: 1, creator: 'Zed' },
+      { name: 'a2', size: 900, created_at: '2026-01-03 00:00:00', updated_at: '2026-01-01 00:00:00', print_count: 0, creator: null },
+      { name: 'b9', size: 300, created_at: '2026-01-01 00:00:00', updated_at: '2026-02-01 00:00:00', print_count: 4, creator: 'amy' }
+    ];
+    const order = mode => App.sortBrowseItems(items, mode).map(i => i.name).join(',');
+    assert(order('name') === 'a2,b9,b10', `Name sort wrong: ${order('name')}`);
+    assert(order('size') === 'a2,b9,b10', `Size sort should put the largest first: ${order('size')}`);
+    assert(order('updated') === 'b10,b9,a2', `Last Updated sort wrong: ${order('updated')}`);
+    assert(order('created') === 'a2,b10,b9', `Date Created sort wrong: ${order('created')}`);
+    assert(order('prints') === 'b9,b10,a2', `Most Printed sort wrong: ${order('prints')}`);
+    assert(order('creator') === 'b9,b10,a2', `Creator sort should go A to Z with no creator last: ${order('creator')}`);
+    assert(items[0].name === 'b10', 'Sorting should not change the list it was given');
+
+    const card = UI.folderCard({ name: 'Cow', path: '@store/Unsorted/Cow #3', itemCount: 2, thumbnails: [], virtual: 'model', size: 2048 });
+    assert(card.includes('2 files') && card.includes(UI.formatSize(2048)), 'A model folder card should show its file count and size');
+
+    // The toolbar is drawn again on each sort, so the Folders view has to keep the pick.
+    const saved = { renderBrowse: App.renderBrowse, mode: App.libraryViewMode, getById: sandbox.document.getElementById, publicConfig: App.publicConfig };
+    try {
+      let drawn = 0;
+      App.renderBrowse = () => { drawn++; };
+      App.libraryViewMode = 'folder';
+      App.publicConfig = {};
+      sandbox.document.getElementById = id => (id === 'filter-sort' ? { value: 'size' } : saved.getById.call(sandbox.document, id));
+      App.handleFilter();
+      assert(drawn === 1 && App.browseSort === 'size', `Choosing a sort in the Folders view should redraw it with that sort, got ${App.browseSort}`);
+      App.publicConfig = { enable_browse: 'false' };
+      App.handleFilter();
+      assert(drawn === 1, 'With the Folders view turned off, the model grid should be shown');
+    } finally {
+      App.renderBrowse = saved.renderBrowse; App.libraryViewMode = saved.mode; sandbox.document.getElementById = saved.getById; App.publicConfig = saved.publicConfig;
+      delete App.browseSort;
+    }
+
+    sandbox.localStorage.setItem('layerloft_library_view', 'folder');
+    const savedGet = API.getViewMode;
+    try {
+      API.getViewMode = async () => ({ library_view_mode: 'grid' });
+      await App.loadViewMode();
+      assert(App.libraryViewMode === 'folder', 'This browser\'s own Grid / Folders pick should win over the default');
+      sandbox.localStorage.removeItem('layerloft_library_view');
+      await App.loadViewMode();
+      assert(App.libraryViewMode === 'grid', 'Without a pick of its own the browser should use the default');
+    } finally {
+      API.getViewMode = savedGet;
+      sandbox.localStorage.removeItem('layerloft_library_view');
+      App.libraryViewMode = 'grid';
+    }
+  });
+
   await check('Import Folder shows the path of the last import, and leaves "from" out when it is unknown (UI bug 3)', () => {
     const done = { running: false, finishedAt: '2026-12-13T10:00:00Z', imported: 2, duplicates: 0, skipped: 0, failed: 0 };
     const withPath = UI.folderImportForm({ ...done, sourcePath: '/home/joey/Prints & STLs' }, null);
@@ -2480,6 +2537,21 @@ async function runHashLibraryTests() {
       assert(f.url.startsWith('/store-files/') && f.name === 'dragon_bust.stl', `File entry wrong: ${JSON.stringify(f)}`);
       const dl = await fetch(base + f.url, { headers: { Cookie: session.cookie } });
       assert(dl.status === 200 && (await dl.text()) === makeStl('dragon', 14), 'File from the folder view is not served');
+    });
+
+    await check('Folders: model and category folders carry size, dates, prints and creator for sorting', async () => {
+      const top = await browse();
+      const mini = top.data.folders.find(f => f.name === 'Miniatures & Figures');
+      const cat = await browse(mini.path);
+      const dragon = cat.data.folders.find(f => f.model_id === dragonId);
+      const size = Buffer.byteLength(makeStl('dragon', 14));
+      assert(dragon.size === size, `Model folder size should be its files' size ${size}, got ${dragon.size}`);
+      assert(mini.size === size, `Category folder size should add up its models, got ${mini.size}`);
+      assert(dragon.created_at && dragon.updated_at && mini.updated_at, `Dates missing: ${JSON.stringify(dragon)}`);
+      assert(dragon.print_count === 0 && mini.print_count === 0, `Print counts wrong: ${dragon.print_count}, ${mini.print_count}`);
+      assert('creator' in dragon, 'Model folders should say who made the model');
+      const model = await browse(dragon.path);
+      assert(model.data.files[0].created_at, 'Files should have a date to sort by');
     });
 
     await check('Folders: only LayerLoft\'s library is shown; folders on disk are not listed or opened', async () => {

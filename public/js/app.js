@@ -550,6 +550,55 @@ const App = {
       const res = await API.getViewMode();
       if (res) this.libraryViewMode = res.library_view_mode || 'grid';
     } catch(e) { /* default to grid */ }
+    // The Grid / Folders buttons on the Models page remember this browser's pick,
+    // which wins over the default an admin sets in Settings.
+    const own = localStorage.getItem('layerloft_library_view');
+    if (own === 'grid' || own === 'folder') this.libraryViewMode = own;
+  },
+
+  /** Switches the Models page between the model grid and the Folders view. */
+  setLibraryView(mode) {
+    if (mode !== 'grid' && mode !== 'folder') return;
+    localStorage.setItem('layerloft_library_view', mode);
+    this.libraryViewMode = mode;
+    this.selectedBrowsePaths = [];
+    this.selectedModelIds = [];
+    if (location.hash === '#/models' || location.hash.startsWith('#/models?')) {
+      this.renderModels({});
+      if (location.hash !== '#/models') history.replaceState(null, '', '#/models');
+    } else {
+      this.navigate('/models');
+    }
+  },
+
+  /** Sorts folders or files in the Folders view the way the toolbar's sort asks. */
+  sortBrowseItems(items, mode) {
+    const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' });
+    const newest = key => (a, b) => String(b[key] || '').localeCompare(String(a[key] || '')) || byName(a, b);
+    const most = key => (a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0) || byName(a, b);
+    const cmp = {
+      name: byName,
+      updated: newest('updated_at'),
+      created: newest('created_at'),
+      size: most('size'),
+      prints: most('print_count'),
+      // Creator A to Z, with folders that have no creator last.
+      creator: (a, b) => (!a.creator - !b.creator) || String(a.creator || '').localeCompare(String(b.creator || ''), undefined, { sensitivity: 'base' }) || byName(a, b)
+    }[mode] || byName;
+    return items.slice().sort(cmp);
+  },
+
+  /** Marks which of the Grid, List and Folders buttons is in use. */
+  highlightLibraryViewButtons() {
+    const folder = this.libraryViewMode === 'folder' && !!document.getElementById('browse-content');
+    const look = localStorage.getItem('gv_view_mode') || 'grid';
+    const color = on => on ? 'var(--accent-cyan)' : 'inherit';
+    const g = document.getElementById('view-mode-grid');
+    const l = document.getElementById('view-mode-list');
+    const f = document.getElementById('view-mode-folders');
+    if (g) g.style.color = color(!folder && look === 'grid');
+    if (l) l.style.color = color(!folder && look === 'list');
+    if (f) f.style.color = color(folder);
   },
 
   // ── Routing ──
@@ -735,7 +784,7 @@ const App = {
   async renderModels(params = {}) {
     // check if we should show folder view instead (only when no search/category/tag/format filter is active)
     const hasActiveFilter = !!(params.search || params.category || params.tag || (params.format && params.format !== 'all') || params.user || params.printed || params.project_id);
-    if (this.libraryViewMode === 'folder' && !hasActiveFilter) {
+    if (this.libraryViewMode === 'folder' && this.isFeatureEnabled('enable_browse') && !hasActiveFilter) {
       return this.renderBrowse(params.path || '');
     }
 
@@ -785,7 +834,7 @@ const App = {
     const toolbar = UI.toolbar(this.cache.categories, this.cache.tags, this.cache.users);
     this.el.innerHTML = `
       <div class="page-header">
-        <div><h1 class="page-title">Browse Library</h1><p class="page-subtitle">Your library by category, and your folders on disk</p></div>
+        <div><h1 class="page-title">Models</h1><p class="page-subtitle">Folders view: one folder per category, and one per model</p></div>
       </div>
       ${toolbar}
       <div id="browse-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; min-height:36px;"></div>
@@ -800,6 +849,11 @@ const App = {
         API.getFolderTree(),
         API.browseLibrary(browsePath)
       ]);
+
+      // The toolbar was drawn again, so put back the sort in use and mark the Folders button.
+      const sortSelect = document.getElementById('filter-sort');
+      if (sortSelect) sortSelect.value = this.browseSort || 'name';
+      this.highlightLibraryViewButtons();
 
       // render tree sidebar
       const treeEl = document.getElementById('browse-tree');
@@ -828,14 +882,9 @@ const App = {
       const container = document.getElementById('browse-content');
       if (!container) return;
 
-      const sortMode = document.getElementById('filter-sort')?.value || 'name';
-      if (sortMode === 'name') {
-        data.files.sort((a,b) => a.name.localeCompare(b.name));
-      } else if (sortMode === 'updated' || sortMode === 'created') {
-        data.files.sort((a,b) => (b.mtime || 0) - (a.mtime || 0));
-      } else if (sortMode === 'size') {
-        data.files.sort((a,b) => (b.size || 0) - (a.size || 0));
-      }
+      const sortMode = this.browseSort || 'name';
+      data.folders = this.sortBrowseItems(data.folders, sortMode);
+      data.files = this.sortBrowseItems(data.files, sortMode);
 
       const foldersHtml = data.folders.map(f => UI.folderCard(f)).join('');
       const filesHtml = data.files.filter(f => f.type !== 'image').map(f => UI.browseFileCard(f)).join('');
@@ -882,14 +931,9 @@ const App = {
         const data = q ? await API.searchLibrary(q) : await API.browseLibrary(new URLSearchParams(location.hash.split('?')[1]).get('path') || '');
         
         // Filter based on toolbar settings
-        const sortMode = document.getElementById('filter-sort')?.value || 'name';
-        if (sortMode === 'name') {
-          data.files.sort((a,b) => a.name.localeCompare(b.name));
-        } else if (sortMode === 'updated' || sortMode === 'created') {
-          data.files.sort((a,b) => (b.mtime || 0) - (a.mtime || 0));
-        } else if (sortMode === 'size') {
-          data.files.sort((a,b) => (b.size || 0) - (a.size || 0));
-        }
+        const sortMode = this.browseSort || 'name';
+        data.folders = this.sortBrowseItems(data.folders, sortMode);
+        data.files = this.sortBrowseItems(data.files, sortMode);
 
         const foldersHtml = data.folders.map(f => UI.folderCard(f)).join('');
         const filesHtml = data.files.filter(f => f.type !== 'image').map(f => UI.browseFileCard(f)).join('');
@@ -1018,10 +1062,12 @@ const App = {
 
   setViewMode(mode) {
     localStorage.setItem('gv_view_mode', mode);
-    const viewGridBtn = document.getElementById('view-mode-grid');
-    const viewListBtn = document.getElementById('view-mode-list');
-    if (viewGridBtn) viewGridBtn.style.color = mode === 'grid' ? 'var(--accent-cyan)' : 'inherit';
-    if (viewListBtn) viewListBtn.style.color = mode === 'list' ? 'var(--accent-cyan)' : 'inherit';
+    // Grid and List show the model grid, so they leave the Folders view.
+    if (this.libraryViewMode === 'folder' && document.getElementById('browse-content')) {
+      this.setLibraryView('grid');
+      return;
+    }
+    this.highlightLibraryViewButtons();
     
     const gridContainer = document.querySelector('#models-grid .model-grid');
     if (gridContainer) {
@@ -1389,7 +1435,8 @@ const App = {
     params.set('page', '1');
 
     const hasActiveFilter = !!(search || category || tag || (this.currentFormatFilter && this.currentFormatFilter !== 'all') || user || printed);
-    if (this.libraryViewMode === 'folder' && !hasActiveFilter) {
+    if (this.libraryViewMode === 'folder' && this.isFeatureEnabled('enable_browse') && !hasActiveFilter) {
+      this.browseSort = sort || 'name';
       this.renderBrowse(this.currentBrowsePath);
     } else {
       window.location.hash = `/models?${params.toString()}`;
@@ -1658,6 +1705,8 @@ const App = {
         this.publicConfig = await API.getPublicConfig();
         this.applyFeatureToggles();
       } catch (err) {}
+      // Saving the default view drops this browser's own Grid / Folders pick.
+      if (data.library_view_mode) localStorage.removeItem('layerloft_library_view');
       await this.loadViewMode(); // refresh the cached view mode
       this.toast('System settings saved');
 
