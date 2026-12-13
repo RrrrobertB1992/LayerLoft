@@ -14,7 +14,7 @@ const LIBRARY_FOLDER_OFF = 'Scanning the library folder is turned off. LayerLoft
 const { authenticate } = require('../middleware/auth');
 const { getSettingBool, hashFileStream } = require('../utils/modelHelpers');
 const { getBlockedIPs, unblockIP } = require('../middleware/rateLimit');
-const { syncLibraryWithDisk, setupBackgroundScanner, setupBackgroundSync } = require('../services/backgroundTasks');
+const { syncLibraryWithDisk, setupBackgroundScanner, setupBackgroundSync, setupStoreCheck } = require('../services/backgroundTasks');
 const logger = require('../utils/logger');
 
 // ─── PUBLIC CONFIG ──────────────────────────────────────────────────────────
@@ -220,6 +220,11 @@ router.post('/settings/system', authenticate, (req, res) => {
     // Refresh background sync if interval changed
     if (config.auto_sync_interval !== undefined) {
       setupBackgroundSync();
+    }
+
+    // Refresh the scheduled library check of the store if its interval changed
+    if (config.store_check_interval !== undefined) {
+      setupStoreCheck();
     }
 
     // If deep ZIP scanning was disabled, purge any previously indexed virtual archive entries (#78)

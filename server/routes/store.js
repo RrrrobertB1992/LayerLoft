@@ -152,4 +152,31 @@ router.post('/sort-unsorted', authenticate, requireAdmin, async (req, res) => {
   }
 });
 
+// ─── Library check ───────────────────────────────────────────────────────────
+// The store is LayerLoft's own library. The check compares it with the database and
+// reports what doesn't match; it never changes or removes anything.
+router.get('/check', authenticate, requireAdmin, (req, res) => {
+  const { getStatus } = require('../utils/storeCheck');
+  res.json({ ...getStatus(), interval_hours: require('../services/backgroundTasks').storeCheckHours() });
+});
+
+router.post('/check', authenticate, requireAdmin, (req, res) => {
+  const storeCheck = require('../utils/storeCheck');
+  const { alreadyRunning } = storeCheck.startCheck({ reason: 'manual' });
+  if (alreadyRunning) return res.status(409).json({ error: 'A library check is already running', ...storeCheck.getStatus() });
+  res.status(202).json(storeCheck.getStatus());
+});
+
+// Adds models that are in the store but not in the library back from their
+// meta.json, for the hash folders the admin picked.
+router.post('/check/add-back', authenticate, requireAdmin, (req, res) => {
+  const hashes = parseList(req.body && req.body.hashes);
+  if (!hashes.length) return res.status(400).json({ error: 'No models picked' });
+  try {
+    res.json(require('../utils/storeCheck').addBackToLibrary(hashes));
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 module.exports = router;

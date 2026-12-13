@@ -213,6 +213,17 @@ npm run rebuild
 - Users, collections, print history, printers, share links and settings are only in the database, so they don't come back. After rebuilding a new database, register again (the first account becomes the admin). Restored models have no owner, which admins can see and edit.
 - Imports remember which files they copied only in the database. After a rebuild, importing the same drive again reads its files once more and counts them as already in the library, but a model you deleted before the rebuild would be imported again.
 
+### Library check
+
+The store is LayerLoft's library, which LayerLoft manages itself. **Check Library** on the Models page, or **Check Now** under **Settings → System & Storage**, compares the library with the store. It runs by itself once a day; set **Library Check Interval** to change that, or to 0 to turn it off. It reports:
+
+- **Missing files** and **models with no folder:** the library lists them, but they are gone from the store. Restore them from a backup of the store folder.
+- **In the store but not in the library:** model folders with a `meta.json` that the database has no model for, usually models removed from LayerLoft but kept on disk. **Add back** brings one back from its `meta.json`, like `npm run rebuild` does for all of them.
+- **Files added by hand:** files in a model's store folder that the library doesn't list. LayerLoft ignores them; add files with Upload on the model's page instead.
+- **Other things in the store** and **unreadable `meta.json` files.**
+
+The check only reads. It never deletes, moves or adds files, and never removes a model or file from the library, so you decide what to do about each finding. It works the same with `USE_LIBRARY_FOLDER=true`; the library folder keeps its own scan and sync.
+
 ### Backing up
 
 - **Models:** copy the store folder (`data/store`, or your `STORE_PATH`) to your backup drive. With it, `npm run rebuild` can bring the models back even if the database is lost.
