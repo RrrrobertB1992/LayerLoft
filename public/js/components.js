@@ -6,6 +6,8 @@ const UI = {
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   },
   esc(str) { return this.escapeHtml(str); },
+  /** The support link from Settings ('' when none is set, which hides the Support buttons). */
+  supportUrl() { return (typeof App !== 'undefined' && App.supportUrl) ? App.supportUrl() : ''; },
   _origEscapeHtml(str) {
     if (str === null || str === undefined) return '';
     return String(str)
@@ -1900,6 +1902,20 @@ const UI = {
           </div>
         </div>
 
+        <!-- 5. Support Link -->
+        <div style="grid-column: 1 / -1; margin-bottom: 24px">
+          <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>
+            Support Link
+          </h3>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">The page the Support buttons open, in the sidebar, the About page and the What's New window. Leave it empty to hide those buttons.</p>
+          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
+            <label for="support-url-input" style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Support page address</label>
+            <input type="url" id="support-url-input" name="support_url" value="${this.escapeHtml(config.support_url || '')}" placeholder="https://ko-fi.com/yourname" class="form-input" style="width: 100%">
+            <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 8px;">For example a Ko-fi, GitHub Sponsors or Buy Me a Coffee page. Only addresses starting with https:// or http:// are accepted.</span>
+          </div>
+        </div>
+
         <div style="grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end;">
           <button type="submit" class="btn btn-primary" style="padding: 10px 24px; font-weight: 600;">Save User Interface Settings</button>
         </div>
@@ -2686,6 +2702,7 @@ const UI = {
   },
 
   aboutSection(versionInfo = {}) {
+    const supportUrl = this.supportUrl();
     const renderedChangelog = this.renderMarkdown(versionInfo.changelog || 'No release notes available.');
     return `
       <div class="glass-panel">
@@ -2703,10 +2720,10 @@ const UI = {
                   <svg height="14" viewBox="0 0 16 16" width="14" style="vertical-align:middle;margin-right:6px"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
                   GitHub Repository
                 </a>
-                <a href="https://ko-fi.com/D1D51ZGUNL" target="_blank" class="btn btn-secondary btn-xs" style="color:#f59e0b;border-color:rgba(245,158,11,0.3)">
+                ${supportUrl ? `<a href="${this.escapeHtml(supportUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-xs" style="color:#f59e0b;border-color:rgba(245,158,11,0.3)">
                   <svg height="14" viewBox="0 0 24 24" width="14" style="vertical-align:middle;margin-right:6px"><path fill="currentColor" d="M23.881 8.948c-.773-4.085-4.859-4.593-4.859-4.593H.724c-.304 0-.55.245-.55.55v14.23c0 .305.246.55.55.55h16.471c.305 0 .55-.245.55-.55 0-2.81 2.503-2.658 2.503-6.19 0-1.63-.231-3.081-.231-3.081s4.536.852 3.864-1.416zm-7.653 4.295c-.328.328-.775.464-1.121.353-.346-.111-.57-.424-.57-.751 0-.327.224-.64.57-.751.346-.111.793.025 1.121.353.328.328.328.86 0 1.188z"></path></svg>
                   Buy me a Coffee
-                </a>
+                </a>` : ''}
             </div>
           </div>
           
@@ -2824,6 +2841,7 @@ const UI = {
   },
 
   whatsNewModal(version = '', releaseNotes = []) {
+    const supportUrl = this.supportUrl();
     const latestNote = releaseNotes && releaseNotes.length ? releaseNotes[0] : null;
     const changelogHtml = latestNote ? `
       <div class="markdown-body" style="font-size: 0.875rem; line-height: 1.6; max-height: 380px; overflow-y: auto; padding: 16px; background: var(--bg-primary); border-radius: 10px; border: 1px solid var(--border);">
@@ -2918,20 +2936,22 @@ const UI = {
             </div>
           </div>
 
-          <!-- Open Source & Support Section -->
+          <!-- Open Source & Support Section: only when a support link is set -->
+          ${supportUrl ? `
           <div style="background:linear-gradient(135deg, rgba(245,158,11,0.08), rgba(37,99,235,0.06));border:1px solid rgba(245,158,11,0.25);border-radius:12px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px">
             <div>
               <div style="font-weight:700;font-size:0.88rem;color:var(--text-primary);display:flex;align-items:center;gap:6px;margin-bottom:3px">
                 <span>Support LayerLoft Development</span>
               </div>
               <div style="font-size:0.8rem;color:var(--text-secondary);line-height:1.4">
-                LayerLoft is 100% free and open source. Consider supporting maintenance via Ko-fi!
+                LayerLoft is 100% free and open source. Consider supporting its maintenance!
               </div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <a href="https://github.com/RrrrobertB1992/LayerLoft" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="font-weight:600">GitHub</a>
-              <a href="https://ko-fi.com/D1D51ZGUNL" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:#f59e0b;border-color:#f59e0b;color:#000;font-weight:700">Ko-fi</a>
+              <a href="${this.escapeHtml(supportUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:#f59e0b;border-color:#f59e0b;color:#000;font-weight:700">Support</a>
             </div>
+          ` : ''}
           </div>
         </div>
 

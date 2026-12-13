@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.1.0 (December 13, 2026): Support link setting instead of GyroidVault's Ko-fi page
+
+- **Support link ([#26](https://github.com/RrrrobertB1992/LayerLoft/pull/26)):** the sidebar card, the About page button and the What's New box pointed at GyroidVault's Ko-fi page. They now open the page set under **Settings → User Interface → Support Link**, which is empty to start with, so they stay hidden until you set one. Only addresses that start with `https://` or `http://` are accepted.
+
 ### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
 
 - **New Model as a guest ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** when you aren't logged in, **New Model** opens the login dialog with "Log in to create a model.", and the New Model dialog opens after you log in. If the login runs out while the dialog is open, saving says so instead of failing quietly.
