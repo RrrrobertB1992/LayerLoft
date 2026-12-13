@@ -204,6 +204,13 @@ const API = {
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'Upload failed'); }
     return res.json();
   },
+  // Which axis of a 3D file points up: 'y', 'z', or null for the file type's default.
+  setFileUpAxis(fileId, upAxis) {
+    return this.request(`/api/files/${fileId}/up-axis`, {
+      method: 'PUT',
+      body: JSON.stringify({ up_axis: upAxis })
+    });
+  },
   setPreviewFile(modelId, fileId) {
     return this.request(`/api/models/${modelId}/preview-file`, {
       method: 'PUT',

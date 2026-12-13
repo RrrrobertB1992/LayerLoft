@@ -4,13 +4,43 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 3.2.0 (December 13, 2026): 3MF project pictures
+### 3.7.0 (December 13, 2026): 3MF project pictures
 
 - **3MF project pictures ([#31](https://github.com/RrrrobertB1992/LayerLoft/pull/31)):** the **3MF Project Info** panel now shows the pictures saved in a 3MF project, such as OrcaSlicer's and Bambu Studio's Model Pictures. The first five show as tiles, the rest behind a button, and a tile opens the full picture. Only PNG, JPEG and WebP pictures up to 4 MB are shown. Slicer plate previews and the designer's profile picture are left out, and the 3MF is never changed.
 
 ### 3.1.0 (December 13, 2026): 3MF project info
 
+### 3.6.0 (December 13, 2026): 3MF project info
+
 - **3MF project info ([#30](https://github.com/RrrrobertB1992/LayerLoft/pull/30)):** a model page now shows a **3MF Project Info** panel for each 3MF file, the way G-code details are shown: title, designer, license, copyright, created and modified dates, the program that saved it, and the description as plain text (links and pictures in it are never loaded). The 3MF file is only read, never changed.
+
+### 3.5.0 (December 13, 2026): Models stand upright
+
+- **Models stand upright ([#29](https://github.com/RrrrobertB1992/LayerLoft/pull/29)):** 3MF files no longer lie on their side in the grid preview and the 3D viewer: a 3MF is Z-up like an STL, and LayerLoft now stands it up the same way. OBJ files are read Y-up, the way most programs write them, instead of Z-up. A file that is still the wrong way up gets an **Upright** button in the 3D viewer, which turns it the other way and remembers that for the file (in the database and its `meta.json`; the file itself is not changed). A file's own Preview button in the Files list shows it the same way, with its Upright button. The size shown in the viewer is width × depth × height for every type. The database upgrade (migration 5) removes the grid's saved pictures of 3MF and OBJ models, so they are drawn again standing up; pictures a slicer saved in a 3MF and images of your own are kept. An older LayerLoft can't open the database afterwards.
+
+### 3.4.0 (December 13, 2026): OBJ colors from .mtl files
+
+- **OBJ colors ([#28](https://github.com/RrrrobertB1992/LayerLoft/pull/28)):** `.mtl` files are kept with a model: uploads and New Model take them, Import Folder brings them along with their OBJ, and a `.mtl` inside a ZIP is listed. The grid preview and the 3D viewer show an OBJ's colors from the `.mtl` it names with `mtllib`, or else from the `.mtl` with the same file name (`cube.obj` and `cube.mtl`), so files that were renamed or uploaded together in bulk still match. Import Folder names a loose model after its model file, not after a `.mtl` or picture whose name differs only in upper or lower case. Only the colors are used, not texture pictures. An OBJ without its `.mtl` still shows in the viewer color. A `.mtl` file alone is not a model.
+
+### 3.3.0 (December 13, 2026): Cover pictures from inside ZIP files
+
+- **Cover pictures from ZIP files ([#27](https://github.com/RrrrobertB1992/LayerLoft/pull/27)):** a model that comes as a ZIP and has no other picture gets a picture from inside the ZIP as its cover. A picture named `cover`, `thumbnail`, `thumb`, `preview` or `image` comes first, then the one nearest the top of the ZIP. A loose picture beside the ZIP still wins. The ZIP itself is only read and stays as it was. This works for new imports, uploads, files added to a model and **Copy into the store**; models already in the store keep the cover they have.
+
+### 3.2.0 (December 13, 2026): Support link setting instead of GyroidVault's Ko-fi page
+
+- **Support link ([#26](https://github.com/RrrrobertB1992/LayerLoft/pull/26)):** the sidebar card, the About page button and the What's New box pointed at GyroidVault's Ko-fi page. They now open the page set under **Settings → User Interface → Support Link**, which is empty to start with, so they stay hidden until you set one. Only addresses that start with `https://` or `http://` are accepted.
+
+### 3.1.1 (December 13, 2026): Database Backup is named for what it holds
+
+- **Database Backup ([#25](https://github.com/RrrrobertB1992/LayerLoft/pull/25)):** the Settings button "Database & Cover Image Backup" is now "Database Backup", and "Restore Database & Thumbnails" is "Restore Database". Cover images of models in the store live in the store with each model, so the `.zip` holds the database and only the pictures still in `data/uploads`. The texts on the page and in the README say so, and a restore says how many pictures it put back.
+
+### 3.1.0 (December 13, 2026): No more empty GyroidVault categories
+
+- **Default categories ([#24](https://github.com/RrrrobertB1992/LayerLoft/pull/24)):** GyroidVault's six starter categories (Functional, Decorative, Mechanical, Figurines, Tools, Other) are no longer made for a new library, since the sorting rules make the categories LayerLoft uses. A database upgrade (migration 4) removes the ones that are still empty and still have GyroidVault's colour. A starter category that holds models, or that you recoloured, is kept. The materials (PLA, PETG, ABS, ASA, TPU) are still made. A copy of the database is saved before the upgrade, and an older LayerLoft can't open the database afterwards.
+
+### 3.0.2 (December 13, 2026): update.sh stops a running server before updating
+
+- **update.sh ([#35](https://github.com/RrrrobertB1992/LayerLoft/pull/35)):** `./update.sh` now stops a LayerLoft server that is running from the same folder before it updates, so the old server no longer keeps holding the port. It stops the server gently (SIGTERM), so the database is saved first, and waits for it to finish. It finds the server through `layerloft.pid` in the data folder (`DATA_DIR`, from the environment or `.env`), or else through the port, and only stops a process that really is LayerLoft's server. With `--start` it starts LayerLoft again after the update.
 
 ### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
 

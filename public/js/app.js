@@ -140,6 +140,27 @@ const App = {
     return true;
   },
 
+  /** The support link from Settings, or '' when none is set (the Support buttons are then hidden). */
+  supportUrl() {
+    const url = this.publicConfig && this.publicConfig.support_url;
+    return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
+  },
+
+  /** Shows the sidebar Support card with the link from Settings, or hides it when there is none. */
+  applySupportLink() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const el = document.getElementById('sidebar-support-link');
+    if (!el || typeof el.setAttribute !== 'function') return;
+    const url = this.supportUrl();
+    if (url) {
+      el.setAttribute('href', url);
+      el.style.display = '';
+    } else {
+      el.removeAttribute('href');
+      el.style.display = 'none';
+    }
+  },
+
   applyFeatureToggles() {
     const flags = [
       'enable_categories',
@@ -160,6 +181,7 @@ const App = {
       const enabled = this.isFeatureEnabled(flag);
       document.body.setAttribute(`data-${flag.replace(/_/g, '-')}`, enabled ? 'true' : 'false');
     });
+    this.applySupportLink();
 
     const density = (typeof localStorage !== 'undefined' && localStorage.getItem('gv_grid_density')) || (this.publicConfig && this.publicConfig.grid_density) || 'comfortable';
     document.body.setAttribute('data-grid-density', density);
@@ -2425,14 +2447,12 @@ const App = {
       const previewCadFile = (model.preview_file_id && cadFiles.find(f => f.id === model.preview_file_id)) ||
         cadFiles.find(f => f.file_type !== 'obj') || cadFiles[0];
 
+      // Kept so a file's own Preview button can show it with its colors and up axis.
+      this.detailModel = model;
       if (previewCadFile && typeof Viewer !== 'undefined') {
         const stlUrl = `${previewCadFile.url || '/uploads/'+previewCadFile.filename}?t=${Date.now()}`;
         setTimeout(async () => {
-          const v = Viewer.create(`stl-viewer-${model.id}`, stlUrl, previewCadFile.file_type, {
-            modelId: model.id,
-            activeFileId: previewCadFile.id,
-            modelFiles: cadFiles
-          });
+          const v = Viewer.create(`stl-viewer-${model.id}`, stlUrl, previewCadFile.file_type, this.detailViewerMeta(model, previewCadFile));
           if (v && !model.thumbnail_url && !model.thumbnail) {
             Promise.resolve(v.ready).then(() => {
               setTimeout(() => Viewer.takeSnapshot(model.id, v.renderer, v.scene, v.camera), 2500);
@@ -2443,6 +2463,20 @@ const App = {
     } catch (e) {
       this.el.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--accent-yellow)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Model not found</div></div>';
     }
+  },
+
+  // What the model page's 3D viewer needs to show one of the model's 3D files.
+  detailViewerMeta(model, file) {
+    const cadFiles = (model.files || []).filter(f => ['stl', '3mf', 'step', 'obj'].includes(f.file_type));
+    return {
+      modelId: model.id,
+      activeFileId: file.id,
+      modelFiles: cadFiles,
+      mtlFiles: file.mtl_files || [],
+      upAxis: file.up_axis || null,
+      // Shows the Upright button to whoever may change this model.
+      canEdit: Boolean(this.currentUser && (this.currentUser.role === 'admin' || (this.currentUser.role !== 'viewer' && (!model.user_id || model.user_id === this.currentUser.id))))
+    };
   },
 
   async setPreviewFile(modelId, fileId) {
@@ -2873,8 +2907,16 @@ const App = {
       }
       container.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted)">Loading...</div>';
       container.dataset.stlUrl = url;
+      // A 3D file of the open model is shown like on page load: with its part
+      // list, .mtl colors, saved up axis and Upright button.
+      const model = this.detailModel && this.detailModel.id === modelId ? this.detailModel : null;
+      const file = model && (model.files || []).find(f => ['stl', '3mf', 'step', 'obj'].includes(f.file_type) && (f.url || '/uploads/' + f.filename) === url);
       setTimeout(() => {
-        Viewer.create(`stl-viewer-${modelId}`, url, fileType);
+        if (file) {
+          Viewer.create(`stl-viewer-${modelId}`, `${url}?t=${Date.now()}`, file.file_type, this.detailViewerMeta(model, file));
+        } else {
+          Viewer.create(`stl-viewer-${modelId}`, url, fileType);
+        }
       }, 50);
     }
   },
