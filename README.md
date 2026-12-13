@@ -20,6 +20,7 @@ LayerLoft now keeps every model in its own store and sorts it for you, instead o
 - ⬆️ **Uploads and slicer sends go into the store too:** **Copy into the store** also brings models from a GyroidVault install into the store without changing the originals.
 - 🔒 **Your own files are never changed:** the old library folder scan and sync are gone, along with `USE_LIBRARY_FOLDER`. LayerLoft only writes to its own store, uploads and database, and never changes, moves or deletes the files you import from.
 - 🔢 **Its own version numbers:** this is LayerLoft 3.0.0, the first version with LayerLoft's own number instead of GyroidVault's 2.5.0. The number goes up with every change, and [CHANGELOG.md](CHANGELOG.md) says what each version changed.
+- 🖼️ **Cover pictures from ZIP files:** a model that comes as a ZIP gets the `thumbnail.png` (or another picture) inside it as its cover, when it has no other picture.
 - 🔁 **Safer database upgrades:** a `.bak` copy is saved before each upgrade, and a failed upgrade stops the server instead of leaving a half-upgraded database.
 
 Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANGELOG.md](CHANGELOG.md).
@@ -137,7 +138,7 @@ data/store/ab/<hash>/
   meta.json    name, description, category, tags and the file list
 ```
 
-Importing a file that is already in the store does not make a second copy. LayerLoft manages the store itself, so don't add, rename or change files in it by hand; use Upload or Import Folder. Set `STORE_PATH` to keep the store somewhere other than `data/store`. **Settings → System & Storage** shows the store folder in use and how much it holds. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code), then by how close it is to the top of the folder, then by name.
+Importing a file that is already in the store does not make a second copy. LayerLoft manages the store itself, so don't add, rename or change files in it by hand; use Upload or Import Folder. Set `STORE_PATH` to keep the store somewhere other than `data/store`. **Settings → System & Storage** shows the store folder in use and how much it holds. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code), then by how close it is to the top of the folder, then by name. The cover picture is a picture that came with the model, else the thumbnail saved in a G-code, 3MF or F3D file, else a picture inside a ZIP (`cover`, `thumbnail`, `thumb`, `preview` or `image` first).
 
 ### Adding models
 

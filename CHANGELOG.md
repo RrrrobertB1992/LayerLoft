@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.1.0 (December 13, 2026): Cover pictures from inside ZIP files
+
+- **Cover pictures from ZIP files ([#27](https://github.com/RrrrobertB1992/LayerLoft/pull/27)):** a model that comes as a ZIP and has no other picture gets a picture from inside the ZIP as its cover. A picture named `cover`, `thumbnail`, `thumb`, `preview` or `image` comes first, then the one nearest the top of the ZIP. A loose picture beside the ZIP still wins. The ZIP itself is only read and stays as it was. This works for new imports, uploads, files added to a model and **Copy into the store**; models already in the store keep the cover they have.
+
 ### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
 
 - **New Model as a guest ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** when you aren't logged in, **New Model** opens the login dialog with "Log in to create a model.", and the New Model dialog opens after you log in. If the login runs out while the dialog is open, saving says so instead of failing quietly.
