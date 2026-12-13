@@ -313,9 +313,16 @@ async function runStaticAndUiChecks() {
     // The welcome window shows the version it is given, not GyroidVault's 2.5.
     const welcome = UI.whatsNewModal('9.8.7', []);
     assert(welcome.includes('9.8.7') && !/LayerLoft 2\.5|v2\.5/.test(welcome), 'The welcome window should show the version it is given and no hard-coded 2.5');
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert(/<span id="app-version"><\/span>/.test(indexHtml), 'The footer in index.html should not hard-code a version: the app fills it in from package.json');
     const savedConfig = App.publicConfig;
     App.publicConfig = { version: appVersion };
     assert(App.appVersion() === appVersion && App.welcomeTitle() === `Welcome to LayerLoft v${appVersion}`, 'The welcome window title should use the version from the public config');
+    const footerVersion = { textContent: '' };
+    const origGetById = sandbox.document.getElementById;
+    sandbox.document.getElementById = (id) => (id === 'app-version' ? footerVersion : origGetById.call(sandbox.document, id));
+    try { App.showAppVersion(); } finally { sandbox.document.getElementById = origGetById; }
+    assert(footerVersion.textContent === `v${appVersion}`, `The footer should show v${appVersion}, got "${footerVersion.textContent}"`);
     App.publicConfig = {};
     assert(App.welcomeTitle() === 'Welcome to LayerLoft', 'Without a known version the welcome title should leave the number out');
     App.publicConfig = savedConfig;

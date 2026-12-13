@@ -66,6 +66,7 @@ const App = {
     try {
       this.publicConfig = await API.getPublicConfig();
     } catch(e) { this.publicConfig = {}; }
+    this.showAppVersion();
     this.applyFeatureToggles();
     if (!localStorage.getItem('gv_theme') && this.publicConfig && this.publicConfig.default_theme) {
       document.documentElement.setAttribute('data-theme', this.publicConfig.default_theme);
@@ -121,6 +122,14 @@ const App = {
 
   appVersion() {
     return (this.publicConfig && this.publicConfig.version) || '';
+  },
+
+  // The version in the footer, from package.json. The update check sets it too,
+  // but that check can fail (no internet), so it is set from the public config first.
+  showAppVersion() {
+    const verEl = document.getElementById('app-version');
+    const version = this.appVersion();
+    if (verEl && version) verEl.textContent = `v${version}`;
   },
 
   isFeatureEnabled(key) {
