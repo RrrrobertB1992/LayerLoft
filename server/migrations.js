@@ -1,0 +1,220 @@
+/**
+ * LayerLoft database migrations.
+ *
+ * Every schema change is a numbered migration. The numbers that have been
+ * applied are recorded in the `schema_migrations` table, so each migration runs
+ * exactly once per database, in order, inside a transaction.
+ *
+ * Rules for adding a migration:
+ *  - Append a new entry with the next number. Never renumber, edit or remove an
+ *    entry that has been released, because databases out there already recorded it.
+ *  - Never add columns to the CREATE TABLE statements in database.js. Those
+ *    statements are the fixed starting point; new columns go in a migration.
+ *  - Keep existing data. Do not drop or rewrite columns or tables.
+ *
+ * This module only needs a sql.js Database object, so the tests can run it on an
+ * in-memory database without starting the server.
+ */
+
+/** Adds a column only when the table does not have it yet. Used by migration 1 only. */
+function addColumnIfMissing(db, table, column, definition) {
+  const cols = tableColumns(db, table);
+  if (!cols.includes(column)) {
+    db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    return true;
+  }
+  return false;
+}
+
+function tableColumns(db, table) {
+  const res = db.exec(`PRAGMA table_info(${table})`);
+  if (!res.length) return [];
+  const nameIdx = res[0].columns.indexOf('name');
+  return res[0].values.map(row => row[nameIdx]);
+}
+
+function tableExists(db, table) {
+  const res = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name=?", [table]);
+  return !!(res.length && res[0].values.length);
+}
+
+const MIGRATIONS = [
+  {
+    version: 1,
+    name: 'baseline-2.5.0',
+    // Databases made before versioned migrations existed can come from any
+    // GyroidVault / LayerLoft release, so this one migration has to look at which
+    // columns are already there. It brings every such database to the v2.5.0
+    // schema. Every later migration is a plain, unconditional change.
+    up(db) {
+      addColumnIfMissing(db, 'models', 'user_id', 'INTEGER');
+      addColumnIfMissing(db, 'files', 'user_id', 'INTEGER');
+      addColumnIfMissing(db, 'files', 'thumbnail', 'TEXT');
+      addColumnIfMissing(db, 'projects', 'visibility', "TEXT DEFAULT 'public'");
+      addColumnIfMissing(db, 'print_history', 'user_id', 'INTEGER');
+
+      addColumnIfMissing(db, 'users', 'email', 'TEXT');
+      addColumnIfMissing(db, 'users', 'password_reset_token', 'TEXT');
+      addColumnIfMissing(db, 'users', 'password_reset_expires', 'DATETIME');
+      addColumnIfMissing(db, 'users', 'preferred_slicer', 'TEXT');
+      addColumnIfMissing(db, 'users', 'oidc_sub', 'TEXT');
+      db.run('CREATE INDEX IF NOT EXISTS idx_users_oidc_sub ON users(oidc_sub)');
+
+      addColumnIfMissing(db, 'models', 'parent_id', 'INTEGER');
+      addColumnIfMissing(db, 'models', 'source_url', 'TEXT');
+      addColumnIfMissing(db, 'models', 'preview_file_id', 'INTEGER');
+
+      addColumnIfMissing(db, 'files', 'metadata', 'TEXT');
+      if (addColumnIfMissing(db, 'files', 'library_path', 'TEXT')) {
+        db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_files_library_path ON files(library_path)');
+      }
+      addColumnIfMissing(db, 'files', 'is_archive_entry', 'INTEGER DEFAULT 0');
+      addColumnIfMissing(db, 'files', 'archive_entry_path', 'TEXT');
+
+      if (addColumnIfMissing(db, 'models', 'library_path', 'TEXT')) {
+        db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_models_library_path ON models(library_path)');
+      }
+      addColumnIfMissing(db, 'models', 'custom_meta', 'TEXT DEFAULT "{}"');
+
+      // Composite and foreign key indexes
+      db.run('CREATE INDEX IF NOT EXISTS idx_files_model_id ON files(model_id)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_files_file_type ON files(file_type)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_model_tags_model_id ON model_tags(model_id)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_project_models_model_id ON project_models(model_id)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_project_models_project_id ON project_models(project_id)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_print_history_model_id ON print_history(model_id)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_models_category_id ON models(category_id)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_models_user_id ON models(user_id)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_models_parent_id ON models(parent_id)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_models_updated_at ON models(updated_at)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_models_created_at ON models(created_at)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_files_library_path ON files(library_path)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_files_file_size ON files(file_size)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_files_thumbnail ON files(thumbnail)');
+      db.run('CREATE INDEX IF NOT EXISTS idx_models_name ON models(name)');
+    }
+  },
+  {
+    // Hash storage: a model imported into the store is identified by the
+    // SHA-256 of its main file, and each stored file keeps its own hash.
+    version: 2,
+    name: 'content-hash',
+    up(db) {
+      db.run('ALTER TABLE models ADD COLUMN content_hash TEXT');
+      db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_models_content_hash ON models(content_hash) WHERE content_hash IS NOT NULL');
+      db.run('ALTER TABLE files ADD COLUMN content_hash TEXT');
+      db.run('CREATE INDEX IF NOT EXISTS idx_files_content_hash ON files(content_hash)');
+    }
+  },
+  {
+    // Folder import: remembers which source files were already imported, so a
+    // second scan of the same folder or drive skips them without reading them again,
+    // and a model you deleted is not brought back by the next scan.
+    version: 3,
+    name: 'import-sources',
+    up(db) {
+      db.run(`
+        CREATE TABLE import_sources (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          source_key TEXT NOT NULL UNIQUE,
+          file_size INTEGER NOT NULL,
+          file_mtime INTEGER NOT NULL,
+          content_hash TEXT NOT NULL,
+          imported_at DATETIME DEFAULT (datetime('now'))
+        )
+      `);
+      db.run('CREATE INDEX idx_import_sources_hash ON import_sources(content_hash)');
+    }
+  }
+];
+
+function ensureMigrationsTable(db) {
+  db.run(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at DATETIME DEFAULT (datetime('now'))
+    )
+  `);
+}
+
+/** Highest migration number recorded in the database (0 for a database made before migrations). */
+function getSchemaVersion(db) {
+  if (!tableExists(db, 'schema_migrations')) return 0;
+  const res = db.exec('SELECT MAX(version) FROM schema_migrations');
+  const v = res.length ? res[0].values[0][0] : null;
+  return v == null ? 0 : Number(v);
+}
+
+function latestVersion(migrations = MIGRATIONS) {
+  return migrations.reduce((max, m) => Math.max(max, m.version), 0);
+}
+
+/** Migrations that have not been applied to this database yet, in order. */
+function pendingMigrations(db, migrations = MIGRATIONS) {
+  if (!tableExists(db, 'schema_migrations')) return [...migrations].sort((a, b) => a.version - b.version);
+  const res = db.exec('SELECT version FROM schema_migrations');
+  const applied = new Set(res.length ? res[0].values.map(r => Number(r[0])) : []);
+  return migrations.filter(m => !applied.has(m.version)).sort((a, b) => a.version - b.version);
+}
+
+/**
+ * Applies every pending migration in order. Each one runs in its own transaction:
+ * if it fails, that migration is rolled back, nothing after it runs, and an error
+ * is thrown so the server does not start on a half-upgraded database.
+ *
+ * Options:
+ *  - migrations: the list to apply (tests pass their own)
+ *  - beforeApply(pending, fromVersion): called once before the first pending
+ *    migration runs, for example to back up the database file
+ *  - log: function for progress messages
+ *
+ * Returns { from, to, applied: [versions] }.
+ */
+function runMigrations(db, { migrations = MIGRATIONS, beforeApply = null, log = () => {} } = {}) {
+  const versions = migrations.map(m => m.version);
+  if (new Set(versions).size !== versions.length) {
+    throw new Error('Migration list has duplicate version numbers');
+  }
+
+  const from = getSchemaVersion(db);
+  const latest = latestVersion(migrations);
+  if (from > latest) {
+    throw new Error(`This database is at schema version ${from}, but this copy of LayerLoft only knows up to version ${latest}. It was probably opened by a newer LayerLoft. Update LayerLoft, or restore a backup made for this version.`);
+  }
+
+  ensureMigrationsTable(db);
+  const pending = pendingMigrations(db, migrations);
+  if (!pending.length) return { from, to: from, applied: [] };
+
+  if (beforeApply) beforeApply(pending, from);
+
+  const applied = [];
+  for (const m of pending) {
+    log(`Applying database migration ${m.version} (${m.name})`);
+    db.run('BEGIN');
+    try {
+      m.up(db);
+      db.run('INSERT INTO schema_migrations (version, name) VALUES (?, ?)', [m.version, m.name]);
+      db.run('COMMIT');
+      applied.push(m.version);
+    } catch (err) {
+      try { db.run('ROLLBACK'); } catch (e) { /* already rolled back */ }
+      const wrapped = new Error(`Database migration ${m.version} (${m.name}) failed and was rolled back: ${err.message}`);
+      wrapped.cause = err;
+      wrapped.appliedBeforeFailure = applied;
+      throw wrapped;
+    }
+  }
+  return { from, to: getSchemaVersion(db), applied };
+}
+
+module.exports = {
+  MIGRATIONS,
+  runMigrations,
+  getSchemaVersion,
+  latestVersion,
+  pendingMigrations,
+  tableColumns,
+  tableExists
+};

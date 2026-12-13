@@ -6,6 +6,7 @@ const { get, all, run } = require('../database');
 const { authenticate } = require('../middleware/auth');
 const { safeInt } = require('../middleware/security');
 const { getFileUrl } = require('../utils/modelHelpers');
+const store = require('../utils/store');
 
 // ─── CATEGORIES ─────────────────────────────────────────────────────────────
 router.get('/categories', (req, res) => {
@@ -32,7 +33,8 @@ router.put('/categories/:id', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
     const { name, color } = req.body;
-    run('UPDATE categories SET name=COALESCE(?,name),color=COALESCE(?,color) WHERE id=?', [name, color, Number(req.params.id)]);
+    run('UPDATE categories SET name=COALESCE(?,name),color=COALESCE(?,color) WHERE id=?', [name ?? null, color ?? null, Number(req.params.id)]);
+    if (name) store.syncMetaForModels(store.storedModelIdsWhere('category', Number(req.params.id)));
     res.json(get('SELECT * FROM categories WHERE id=?', [Number(req.params.id)]));
   } catch (e) {
     res.status(500).json({ error: 'Failed' });
@@ -42,7 +44,9 @@ router.put('/categories/:id', authenticate, (req, res) => {
 router.delete('/categories/:id', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
+    const affected = store.storedModelIdsWhere('category', Number(req.params.id));
     run('DELETE FROM categories WHERE id=?', [Number(req.params.id)]);
+    store.syncMetaForModels(affected);
     res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: 'Failed' });
@@ -73,7 +77,9 @@ router.post('/tags', authenticate, (req, res) => {
 router.delete('/tags/:id', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
+    const affected = store.storedModelIdsWhere('tag', Number(req.params.id));
     run('DELETE FROM tags WHERE id=?', [Number(req.params.id)]);
+    store.syncMetaForModels(affected);
     res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: 'Failed' });

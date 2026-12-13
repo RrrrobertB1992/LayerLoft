@@ -25,8 +25,21 @@ const LIBRARY_PATH = process.env.LIBRARY_PATH
   ? path.resolve(process.env.LIBRARY_PATH) 
   : path.resolve(DATA_DIR, 'library');
 
+// LayerLoft's own copy of imported models: one folder per model, named by the
+// SHA-256 of its main file (store/ab/<hash>/). Kept apart from LIBRARY_PATH so
+// the folder scanner never mistakes a hash folder for one of your own folders.
+const STORE_PATH = process.env.STORE_PATH
+  ? path.resolve(process.env.STORE_PATH)
+  : path.resolve(DATA_DIR, 'store');
+
+// LayerLoft keeps every model in STORE_PATH. The library folder (LIBRARY_PATH) is the
+// way GyroidVault worked: it was scanned on a schedule, synced with the disk and shown
+// in the Folders view. That is off unless USE_LIBRARY_FOLDER=true. Uploads, slicer
+// sends and imports go into the store either way.
+const USE_LIBRARY_FOLDER = ['true', '1', 'yes'].includes(String(process.env.USE_LIBRARY_FOLDER || '').trim().toLowerCase());
+
 // Ensure essential runtime directories exist
-[DATA_DIR, UPLOADS_DIR, LIBRARY_PATH].forEach(dir => {
+[DATA_DIR, UPLOADS_DIR, STORE_PATH, ...(USE_LIBRARY_FOLDER ? [LIBRARY_PATH] : [])].forEach(dir => {
   try {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
@@ -54,6 +67,8 @@ module.exports = {
   DB_PATH,
   UPLOADS_DIR,
   LIBRARY_PATH,
+  STORE_PATH,
+  USE_LIBRARY_FOLDER,
   SYNC_BATCH_SIZE,
   SYNC_INTERVAL_MS,
   DEFAULT_SYNC_INTERVAL_HOURS

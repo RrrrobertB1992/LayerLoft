@@ -1,0 +1,291 @@
+/**
+ * The Folders view of LayerLoft's own library (the hash store).
+ *
+ * Hash folders mean nothing to a person, so the store is shown as virtual folders
+ * built from the database: "@store" holds one folder per category, and each
+ * category folder holds one folder per model ("<name> #<id>") with its files.
+ * Moving a model between category folders changes its category; nothing on disk
+ * moves. Paths that do not start with "@store" are folders on disk under
+ * LIBRARY_PATH and keep working as before.
+ */
+const path = require('path');
+const fs = require('fs');
+
+const { get, all, run } = require('../database');
+const { getThumbUrl, getFileUrl, deleteModelInternal } = require('./modelHelpers');
+const store = require('./store');
+
+const ROOT = '@store';
+const NONE = '@none';
+const ROOT_NAME = 'LayerLoft Library';
+const NONE_NAME = 'No category';
+
+class BrowseError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+function isStorePath(p) {
+  const s = String(p || '').replace(/^\/+/, '');
+  return s === ROOT || s.startsWith(ROOT + '/');
+}
+
+// A category or model name as one path segment: no slashes, and no quotes or angle
+// brackets, because the page puts paths into onclick handlers.
+function segment(name) {
+  return String(name || '').replace(/[\\/'"`<>]/g, '-').trim() || '-';
+}
+
+function categorySegment(cat) {
+  return cat ? segment(cat.name) : NONE;
+}
+
+function modelSegment(m) {
+  return `${segment(m.name)} #${m.id}`;
+}
+
+function modelPath(m) {
+  const cat = m.category_id ? get('SELECT id, name FROM categories WHERE id = ?', [m.category_id]) : null;
+  return `${ROOT}/${categorySegment(cat)}/${modelSegment(m)}`;
+}
+
+function findCategoryBySegment(seg) {
+  if (seg === NONE) return { none: true };
+  const cats = all('SELECT id, name FROM categories');
+  const hit = cats.find(c => c.name === seg) || cats.find(c => segment(c.name) === seg);
+  if (!hit) throw new BrowseError(404, `Category not found: ${seg}`);
+  return hit;
+}
+
+/** Splits a store path into what it points at. */
+function parse(p) {
+  const parts = String(p || '').replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+  if (parts[0] !== ROOT) throw new BrowseError(400, 'Not a library path');
+  if (parts.length === 1) return { kind: 'root' };
+  const category = findCategoryBySegment(parts[1]);
+  if (parts.length === 2) return { kind: 'category', category };
+  const m = /#(\d+)$/.exec(parts[2]);
+  if (!m) throw new BrowseError(404, `Model not found: ${parts[2]}`);
+  const model = get('SELECT * FROM models WHERE id = ? AND content_hash IS NOT NULL', [Number(m[1])]);
+  if (!model) throw new BrowseError(404, `Model not found: ${parts[2]}`);
+  if (parts.length === 3) return { kind: 'model', category, model };
+  return { kind: 'file', category, model, fileName: parts.slice(3).join('/') };
+}
+
+function categoryWhere(category) {
+  return category.none ? 'category_id IS NULL' : 'category_id = ?';
+}
+function categoryArgs(category) {
+  return category.none ? [] : [category.id];
+}
+
+function modelThumb(m) {
+  return m.thumbnail ? getThumbUrl(m.thumbnail, m.library_path) : null;
+}
+
+function categoryFolder(category, count) {
+  const seg = category.none ? NONE : segment(category.name);
+  const thumbs = all(
+    `SELECT thumbnail, library_path FROM models WHERE content_hash IS NOT NULL AND ${categoryWhere(category)} AND thumbnail IS NOT NULL ORDER BY updated_at DESC LIMIT 4`,
+    categoryArgs(category)
+  ).map(modelThumb).filter(Boolean);
+  return {
+    name: category.none ? NONE_NAME : category.name,
+    path: `${ROOT}/${seg}`,
+    itemCount: count,
+    thumbnails: thumbs,
+    model_id: null,
+    virtual: 'category'
+  };
+}
+
+function modelFolder(m, categoryPath) {
+  const thumb = modelThumb(m);
+  const count = get('SELECT COUNT(*) AS c FROM files WHERE model_id = ? AND (is_archive_entry IS NULL OR is_archive_entry = 0)', [m.id]).c;
+  return {
+    name: m.name,
+    path: `${categoryPath}/${modelSegment(m)}`,
+    itemCount: count,
+    thumbnails: thumb ? [thumb] : [],
+    model_id: m.id,
+    virtual: 'model'
+  };
+}
+
+function fileEntry(f, folderPath) {
+  let metadata = null;
+  if (f.metadata) { try { metadata = JSON.parse(f.metadata); } catch (e) { /* ignore */ } }
+  const ext = path.extname(f.original_name || f.filename).toLowerCase().replace('.', '');
+  let size = f.file_size || 0;
+  return {
+    id: f.id,
+    name: path.basename(f.original_name || f.filename),
+    size,
+    type: f.file_type === 'other' && ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext) ? 'image' : f.file_type,
+    ext,
+    url: getFileUrl(f),
+    thumbnailUrl: f.thumbnail ? getThumbUrl(f.thumbnail, f.library_path && path.dirname(f.library_path)) : null,
+    metadata,
+    folderPath,
+    model_id: f.model_id,
+    virtual: 'file'
+  };
+}
+
+/** The categories that hold stored models, as folders. */
+function categoryFolders() {
+  const rows = all(`SELECT category_id, COUNT(*) AS c FROM models WHERE content_hash IS NOT NULL GROUP BY category_id`);
+  const out = [];
+  for (const r of rows) {
+    if (r.category_id == null) { out.push(categoryFolder({ none: true }, r.c)); continue; }
+    const cat = get('SELECT id, name FROM categories WHERE id = ?', [r.category_id]);
+    out.push(categoryFolder(cat || { none: true }, r.c));
+  }
+  // Empty categories too, so a new one made here shows up and can take models.
+  for (const c of all('SELECT id, name FROM categories ORDER BY name')) {
+    if (!out.some(f => f.path === `${ROOT}/${segment(c.name)}`)) out.push(categoryFolder(c, 0));
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function storeModelCount() {
+  return get('SELECT COUNT(*) AS c FROM models WHERE content_hash IS NOT NULL').c;
+}
+
+/** The root folder card that leads into the library. */
+function rootFolder() {
+  const thumbs = all('SELECT thumbnail, library_path FROM models WHERE content_hash IS NOT NULL AND thumbnail IS NOT NULL ORDER BY updated_at DESC LIMIT 4')
+    .map(modelThumb).filter(Boolean);
+  return { name: ROOT_NAME, path: ROOT, itemCount: storeModelCount(), thumbnails: thumbs, model_id: null, virtual: 'root' };
+}
+
+function list(p) {
+  const target = parse(p);
+  let folders = [];
+  let files = [];
+  let currentPath;
+  let parentPath;
+  if (target.kind === 'root') {
+    currentPath = ROOT;
+    parentPath = '';
+    folders = categoryFolders();
+  } else if (target.kind === 'category') {
+    currentPath = `${ROOT}/${categorySegment(target.category.none ? null : target.category)}`;
+    parentPath = ROOT;
+    const models = all(`SELECT * FROM models WHERE content_hash IS NOT NULL AND ${categoryWhere(target.category)} ORDER BY name COLLATE NOCASE`, categoryArgs(target.category));
+    folders = models.map(m => modelFolder(m, currentPath));
+  } else if (target.kind === 'model') {
+    currentPath = `${ROOT}/${categorySegment(target.category.none ? null : target.category)}/${modelSegment(target.model)}`;
+    parentPath = currentPath.slice(0, currentPath.lastIndexOf('/'));
+    const rows = all('SELECT * FROM files WHERE model_id = ? AND (is_archive_entry IS NULL OR is_archive_entry = 0) ORDER BY original_name', [target.model.id]);
+    files = rows.map(f => fileEntry(f, currentPath));
+  } else {
+    throw new BrowseError(400, 'That is a file, not a folder');
+  }
+  return { currentPath, parentPath, folders, files, model_id: target.model ? target.model.id : null, virtual: true };
+}
+
+function tree() {
+  return {
+    name: ROOT_NAME,
+    path: ROOT,
+    children: categoryFolders().map(f => ({ name: f.name, path: f.path, children: [] }))
+  };
+}
+
+/** Model ids a store path stands for: one model, or every model in a category. */
+function modelIdsFor(p) {
+  const target = parse(p);
+  if (target.kind === 'model' || target.kind === 'file') return [target.model.id];
+  if (target.kind === 'category') {
+    return all(`SELECT id FROM models WHERE content_hash IS NOT NULL AND ${categoryWhere(target.category)}`, categoryArgs(target.category)).map(r => r.id);
+  }
+  return all('SELECT id FROM models WHERE content_hash IS NOT NULL').map(r => r.id);
+}
+
+/** Moves a model folder into a category folder: its category changes, no file moves. */
+function move(source, target) {
+  if (!isStorePath(source) || !isStorePath(target)) {
+    throw new BrowseError(400, 'Models in the LayerLoft library and folders on disk can\'t be moved into each other. Use Import Folder to copy disk models into the library.');
+  }
+  const src = parse(source);
+  const dst = parse(target);
+  if (src.kind !== 'model') {
+    throw new BrowseError(400, src.kind === 'category' ? 'Categories can\'t be put inside each other.' : 'Files stay with their model. Open the model to manage its files.');
+  }
+  if (dst.kind !== 'category') throw new BrowseError(400, 'Drop a model onto a category folder to change its category.');
+  const catId = dst.category.none ? null : dst.category.id;
+  run("UPDATE models SET category_id = ?, updated_at = datetime('now') WHERE id = ?", [catId, src.model.id]);
+  store.syncMetaFromDb(src.model.id);
+  return { modelId: src.model.id, category: dst.category.none ? null : dst.category.name };
+}
+
+/** Makes a category, from the library root. */
+function mkdir(parentPath, folderName) {
+  const parent = parse(parentPath || ROOT);
+  if (parent.kind !== 'root') throw new BrowseError(400, 'New folders in the library are categories, so they can only be made at the top of the library.');
+  const name = String(folderName || '').trim();
+  if (!name || /[\\/]/.test(name) || name.startsWith('@') || name.startsWith('.')) {
+    throw new BrowseError(400, 'A category name can\'t be empty, contain / or \\, or start with @ or a dot.');
+  }
+  if (get('SELECT id FROM categories WHERE name = ?', [name])) throw new BrowseError(409, `A category named ${name} already exists.`);
+  run('INSERT INTO categories (name) VALUES (?)', [name]);
+  return { category: name };
+}
+
+/**
+ * Deletes what a store path points at. A model is removed from the app together with
+ * its hash folder (the same as "delete from disk" on the model page). A category is
+ * only removed when no model is in it, so no model is ever deleted by deleting its
+ * category.
+ */
+function remove(p) {
+  const target = parse(p);
+  if (target.kind === 'model') {
+    deleteModelInternal(target.model.id, true);
+    return { deletedModels: 1 };
+  }
+  if (target.kind === 'category') {
+    if (target.category.none) throw new BrowseError(400, 'This folder holds the models without a category and can\'t be deleted.');
+    const n = get('SELECT COUNT(*) AS c FROM models WHERE category_id = ?', [target.category.id]).c;
+    if (n > 0) throw new BrowseError(409, `${target.category.name} still holds ${n} model${n === 1 ? '' : 's'}. Move or delete them first.`);
+    run('DELETE FROM categories WHERE id = ?', [target.category.id]);
+    return { deletedCategories: 1 };
+  }
+  if (target.kind === 'root') throw new BrowseError(400, 'The library itself can\'t be deleted.');
+  throw new BrowseError(400, 'Files stay with their model. Open the model to delete one of its files.');
+}
+
+/** Stored models whose name, description, category or tags match, as folders. */
+function search(q) {
+  const like = `%${String(q || '').toLowerCase()}%`;
+  const rows = all(`
+    SELECT m.* FROM models m
+    WHERE m.content_hash IS NOT NULL AND (
+      LOWER(m.name) LIKE ? OR LOWER(m.description) LIKE ?
+      OR m.category_id IN (SELECT id FROM categories WHERE LOWER(name) LIKE ?)
+      OR m.id IN (SELECT mt.model_id FROM model_tags mt JOIN tags t ON mt.tag_id = t.id WHERE LOWER(t.name) LIKE ?)
+    ) ORDER BY m.name COLLATE NOCASE LIMIT 500`, [like, like, like, like]);
+  return rows.map(m => {
+    const p = modelPath(m);
+    return modelFolder(m, p.slice(0, p.lastIndexOf('/')));
+  });
+}
+
+module.exports = {
+  ROOT,
+  NONE,
+  ROOT_NAME,
+  BrowseError,
+  isStorePath,
+  parse,
+  list,
+  tree,
+  rootFolder,
+  storeModelCount,
+  modelIdsFor,
+  modelPath,
+  move,
+  mkdir,
+  remove,
+  search
+};

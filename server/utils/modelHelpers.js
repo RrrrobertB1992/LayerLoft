@@ -3,7 +3,11 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { get, all, run, UPLOADS_DIR } = require('../database');
-const { LIBRARY_PATH } = require('../config');
+const { LIBRARY_PATH, STORE_PATH } = require('../config');
+
+function encodeRelPath(relPath) {
+  return relPath.split('/').map(segment => encodeURIComponent(segment)).join('/');
+}
 
 /**
  * Generates the public accessible URL for a given file record
@@ -13,9 +17,12 @@ function getFileUrl(file) {
     return `/api/files/${file.id}/stream`;
   }
   if (file.library_path) {
+    const storeRel = path.relative(STORE_PATH, file.library_path);
+    if (storeRel && !storeRel.startsWith('..') && !path.isAbsolute(storeRel)) {
+      return `/store-files/${encodeRelPath(storeRel.replace(/\\/g, '/'))}`;
+    }
     const relPath = path.relative(LIBRARY_PATH, file.library_path).replace(/\\/g, '/');
-    const encodedPath = relPath.split('/').map(segment => encodeURIComponent(segment)).join('/');
-    return `/library-files/${encodedPath}`;
+    return `/library-files/${encodeRelPath(relPath)}`;
   }
   return `/uploads/${file.filename}`;
 }
@@ -53,6 +60,29 @@ function getThumbUrl(thumbnail, folderPath = null) {
 function deleteModelInternal(id, deleteDisk = false) {
   const model = get('SELECT * FROM models WHERE id=?', [id]);
   if (!model) return false;
+
+  // A model in the hash store owns its whole folder. Deleting it from disk removes
+  // that folder; deleting it only from the app leaves the folder, so importing the
+  // same file again (or a rebuild) brings the model back.
+  if (model.content_hash) {
+    const store = require('./store');
+    if (model.thumbnail) {
+      const up = path.join(UPLOADS_DIR, path.basename(model.thumbnail));
+      if (model.thumbnail === path.basename(model.thumbnail) && fs.existsSync(up)) {
+        try { fs.unlinkSync(up); } catch (err) {}
+      }
+    }
+    if (deleteDisk && model.library_path) {
+      try { store.removeHashDir(model.library_path); } catch (err) { console.error('Failed to delete hash folder:', err); }
+    }
+    run('DELETE FROM files WHERE model_id=?', [id], true);
+    run('DELETE FROM model_tags WHERE model_id=?', [id], true);
+    run('DELETE FROM project_models WHERE model_id=?', [id], true);
+    run('DELETE FROM print_history WHERE model_id=?', [id], true);
+    run('DELETE FROM shares WHERE model_id=?', [id], true);
+    run('DELETE FROM models WHERE id=?', [id]);
+    return true;
+  }
   const files = all('SELECT filename, library_path FROM files WHERE model_id=?', [id]);
 
   for (const f of files) { 
