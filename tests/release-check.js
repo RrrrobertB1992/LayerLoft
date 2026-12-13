@@ -1049,6 +1049,29 @@ async function runStaticAndUiChecks() {
     assert(JSON.stringify(sizeOf(inches)) === '[50.8,50.8,50.8]', `Setting the returned group's scale should keep the unit, got ${sizeOf(inches)}`);
   });
 
+  await check('Node.js version: start.sh, package.json and the README ask for at least what every installed package needs', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+    const lock = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package-lock.json'), 'utf8'));
+    const startSh = fs.readFileSync(path.join(ROOT_DIR, 'start.sh'), 'utf8');
+    const readme = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
+    const m = /process\.versions\.node\.split\("\."\)\[0\]\) >= (\d+)/.exec(startSh);
+    assert(m, 'start.sh should check the Node.js major version');
+    const required = Number(m[1]);
+    assert(pkg.engines && pkg.engines.node === `>=${required}`, `package.json engines.node should be ">=${required}", like start.sh`);
+    assert(startSh.includes(`Node.js ${required} or newer`), `start.sh's messages should say Node.js ${required} or newer`);
+    assert(readme.includes(`Node.js (${required} or newer)`) && !/Node\.js \d+\+ required/.test(readme.replace(new RegExp(`Node\\.js ${required}\\+ required`, 'g'), '')), `README should ask for Node.js ${required}`);
+    // The lowest major each production package accepts, read from simple ranges like ">=20", ">= 18.0.0" or "^20.19.0 || >=22".
+    const minMajor = (range) => {
+      const majors = String(range).split('||').map(part => { const n = /(\d+)/.exec(part); return n ? Number(n[1]) : 0; });
+      return Math.min(...majors);
+    };
+    const tooNew = Object.entries(lock.packages)
+      .filter(([name, info]) => name.startsWith('node_modules/') && !info.dev && info.engines && info.engines.node)
+      .map(([name, info]) => [name.slice('node_modules/'.length), info.engines.node, minMajor(info.engines.node)])
+      .filter(([, , major]) => major > required);
+    assert(!tooNew.length, `These packages need a newer Node.js than start.sh asks for (${required}): ${tooNew.map(([n, r]) => `${n} ${r}`).join(', ')}`);
+  });
+
   await check('Card SVG quick actions, model detail collection badges & maintenance filters render correctly', async () => {
     // 1. UI.modelCard quick-actions and tooltips (Issue #82)
     const cardHtml = UI.modelCard(mockModel);

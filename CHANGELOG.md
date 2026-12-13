@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.0.0 (December 13, 2026): Package updates, Node.js 20 or newer
+
+- **Node.js 20 or newer ([#41](https://github.com/RrrrobertB1992/LayerLoft/pull/41)):** LayerLoft now needs Node.js 20 or newer, because the updated `nodemailer` does. `start.sh` stops with a message on Node.js 18, and `package.json` lists the requirement under `engines`. If you run Node.js 18, install Node.js 20 or newer before updating. That's why this is a major version. A new test makes sure `start.sh`, `package.json` and the README always ask for at least the Node.js version every installed package needs.
+- **Package updates ([#41](https://github.com/RrrrobertB1992/LayerLoft/pull/41)):** `npm audit` now reports no known vulnerabilities, down from 6 (1 critical, 4 high, 1 moderate). `multer` 1.x, which its authors no longer support, is now 2.5.0 (uploads and Restore Database). `adm-zip` is now 0.6.1 (ZIP files, 3MF files and backups), `nodemailer` 10.6.7 (password reset and invite emails), and `express` 4.22.3, which brings fixed versions of `body-parser`, `qs` and `proxy-addr`. `ip-address`, used by the login rate limit, is now 10.7.7. Nothing changes in how LayerLoft looks or works.
+
 ### 3.11.1 (December 13, 2026): 3MF files keep their size
 
 - **3MF size ([#40](https://github.com/RrrrobertB1992/LayerLoft/pull/40)):** 3MF files saved by OrcaSlicer or Bambu Studio keep their mesh in a separate file inside the 3MF, under `3D/Objects/`. When such a file had no slicer colors for LayerLoft to read, the 3D viewer lost the scale and position the file gives it and showed the mesh at its original size, so a duck scaled to 45 mm showed 100 mm tall. The 3MF reader now follows those links, keeps each file's objects apart (two files can both have an object 1), and applies the scale. 3MF files saved in inches, centimetres or another unit now show at their real size in mm too.
