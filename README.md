@@ -4,38 +4,23 @@
 
 **LayerLoft** is a self-hosted 3D model vault and slicing workspace for 3D printing. Organize your STL, 3MF, STEP, and G-Code files on your own hardware, inspect multi-part assemblies in a 3D studio, measure exact physical dimensions in millimeters, and send slices directly to your printers.
 
-> **Based on GyroidVault.** LayerLoft is a modified fork of [GyroidVault](https://github.com/TeeCodeDev/GyroidVault) by TeeCodeDev, forked from v2.5.0 and licensed under the same AGPL-3.0 license. The original copyright notices are kept, and changes from upstream are recorded in the git history. The sections below describing features and "What's New" are inherited from GyroidVault v2.5.0.
+> **Based on GyroidVault.** LayerLoft is a modified fork of [GyroidVault](https://github.com/TeeCodeDev/GyroidVault) by TeeCodeDev, forked from v2.5.0 and licensed under the same AGPL-3.0 license. The original copyright notices are kept. Changes from upstream are listed in [CHANGELOG.md](CHANGELOG.md) and recorded in the git history. Most of the feature descriptions below are inherited from GyroidVault v2.5.0.
 
 ---
 
-## What's New in v2.5.0
+## What's New in LayerLoft
 
-- 🛡️ **Unmounted Storage & Disk Sync Protection (PR #90):** Prevents database purging when library paths, network shares (NFS/SMB), or NAS arrays (Unraid/TrueNAS) are unmounted, inaccessible, or empty during sync. (Contributed by [@zampierilucas](https://github.com/zampierilucas))
-- 🖥️ **Full-Height 3D Studio Canvas (PR #88):** Responsive `.viewer-fill` canvas scaling on desktop, 1440p, and 4K displays (`max(400px, calc(100vh - 424px))`), eliminating wasted space while preserving mobile usability. (Contributed by [@zampierilucas](https://github.com/zampierilucas))
-- 🎯 **Intuitive 3D Orbit Controls (PR #89):** Auto-rotation immediately stops upon mouse drag, zoom, or pan interaction, preventing model angle drift. (Contributed by [@zampierilucas](https://github.com/zampierilucas))
-- 🧪 **47 Automated Pre-Release Verification Tests:** Full end-to-end and static safety coverage across all core functionality, security headers, and regression guards.
+LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
-## What's New in v2.4.0
+- 📦 **LayerLoft's own store:** every model lives in a folder named by the SHA-256 of its main file, with its files, thumbnails and a `meta.json`. A file already in the store is never copied twice. See [Storing and organizing models](#storing-and-organizing-models).
+- 💽 **Import from a folder or USB drive:** **Import Folder** on the Models page copies the models it finds into the store. The source folder is only read, so you can unplug the drive afterwards.
+- 🗂️ **Automatic sorting:** keyword rules in `data/sorting-rules.json` give each new model a category and tags. Models no rule matches go to `Unsorted`.
+- 📁 **Folders view for the store:** the Folders page shows the store as LayerLoft Library, with one folder per category and one per model.
+- 🛠️ **`npm run rebuild`:** restores the models in the database from their `meta.json` files if the database is lost.
+- ⬆️ **Uploads and slicer sends go into the store too:** the old library folder is off unless `USE_LIBRARY_FOLDER=true`, and **Copy into the store** brings models from a GyroidVault install into the store without changing the originals.
+- 🔁 **Safer database upgrades:** a `.bak` copy is saved before each upgrade, and a failed upgrade stops the server instead of leaving a half-upgraded database.
 
-- 🤖 **Native Model Context Protocol (MCP) Server:** Built-in zero-dependency MCP server operating over Server-Sent Events (`/api/mcp/sse`) and stdio (`npm run mcp`). AI assistants like Claude Desktop and Cursor can search models, inspect specs, retrieve slicer links, and manage model metadata directly. Includes a dedicated Settings configuration tab with 1-click client configs.
-- 🎨 **3MF Multi-Color Studio & Parts Drawer:** Support for embedded multi-color filament paints and vertex colors in 3MF models. Features an 'Original 3MF Colors' palette swatch and an interactive Parts Drawer with individual mesh visibility toggles (`👁️`) for multi-body assemblies.
-- 🏷️ **Smart Model Versions Hierarchy:** Automatic detection of newer iterations, an amber alert banner on older versions linking to the latest release, `LATEST`/`NEWER`/`OLDER` version badges, and model cards that navigate directly to the newest release.
-- 💾 **1-Click Backup Restore (`POST /api/system/restore`):** Direct web-based restore from previously exported `.zip` archives, complete with SQLite database validation and automatic `.bak` safety backups.
-- 📐 **Gallery Grid Density & Customizable Badges:** Choose between *Compact*, *Comfortable*, and *Large* grid densities in UI Settings, alongside granular toggles for format badges, file counts, and print status.
-- ⚡ **Automatic 3D Thumbnail Snapshots:** Automatically generates canvas snapshots for models without cover images, plus a batch thumbnail scanner in Maintenance settings.
-- ✍️ **Multi-line Print Tips:** Preserves linebreaks and formatted paragraphs in model print tips (`white-space: pre-wrap; word-break: break-word;`).
-- ☀️ **Light Mode Polish:** High-contrast enhancements across Settings category lists, 3D Studio part dropdowns, and sidebar active navigation.
-
-## What's New in v2.3.0
-
-- 🎨 **Customizable UI & Themes:** Dedicated *User Interface* tab in Settings with 6 visual themes (Dark Glass, Slate, Midnight, Light, OLED High Contrast, Cyberpunk) and 6 vibrant accent colors with instant live switching.
-- ⚙️ **Granular Module Toggles & Landing View:** Tailor your sidebar and workspace. Toggle categories, collections, tags, favorites, browse explorer, statistics, format pills, print history, or printers off if you don't use them. Choose your landing view (Models, Browse, Collections).
-- 🔑 **OpenID Connect (OIDC) Single Sign-On (SSO):** Native SSO for Keycloak, Authentik, Authelia, and Okta with auto-provisioning and role mapping.
-- 📂 **Library Scan Modes (Folder Mode vs. File Mode):** Choose between grouping subfolders into unified multi-part models (assemblies) or indexing standalone 3D files with automatic companion image/gcode pairing, plus native root-file grouping.
-- 🌙 **Spin-Down Friendly Disk Sync (NAS / Unraid):** Fully configurable library disk sync interval, or set to 0 to completely disable periodic disk wakeups for sleeping hard drives.
-- 🖨️ **Creality Print Slicer Integration:** 1-click slicing deep-link support (`crealityprint://`) alongside OrcaSlicer, Bambu Studio, Elegoo Slicer, and Cura.
-- 💬 **Model & Folder Name Tooltips:** Hovering over truncated model or folder names now displays their full title instantly.
-- 🛡️ **1-Click SQLite & Thumbnail Backup:** Instant single-click `.zip` archive download of your database and custom thumbnails for secure offsite backup.
+Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Screenshots
 
@@ -71,7 +56,7 @@
 - **Scale Ready for 2TB+ Libraries:** Optimized SQLite indexing and throttled batch disk writes handle tens of thousands of models without UI lag or memory exhaustion.
 - **Moonraker & Klipper Integration:** Connect your 3D printers and upload sliced G-Code files straight to your printer with a single click.
 - **Power Batch Editing:** `Ctrl+Click` or `Shift+Click` to select dozens of models at once for bulk tagging, category re-assignment, or collection grouping.
-- **Folder Watching & Direct Browsing:** Point LayerLoft to your existing 3D print folders on NAS/Unraid shares. It indexes non-destructively without forcing strange directory structures.
+- **Import Without Touching the Originals:** Copy models from your existing 3D print folders, NAS shares or a USB drive into LayerLoft's store. The source is only read, and every model is sorted into a category automatically.
 - **Duplicate File Finder:** Scans your library with SHA-256 hashes to uncover identical copies eating up drive space.
 - **Role-Based Access Control (RBAC):** Admin, Uploader, and Viewer permissions. Keep private collections safe while letting family or team members browse read-only.
 - **Expiring Public Share Links:** Generate secure, timed links to share specific models without giving access to your entire library.
@@ -134,6 +119,10 @@ Two scripts do the same in one command each (Node.js 18+ required):
 ```
 
 `update.sh` never touches your own commits or your `data/` folder. Uncommitted changes in tracked files are put aside with `git stash`, and the script tells you how to get them back. `start.sh` reads `PORT`, `STORE_PATH` and the other settings from `.env` or the environment.
+
+---
+
+## Storing and organizing models
 
 ### LayerLoft's own copy of your models (hash store)
 
