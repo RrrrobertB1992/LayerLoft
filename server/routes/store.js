@@ -114,6 +114,24 @@ router.post('/import-folder/cancel', authenticate, requireAdmin, (req, res) => {
   res.json({ cancelled: folderImport.cancelImport(), status: folderImport.getImportStatus() });
 });
 
+// ─── Models still outside the store ──────────────────────────────────────────
+// Models from GyroidVault's library folder (or with files in uploads/) are copied
+// into the store, keeping their ids, tags, collections and print history. The old
+// files are only read and stay where they are.
+router.get('/adopt-library/status', authenticate, requireAdmin, (req, res) => {
+  res.json(store.getAdoptStatus());
+});
+
+router.post('/adopt-library', authenticate, requireAdmin, (req, res) => {
+  try {
+    const { status } = store.startAdoptAll();
+    res.status(202).json(status);
+  } catch (e) {
+    if (e.code === 'RUNNING') return res.status(409).json({ error: e.message, status: store.getAdoptStatus() });
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ─── Automatic sorting ───────────────────────────────────────────────────────
 // Where the rules file is, and whether it could be read.
 router.get('/sorting-rules', authenticate, requireAdmin, (req, res) => {

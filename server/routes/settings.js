@@ -7,7 +7,9 @@ const multer = require('multer');
 const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } });
 
 const { get, all, run, saveDb, initDatabase } = require('../database');
-const { DB_PATH, LIBRARY_PATH, UPLOADS_DIR } = require('../config');
+const { DB_PATH, LIBRARY_PATH, UPLOADS_DIR, USE_LIBRARY_FOLDER } = require('../config');
+
+const LIBRARY_FOLDER_OFF = 'Scanning the library folder is turned off. LayerLoft keeps its models in its own store: use Upload, Import Folder or "Copy into the store" instead. Set USE_LIBRARY_FOLDER=true to scan the library folder again.';
 const { authenticate } = require('../middleware/auth');
 const { getSettingBool, hashFileStream } = require('../utils/modelHelpers');
 const { getBlockedIPs, unblockIP } = require('../middleware/rateLimit');
@@ -49,6 +51,7 @@ router.get('/system/public-config', (req, res) => {
     default_landing_page: defaultLandingRow ? defaultLandingRow.value : 'dashboard',
     default_theme: defaultThemeRow ? defaultThemeRow.value : 'glass',
     default_accent: defaultAccentRow ? defaultAccentRow.value : 'blue',
+    library_folder: USE_LIBRARY_FOLDER,
     ...featureFlags
   });
 });
@@ -388,6 +391,7 @@ router.delete('/users/:id', authenticate, (req, res) => {
 // ─── LIBRARY SCANNER ────────────────────────────────────────────────────────
 router.post('/library/scan', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!USE_LIBRARY_FOLDER) return res.status(409).json({ error: LIBRARY_FOLDER_OFF, library_folder: false });
   try {
     const { startScanAsync } = require('../utils/library');
     const result = startScanAsync(LIBRARY_PATH);
@@ -423,6 +427,7 @@ router.post('/library/scan/cancel', authenticate, (req, res) => {
 
 router.post('/library/sync', authenticate, async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!USE_LIBRARY_FOLDER) return res.status(409).json({ error: LIBRARY_FOLDER_OFF, library_folder: false });
   try {
     await syncLibraryWithDisk();
     res.json({ success: true, message: 'Library synchronized with disk' });
