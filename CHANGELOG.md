@@ -4,13 +4,21 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 3.8.0 (December 13, 2026): Creator and license fields
+### 3.10.0 (December 13, 2026): Creator and license fields
 
 - **Creator and license ([#34](https://github.com/RrrrobertB1992/LayerLoft/pull/34)):** each model has a **Creator** and a **License** field, filled in under **Edit** and shown with the tags on the model page. They are kept in the model's `meta.json`, so `npm run rebuild` brings them back. Search finds them, `creator:` and `license:` search just those fields (`creator:` still finds the user who added a model too), and the sort menu has **Creator (A to Z)**, with models that have no creator last.
 
-### 3.7.0 (December 13, 2026): Sort by size
+### 3.9.0 (December 13, 2026): Sort by size
 
 - **Sort by size ([#33](https://github.com/RrrrobertB1992/LayerLoft/pull/33)):** the sort menu on the Models page has **Size (largest first)**, which puts the models whose files take the most space first. A ZIP counts once, not again for the files inside it. The Folders view sorts its files by size too.
+
+### 3.8.0 (December 13, 2026): Painted 3MF colors
+
+- **Painted 3MF colors ([#32](https://github.com/RrrrobertB1992/LayerLoft/pull/32)):** the 3D viewer and the grid previews now show the colors of OrcaSlicer, Bambu Studio and PrusaSlicer 3MF projects: each part in its filament's color, and the colors painted on with the slicer's paint tool. Modifiers, negative parts and support blockers or enforcers are left out because they aren't printed. A project in one filament shows in the viewer's color as before, and the 3MF is never changed.
+
+### 3.7.0 (December 13, 2026): 3MF project pictures
+
+- **3MF project pictures ([#31](https://github.com/RrrrobertB1992/LayerLoft/pull/31)):** the **3MF Project Info** panel now shows the pictures saved in a 3MF project, such as OrcaSlicer's and Bambu Studio's Model Pictures. The first five show as tiles, the rest behind a button, and a tile opens the full picture. Only PNG, JPEG and WebP pictures up to 4 MB are shown. Slicer plate previews and the designer's profile picture are left out, and the 3MF is never changed.
 
 ### 3.6.0 (December 13, 2026): 3MF project info
 

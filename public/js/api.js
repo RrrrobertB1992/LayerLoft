@@ -114,6 +114,7 @@ const API = {
   },
   getModel(id) { return this.request(`/api/models/${id}`); },
   get3mfInfo(fileId) { return this.request(`/api/files/${fileId}/3mf-info`); },
+  get3mfPictures(fileId) { return this.request(`/api/files/${fileId}/3mf-pictures`); },
   createModel(data) {
     return this.request('/api/models', { method: 'POST', body: JSON.stringify(data) });
   },

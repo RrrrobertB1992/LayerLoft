@@ -2499,8 +2499,12 @@ const App = {
     await Promise.all(blocks.map(async (el) => {
       let html = '';
       try {
-        const res = await API.get3mfInfo(el.dataset.fileId);
-        html = UI.threeMfInfoBlock(el.dataset.fileName || '', (res && res.info) || {});
+        const [res, pics] = await Promise.all([
+          API.get3mfInfo(el.dataset.fileId).catch(() => null),
+          API.get3mfPictures(el.dataset.fileId).catch(() => null)
+        ]);
+        const picturesHtml = pics ? UI.threeMfPicturesBlock(el.dataset.fileId, pics.pictures, pics.skipped) : '';
+        html = UI.threeMfInfoBlock(el.dataset.fileName || '', (res && res.info) || {}, picturesHtml);
       } catch (e) {
         html = '';
       }

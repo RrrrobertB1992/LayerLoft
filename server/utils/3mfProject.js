@@ -233,7 +233,93 @@ function read3mfProjectInfo(file) {
   }
 }
 
+// ─── Project pictures ───────────────────────────────────────────────────────
+// OrcaSlicer and Bambu Studio keep pictures that the designer or the user added
+// under Auxiliaries/ (for example "Auxiliaries/Model Pictures/"). Slicer plate
+// previews (Metadata/), the cached thumbnails (Auxiliaries/.thumbnails/) and the
+// designer's avatar (Auxiliaries/Profile Pictures/) are not project pictures.
+
+const MAX_PICTURE_BYTES = 4 * 1024 * 1024;
+const MAX_PICTURES = 20;
+
+/** 'png', 'jpeg' or 'webp' from a picture's first bytes, or null. */
+function pictureType(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf.subarray(1, 4).toString('latin1') === 'PNG' && buf[4] === 0x0d && buf[5] === 0x0a) return 'png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpeg';
+  if (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
+  return null;
+}
+
+/** The entries under Auxiliaries/ that may be project pictures, Model Pictures first. */
+function pictureCandidates(zip) {
+  return zip.getEntries().filter(e => {
+    if (e.isDirectory) return false;
+    const parts = e.entryName.replace(/\\/g, '/').replace(/^\/+/, '').split('/');
+    if (parts.length < 2 || parts[0].toLowerCase() !== 'auxiliaries') return false;
+    if (parts.slice(1, -1).some(p => p.startsWith('.') || p.toLowerCase() === 'profile pictures')) return false;
+    return /\.(png|jpe?g|webp)$/i.test(parts[parts.length - 1]);
+  }).sort((a, b) => {
+    const am = /\/model pictures\//i.test(a.entryName) ? 0 : 1;
+    const bm = /\/model pictures\//i.test(b.entryName) ? 0 : 1;
+    return am - bm || a.entryName.localeCompare(b.entryName);
+  });
+}
+
+/**
+ * The project pictures of an opened 3MF: { pictures: [{ entryName, name, folder, size, type }], skipped }.
+ * A picture over 4 MB, or one that is not really a PNG, JPEG or WebP, is skipped.
+ */
+function list3mfPicturesFromZip(zip) {
+  const pictures = [];
+  let skipped = 0;
+  for (const entry of pictureCandidates(zip)) {
+    const size = entry.header ? entry.header.size : 0;
+    if (size > MAX_PICTURE_BYTES || pictures.length >= MAX_PICTURES) { skipped++; continue; }
+    let type = null;
+    try { type = pictureType(getZipEntryBuffer(entry)); } catch (e) { type = null; }
+    if (!type) { skipped++; continue; }
+    const parts = entry.entryName.split('/');
+    pictures.push({ entryName: entry.entryName, name: parts[parts.length - 1], folder: parts.length > 2 ? parts[parts.length - 2] : '', size, type });
+  }
+  return { pictures, skipped };
+}
+
+/** The project pictures of a file row's 3MF: { pictures, skipped } or { error }. */
+function list3mfPictures(file) {
+  const location = locate3mf(file);
+  if (!location) return { error: 'The 3MF file was not found.' };
+  const key = `pictures:${location.key}`;
+  if (cache.has(key)) return cache.get(key);
+  try {
+    return remember(key, list3mfPicturesFromZip(open3mf(location)));
+  } catch (e) {
+    return remember(key, { error: 'The 3MF file could not be read.' });
+  }
+}
+
+/** One project picture of a file row's 3MF, by its place in the list: { data, type } or { status, error }. */
+function read3mfPicture(file, index) {
+  const listed = list3mfPictures(file);
+  if (listed.error) return { status: 422, error: listed.error };
+  const picture = listed.pictures[index];
+  if (!picture) return { status: 404, error: 'Picture not found' };
+  try {
+    const entry = open3mf(locate3mf(file)).getEntry(picture.entryName);
+    const data = entry ? getZipEntryBuffer(entry) : null;
+    if (!data || data.length > MAX_PICTURE_BYTES || pictureType(data) !== picture.type) return { status: 404, error: 'Picture not found' };
+    return { data, type: picture.type };
+  } catch (e) {
+    return { status: 422, error: 'The 3MF file could not be read.' };
+  }
+}
+
 module.exports = {
+  MAX_PICTURE_BYTES,
+  pictureType,
+  list3mfPicturesFromZip,
+  list3mfPictures,
+  read3mfPicture,
   locate3mf,
   open3mf,
   findEntry,
