@@ -56,6 +56,153 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg || 'Assertion failed');
 }
 
+// ─── update.sh: stops a running LayerLoft server before updating ────────────
+
+async function runUpdateScriptTests() {
+  console.log('\n\x1b[1m[update.sh] Stopping a running server before an update\x1b[0m');
+  if (process.platform === 'win32') {
+    console.log('  (skipped on Windows: update.sh is a shell script)');
+    return;
+  }
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-update-'));
+  const originDir = path.join(tmpRoot, 'origin.git');
+  const seedDir = path.join(tmpRoot, 'seed');
+  const workDir = path.join(tmpRoot, 'LayerLoft');
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
+    GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid',
+    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'
+  };
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' }).trim();
+  const children = [];
+
+  // A stand-in for the server: writes its pid file like server/utils/serverLock.js,
+  // listens on PORT, and on SIGTERM saves (a marker file) and removes the pid file.
+  const fakeServer = `
+const fs = require('fs'), path = require('path'), http = require('http');
+const dataDir = path.resolve(process.env.DATA_DIR || 'data');
+fs.mkdirSync(dataDir, { recursive: true });
+const pidFile = path.join(dataDir, 'layerloft.pid');
+if (!process.env.NO_PID_FILE) fs.writeFileSync(pidFile, String(process.pid));
+http.createServer((q, r) => r.end('ok')).listen(Number(process.env.PORT), () => console.log('listening'));
+process.on('SIGTERM', () => {
+  fs.writeFileSync(path.join(dataDir, 'saved-on-stop'), String(process.pid));
+  try { fs.unlinkSync(pidFile); } catch (e) {}
+  process.exit(0);
+});
+`;
+
+  function freePort() {
+    return new Promise((resolve, reject) => {
+      const s = http.createServer();
+      s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+      s.on('error', reject);
+    });
+  }
+
+  function startFake(env) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['server/index.js'], { cwd: workDir, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      children.push(child);
+      child.exited = new Promise(r => child.on('exit', () => r()));
+      const timer = setTimeout(() => reject(new Error('fake server did not start')), 10000);
+      child.stdout.on('data', d => { if (String(d).includes('listening')) { clearTimeout(timer); resolve(child); } });
+      child.on('exit', () => { clearTimeout(timer); reject(new Error('fake server exited early')); });
+    });
+  }
+
+  function isRunning(pid) {
+    try { process.kill(pid, 0); return true; } catch (e) { return false; }
+  }
+
+  function runUpdate(args, env) {
+    return new Promise(resolve => {
+      const child = spawn('sh', ['update.sh', ...args], { cwd: workDir, env: { ...gitEnv, ...env } });
+      let out = '';
+      child.stdout.on('data', d => { out += d; });
+      child.stderr.on('data', d => { out += d; });
+      child.on('exit', code => resolve({ code, out }));
+    });
+  }
+
+  try {
+    git(tmpRoot, 'init', '--quiet', '--bare', '-b', 'main', originDir);
+    fs.mkdirSync(path.join(seedDir, 'server'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT_DIR, 'update.sh'), path.join(seedDir, 'update.sh'));
+    fs.writeFileSync(path.join(seedDir, 'server', 'index.js'), fakeServer);
+    fs.writeFileSync(path.join(seedDir, 'start.sh'), '#!/usr/bin/env sh\necho started > started.txt\n');
+    fs.writeFileSync(path.join(seedDir, '.gitignore'), 'data/\nmydata/\n.env\nstarted.txt\n');
+    fs.writeFileSync(path.join(seedDir, 'version.txt'), 'one\n');
+    fs.chmodSync(path.join(seedDir, 'update.sh'), 0o755);
+    fs.chmodSync(path.join(seedDir, 'start.sh'), 0o755);
+    git(seedDir, 'init', '--quiet', '-b', 'main');
+    git(seedDir, 'add', '-A');
+    git(seedDir, 'commit', '--quiet', '-m', 'one');
+    git(seedDir, 'remote', 'add', 'origin', originDir);
+    git(seedDir, 'push', '--quiet', 'origin', 'main');
+    git(tmpRoot, 'clone', '--quiet', originDir, workDir);
+    // A newer main to update to.
+    fs.writeFileSync(path.join(seedDir, 'version.txt'), 'two\n');
+    git(seedDir, 'commit', '--quiet', '-am', 'two');
+    git(seedDir, 'push', '--quiet', 'origin', 'main');
+
+    await check('update.sh stops the running server gently (DATA_DIR and PORT from .env), updates, then starts with --start', async () => {
+      const port = await freePort();
+      fs.writeFileSync(path.join(workDir, '.env'), `PORT=${port}\nDATA_DIR="./mydata" # data folder\n`);
+      const server = await startFake({ PORT: String(port), DATA_DIR: 'mydata' });
+      const res = await runUpdate(['--start'], {});
+      assert(res.code === 0, `update.sh should succeed, exit ${res.code}: ${res.out}`);
+      assert(!isRunning(server.pid), 'The old server should have been stopped');
+      assert(fs.readFileSync(path.join(workDir, 'mydata', 'saved-on-stop'), 'utf8') === String(server.pid), 'The server should have stopped through its SIGTERM handler (saving first)');
+      assert(/LayerLoft stopped/.test(res.out), `Output should say the server was stopped: ${res.out}`);
+      assert(fs.readFileSync(path.join(workDir, 'version.txt'), 'utf8') === 'two\n', 'The update should have happened after the stop');
+      assert(fs.existsSync(path.join(workDir, 'started.txt')), '--start should run ./start.sh after the update');
+    });
+
+    await check('update.sh leaves a process alone when a stale pid file names a program that is not LayerLoft', async () => {
+      const decoy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      children.push(decoy);
+      await new Promise(r => setTimeout(r, 200));
+      fs.mkdirSync(path.join(workDir, 'mydata'), { recursive: true });
+      fs.writeFileSync(path.join(workDir, 'mydata', 'layerloft.pid'), String(decoy.pid));
+      fs.rmSync(path.join(workDir, 'started.txt'), { force: true });
+      const res = await runUpdate([], {});
+      assert(res.code === 0, `update.sh should succeed, exit ${res.code}: ${res.out}`);
+      assert(isRunning(decoy.pid), 'A process that is not LayerLoft must never be stopped');
+      assert(/not LayerLoft/.test(res.out) && /left alone/.test(res.out), `Output should say the process was left alone: ${res.out}`);
+      assert(!fs.existsSync(path.join(workDir, 'started.txt')), 'Without --start, update.sh should not start LayerLoft');
+      decoy.kill();
+      fs.rmSync(path.join(workDir, 'mydata', 'layerloft.pid'), { force: true });
+    });
+
+    await check('update.sh with no server running just updates', async () => {
+      const res = await runUpdate([], {});
+      assert(res.code === 0, `update.sh should succeed, exit ${res.code}: ${res.out}`);
+      assert(!/Stopping/.test(res.out), `Nothing should be stopped: ${res.out}`);
+    });
+
+    const hasPortTool = ['lsof', 'ss'].some(t => { try { execFileSync('sh', ['-c', `command -v ${t}`], { stdio: 'ignore' }); return true; } catch (e) { return false; } });
+    if (hasPortTool) {
+      await check('update.sh finds a LayerLoft server from this folder by its port when there is no pid file', async () => {
+        const port = await freePort();
+        fs.writeFileSync(path.join(workDir, '.env'), `PORT=${port}\n`);
+        const server = await startFake({ PORT: String(port), NO_PID_FILE: '1' });
+        const res = await runUpdate([], {});
+        assert(res.code === 0, `update.sh should succeed, exit ${res.code}: ${res.out}`);
+        assert(!isRunning(server.pid), `The server on port ${port} should have been stopped: ${res.out}`);
+        assert(/LayerLoft was stopped for the update/.test(res.out), `Output should say to start it again: ${res.out}`);
+      });
+    } else {
+      console.log('  (port check skipped: neither lsof nor ss is installed)');
+    }
+  } finally {
+    for (const c of children) { try { c.kill('SIGKILL'); } catch (e) {} }
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 // ─── 1. STATIC SYNTAX & TEMPLATE LITERAL CHECKS ─────────────────────────────
 
 function getJsFiles(dir) {
@@ -947,6 +1094,28 @@ async function runMigrationTests() {
     const again = runMigrations(db);
     assert(again.applied.length === 0, `Expected no migrations on second run, got ${again.applied.join(',')}`);
     assert(Buffer.compare(before, Buffer.from(db.export())) === 0, 'Second run should not change the database');
+  });
+
+  await check('Migrations: migration 4 removes GyroidVault\'s empty default categories and keeps the rest', () => {
+    const db = buildLegacyDb();
+    // GyroidVault's six seeded categories, as an older database has them
+    for (const [name, color] of migrationsMod.GYROIDVAULT_DEFAULT_CATEGORIES) {
+      db.run('INSERT INTO categories (name, color) VALUES (?, ?)', [name, color]);
+    }
+    const figurinesId = db.exec("SELECT id FROM categories WHERE name='Figurines'")[0].values[0][0];
+    db.run("INSERT INTO models (name, category_id) VALUES ('Dragon', ?)", [figurinesId]); // Figurines holds a model
+    db.run("UPDATE categories SET color = '#ff0000' WHERE name = 'Tools'"); // Tools was recoloured by the owner
+    db.run("INSERT INTO categories (name, color) VALUES ('Miniatures & Figures', '#8b5cf6')"); // a sorting category, empty
+    runMigrations(db);
+    const names = db.exec('SELECT name FROM categories ORDER BY name')[0].values.map(r => r[0]);
+    for (const gone of ['Functional', 'Decorative', 'Mechanical', 'Other']) {
+      assert(!names.includes(gone), `Empty default category "${gone}" should be removed: ${JSON.stringify(names)}`);
+    }
+    for (const kept of ['Figurines', 'Tools', 'Legacy Tools', 'Miniatures & Figures']) {
+      assert(names.includes(kept), `"${kept}" should be kept: ${JSON.stringify(names)}`);
+    }
+    assert(count(db, `SELECT COUNT(*) FROM models WHERE name='Dragon' AND category_id=${figurinesId}`) === 1, 'The Figurines model lost its category');
+    assert(count(db, "SELECT COUNT(*) FROM models WHERE name='Legacy Wrench' AND category_id=1") === 1, 'Legacy model lost its category');
   });
 
   await check('Migrations: a failing migration is rolled back, recorded nowhere, and stops later ones', () => {
@@ -2588,6 +2757,18 @@ async function runE2ETests() {
       assert(getRes.data.files[0].file_type === 'gcode', `Expected slicer file type "gcode", got ${getRes.data.files[0].file_type}`);
     });
 
+    await check('A new library starts without GyroidVault\'s six default categories, but with the default materials', async () => {
+      const cats = await apiReq('/api/categories', { session: adminSession });
+      assert(cats.status === 200, `Category list failed: ${cats.status}`);
+      const names = cats.data.map(c => c.name);
+      for (const old of ['Functional', 'Decorative', 'Mechanical', 'Figurines', 'Tools', 'Other']) {
+        assert(!names.includes(old), `"${old}" should no longer be seeded: ${JSON.stringify(names)}`);
+      }
+      const mats = await apiReq('/api/materials', { session: adminSession });
+      const matNames = mats.data.map(m => m.name);
+      for (const m of ['PLA', 'PETG', 'ABS', 'ASA', 'TPU']) assert(matNames.includes(m), `Material ${m} should still be seeded: ${JSON.stringify(matNames)}`);
+    });
+
     let categoryId = null;
     let projectId = null;
 
@@ -3545,6 +3726,7 @@ async function runE2ETests() {
   await runHashLibraryTests();
   await runStoreOnlyTests();
   await runE2ETests();
+  await runUpdateScriptTests();
   const elapsed = ((Date.now() - start) / 1000).toFixed(2);
 
   console.log(`\n\x1b[1mSummary:\x1b[0m \x1b[32m${passed} passed\x1b[0m, \x1b[31m${failed} failed\x1b[0m (${elapsed}s)`);
