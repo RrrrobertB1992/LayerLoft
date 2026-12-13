@@ -987,6 +987,18 @@ async function runHashLibraryTests() {
       assert(streamed.status === 200 && (await streamed.text()).includes('solid clip-in-zip'), 'STL inside a stored ZIP could not be streamed');
     });
 
+    await check('Models grid: a model whose STL is inside a ZIP gets a preview URL that streams it', async () => {
+      const zipBuf = makeZip({ 'hook.stl': makeStl('hook-in-zip', 3) });
+      const rz = await importFiles([['hook-pack.zip', zipBuf]], { name: 'Hook pack' });
+      assert(rz.data.status === 'imported', JSON.stringify(rz.data));
+      const entry = (await api(`/api/models/${rz.data.model_id}`)).data.files.find(f => f.is_archive_entry === 1 && f.filename === 'hook.stl');
+      assert(entry, 'The STL inside the ZIP is not listed');
+      const card = (await listModels()).find(m => m.id === rz.data.model_id);
+      assert(card && card.stl_file === `/api/files/${entry.id}/stream`, `Expected the grid preview URL /api/files/${entry.id}/stream, got ${card && card.stl_file}`);
+      const res = await fetch(base + card.stl_file, { headers: { Cookie: session.cookie } });
+      assert(res.status === 200 && (await res.text()).includes('solid hook-in-zip'), `Grid preview URL did not stream the STL (${res.status})`);
+    });
+
     await check('Hash store: files are streamed, downloaded, converted to 3MF and zipped from the store', async () => {
       const detail = await api(`/api/models/${coneId}`);
       const main = detail.data.files.find(f => f.original_name === 'Cone/cone.stl');
