@@ -788,6 +788,73 @@ async function runStaticAndUiChecks() {
     assert(err && /No displayable geometry/.test(err.message), `An OBJ with only lines and points should say it has nothing to show, got ${err && err.message}`);
   });
 
+  await check('OBJ: the colors of the .mtl file an OBJ names are used in the viewer and grid previews (vendored three.js MTLLoader)', async () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert(indexHtml.includes('<script src="/js/vendor/MTLLoader.js"></script>'), 'Expected index.html to load the vendored MTLLoader.js');
+    const files = {
+      '/f/cube.obj': 'mtllib Cube Parts.mtl\nv 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nusemtl red\nf 1 2 3\nusemtl blue\nf 1 2 4\nf 1 3 4\n',
+      '/f/Cube Parts.mtl': 'newmtl red\nKd 1 0 0\nmap_Kd red.png\nnewmtl blue\nKd 0 0 1\nbump blue_bump.png\n'
+    };
+    const fetched = [];
+    const fetch = async url => { fetched.push(url); const t = files[url]; return { ok: t !== undefined, status: t !== undefined ? 200 : 404, text: async () => t }; };
+    const sandbox = { console: { log() {}, warn() {}, error() {} }, fetch };
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/OBJLoader.js', 'public/js/vendor/MTLLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8')}\nthis.__Viewer = Viewer;`, sandbox);
+    const { THREE, __Viewer: V } = sandbox;
+    assert(THREE.MTLLoader, 'THREE.MTLLoader is missing after loading the vendored MTLLoader.js');
+
+    // Picking the .mtl: by the name after "mtllib" (folders and case ignored), else the only one.
+    const pick = (text, list) => { const p = V.pickMtlFile(text, list); return p ? p.name : null; };
+    const two = [{ name: 'a.mtl', url: '/a' }, { name: 'Cube Parts.mtl', url: '/b' }];
+    assert(pick('mtllib Cube Parts.mtl\n', two) === 'Cube Parts.mtl', 'A .mtl name with a space should be found');
+    assert(pick('mtllib materials/A.MTL\n', two) === 'a.mtl', 'The folder and case in "mtllib" should not matter');
+    assert(pick('mtllib gone.mtl\n', [two[0]]) === 'a.mtl', 'With one .mtl and no matching name, that one should be used');
+    assert(pick('mtllib gone.mtl\n', two) === null, 'With several .mtl files and no matching name, none should be guessed');
+    assert(pick('v 0 0 0\n', two) === null, 'An OBJ without "mtllib" should get no .mtl');
+    // A .mtl with the OBJ's own file name (same_name from the server) goes with it when "mtllib" doesn't name one that is there.
+    const named = [{ name: 'b.mtl', url: '/b' }, { name: 'Cube.mtl', url: '/c', same_name: true }];
+    assert(pick('v 0 0 0\n', named) === 'Cube.mtl', 'An OBJ without "mtllib" should get the .mtl with its own file name');
+    assert(pick('mtllib exported.mtl\n', named) === 'Cube.mtl', 'A renamed OBJ whose "mtllib" names a missing file should get the .mtl with its own file name');
+    assert(pick('mtllib b.mtl\n', named) === 'b.mtl', 'The .mtl that "mtllib" names should still come first');
+
+    const { group, usesMtl } = await V.loadObjGroup('/f/cube.obj', two.map(f => f.name === 'Cube Parts.mtl' ? { ...f, url: '/f/Cube Parts.mtl' } : f));
+    assert(usesMtl, 'Expected the OBJ to be read with its .mtl');
+    assert(fetched.join('|') === '/f/cube.obj|/f/Cube Parts.mtl', `Picture maps in the .mtl should not be loaded, fetched: ${fetched.join(', ')}`);
+    const built = V.buildObjObject(group, 0x00ccee, { useMaterialColors: true });
+    const mesh = built.meshes[0];
+    const colors = Array.from(mesh.geometry.attributes.color.array).map(x => Math.round(x));
+    assert(built.hasNativeColors && mesh.material.vertexColors === true, 'Expected the .mtl colors to be shown as the model\'s own colors');
+    assert(colors.slice(0, 9).join() === '1,0,0,1,0,0,1,0,0' && colors.slice(9, 27).join() === '0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1', `Expected the first face red and the others blue, got ${colors.join()}`);
+
+    // Same file name, no "mtllib" and no "usemtl": the only material of the .mtl colors the OBJ.
+    files['/f/vase.obj'] = 'v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n';
+    files['/f/vase.mtl'] = 'newmtl glaze\nKd 0 1 0\n';
+    const vase = await V.loadObjGroup('/f/vase.obj', [{ name: 'vase.mtl', url: '/f/vase.mtl', same_name: true }]);
+    const vaseBuilt = V.buildObjObject(vase.group, 0x00ccee, { useMaterialColors: vase.usesMtl, materialNames: vase.materialNames });
+    const vaseColors = Array.from(vaseBuilt.meshes[0].geometry.attributes.color.array).map(x => Math.round(x));
+    assert(vase.usesMtl && vaseColors.join() === '0,1,0,0,1,0,0,1,0', `Expected the vase green from vase.mtl, got ${vaseColors.join()}`);
+
+    // A part whose material the .mtl doesn't have keeps the viewer color instead of turning white.
+    files['/f/mixed.obj'] = 'mtllib mixed.mtl\nv 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nusemtl red\nf 1 2 3\nusemtl unknown\nf 1 2 4\n';
+    files['/f/mixed.mtl'] = 'newmtl red\nKd 1 0 0\n';
+    const mixed = await V.loadObjGroup('/f/mixed.obj', [{ name: 'mixed.mtl', url: '/f/mixed.mtl', same_name: true }]);
+    const mixedBuilt = V.buildObjObject(mixed.group, 0x0000ff, { useMaterialColors: mixed.usesMtl, materialNames: mixed.materialNames });
+    const mixedColors = Array.from(mixedBuilt.meshes[0].geometry.attributes.color.array).map(x => Math.round(x));
+    assert(mixedColors.slice(0, 9).join() === '1,0,0,1,0,0,1,0,0' && mixedColors.slice(9).join() === '0,0,1,0,0,1,0,0,1', `Expected red, then the viewer color for the unknown material, got ${mixedColors.join()}`);
+
+    fetched.length = 0;
+    const missing = await V.loadObjGroup('/f/cube.obj', [{ name: 'Cube Parts.mtl', url: '/f/gone.mtl' }]);
+    assert(!missing.usesMtl, 'A .mtl that can\'t be loaded should only cost the colors');
+    const plain = V.buildObjObject(missing.group);
+    assert(plain.meshes[0].material.color.getHex() === 0x00ccee && !plain.hasNativeColors, 'Without its .mtl the OBJ should get the viewer color');
+
+    const card = UI.modelCard({ ...mockModel, id: 900, thumbnail: null, stl_file: '/api/files/9/stream', stl_file_type: 'obj', mtl_files: [{ name: 'a "b".mtl', url: '/api/files/10/stream' }] });
+    const attr = (card.match(/data-mtl-files="([^"]*)"/) || [])[1];
+    assert(attr && JSON.parse(attr.replace(/&quot;/g, '"').replace(/&amp;/g, '&'))[0].url === '/api/files/10/stream', `Expected the card to list the .mtl files, got ${attr}`);
+    assert(!UI.modelCard({ ...mockModel, id: 901, thumbnail: null, stl_file: '/x.stl', stl_file_type: 'stl' }).includes('data-mtl-files'), 'A card without .mtl files should not list any');
+  });
+
   await check('3D Viewer responsive height (.viewer-fill) & auto-rotate stop on drag (PR #88 & #89 guards)', () => {
     const cssContent = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8');
     const compContent = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
@@ -1557,6 +1624,34 @@ async function runHashLibraryTests() {
       assert(chosenCard && chosenCard.stl_file_type === 'obj', `Expected the chosen OBJ to be the preview, got ${chosenCard && chosenCard.stl_file_type}`);
     });
 
+    await check('Hash store: an OBJ keeps its .mtl file, loose or inside a ZIP, and the card and model page list it for the OBJ\'s colors', async () => {
+      const objText = 'mtllib lamp.mtl\nv 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nusemtl shade\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n';
+      const mtlText = 'newmtl shade\nKd 0.9 0.6 0.1\n';
+      const loose = await importFiles([['Lamp/lamp.obj', objText], ['Lamp/lamp.mtl', mtlText]], { name: 'Lamp' });
+      assert(loose.data.status === 'imported', JSON.stringify(loose.data));
+      const detail = (await api(`/api/models/${loose.data.model_id}`)).data;
+      const mtlRow = detail.files.find(f => f.filename === 'lamp.mtl');
+      assert(mtlRow && mtlRow.file_type === 'mtl', `Expected lamp.mtl to be kept as an mtl file, got ${JSON.stringify(detail.files.map(f => [f.filename, f.file_type]))}`);
+      const objRow = detail.files.find(f => f.file_type === 'obj');
+      assert(objRow && Array.isArray(objRow.mtl_files) && objRow.mtl_files.length === 1 && objRow.mtl_files[0].name === 'lamp.mtl', `Expected the OBJ on the model page to list lamp.mtl, got ${JSON.stringify(objRow && objRow.mtl_files)}`);
+      const card = (await listModels()).find(m => m.id === loose.data.model_id);
+      assert(card && card.stl_file_type === 'obj' && card.mtl_files.length === 1 && card.mtl_files[0].url === objRow.mtl_files[0].url, `Expected the card to list lamp.mtl, got ${JSON.stringify(card && card.mtl_files)}`);
+      const served = await fetch(base + card.mtl_files[0].url, { headers: { Cookie: session.cookie } });
+      assert(served.status === 200 && (await served.text()) === mtlText, `The .mtl URL did not serve the file (${served.status})`);
+
+      const zipped = await importFiles([['lamp-pack.zip', makeZip({ 'lamp/lamp.obj': objText, 'lamp/lamp.mtl': mtlText, 'other/other.mtl': 'newmtl x\nKd 0 1 0\n' })]], { name: 'Lamp pack' });
+      assert(zipped.data.status === 'imported', JSON.stringify(zipped.data));
+      const zipCard = (await listModels()).find(m => m.id === zipped.data.model_id);
+      assert(zipCard && zipCard.stl_file_type === 'obj' && zipCard.mtl_files.length === 2 && zipCard.mtl_files[0].name === 'lamp.mtl', `Expected the ZIP card to list the .mtl next to the OBJ first, got ${JSON.stringify(zipCard && zipCard.mtl_files)}`);
+      const zipMtl = await fetch(base + zipCard.mtl_files[0].url, { headers: { Cookie: session.cookie } });
+      assert(zipMtl.status === 200 && (await zipMtl.text()) === mtlText, `The .mtl inside the ZIP was not streamed (${zipMtl.status})`);
+
+      const plainCard = (await listModels()).find(m => m.stl_file_type === 'stl');
+      assert(plainCard && Array.isArray(plainCard.mtl_files) && plainCard.mtl_files.length === 0, 'A card whose preview is not an OBJ should list no .mtl files');
+      const lone = await importFiles([['only.mtl', mtlText]], { name: 'Only a material' });
+      assert(lone.status === 400, `A .mtl file alone is not a model, expected 400, got ${lone.status}`);
+    });
+
     await check('Hash store: files are streamed, downloaded, converted to 3MF and zipped from the store', async () => {
       const detail = await api(`/api/models/${coneId}`);
       const main = detail.data.files.find(f => f.original_name === 'Cone/cone.stl');
@@ -1700,6 +1795,53 @@ async function runHashLibraryTests() {
       const archive = await api(`/api/models/${importedIds.Archive}`);
       assert(archive.data.files.some(f => f.original_name.endsWith('gear.stl')), 'ZIP entries were not listed for the imported archive');
       assert(!models.some(m => /trash|junk|deleted/i.test(m.name)), 'Hidden or system folders were imported');
+    });
+
+    await check('Folder import and upload: a .mtl goes with the OBJ that has the same file name, and a .mtl alone is no model', async () => {
+      const objSrc = path.join(tmpRoot, 'obj-src');
+      const obj = (label, mtllib) => `# ${label}\n${mtllib ? `mtllib ${mtllib}\n` : ''}v 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n`;
+      const srcFiles = {
+        'lamp.obj': obj('lamp', 'exported.mtl'),
+        'lamp.mtl': 'newmtl a\nKd 1 1 0\n',
+        'vase.obj': obj('vase', null),
+        'Vase.MTL': 'newmtl b\nKd 0 1 0\n',
+        'stray.mtl': 'newmtl c\nKd 1 0 0\n',
+        'Set/a.obj': obj('set-a', null),
+        'Set/b.obj': obj('set-b', 'b.mtl'),
+        'Set/a.mtl': 'newmtl d\nKd 0 0 1\n',
+        'Set/b.mtl': 'newmtl e\nKd 1 0 1\n'
+      };
+      for (const [rel, content] of Object.entries(srcFiles)) {
+        fs.mkdirSync(path.dirname(path.join(objSrc, rel)), { recursive: true });
+        fs.writeFileSync(path.join(objSrc, rel), content);
+      }
+      const before = snapshotTree(objSrc);
+      const st = await runFolderImport(objSrc);
+      assert(!st.error && st.failed === 0, `Import reported problems: ${JSON.stringify(st)}`);
+      assert(JSON.stringify(snapshotTree(objSrc)) === JSON.stringify(before), 'The source folder changed during the import');
+      const names = st.importedModels.map(m => m.name).sort();
+      assert(JSON.stringify(names) === JSON.stringify(['Set', 'lamp', 'vase']), `Expected the models Set, lamp and vase (no model for stray.mtl), got ${names.join(', ')}`);
+      const byName = Object.fromEntries(st.importedModels.map(m => [m.name, m.id]));
+      const cards = await listModels();
+      for (const [model, mtl] of [['lamp', 'lamp.mtl'], ['vase', 'Vase.MTL']]) {
+        const files = (await api(`/api/models/${byName[model]}`)).data.files;
+        assert(files.some(f => f.filename === mtl && f.file_type === 'mtl') && !files.some(f => f.filename === 'stray.mtl'), `${model} should have ${mtl} and nothing else: ${files.map(f => f.filename).join(', ')}`);
+        const card = cards.find(m => m.id === byName[model]);
+        assert(card && card.mtl_files[0] && card.mtl_files[0].name === mtl && card.mtl_files[0].same_name === true, `${model}'s card should list ${mtl} first as the same name, got ${JSON.stringify(card && card.mtl_files)}`);
+      }
+      const setFiles = (await api(`/api/models/${byName.Set}`)).data.files;
+      for (const [o, mtl] of [['a.obj', 'a.mtl'], ['b.obj', 'b.mtl']]) {
+        const row = setFiles.find(f => f.filename === o);
+        assert(row && row.mtl_files[0].name === mtl && row.mtl_files[0].same_name === true && row.mtl_files.filter(m => m.same_name).length === 1, `In the Set folder, ${o} should go with ${mtl}, got ${JSON.stringify(row && row.mtl_files)}`);
+      }
+
+      const up = await importFiles([['Pair/gear.obj', obj('pair-gear', null)], ['Pair/knob.obj', obj('pair-knob', null)], ['Pair/knob.mtl', 'newmtl k\nKd 1 0 0\n'], ['Pair/gear.mtl', 'newmtl g\nKd 0 1 0\n']], { name: 'Pair' });
+      assert(up.data.status === 'imported', JSON.stringify(up.data));
+      const upFiles = (await api(`/api/models/${up.data.model_id}`)).data.files;
+      for (const [o, mtl] of [['gear.obj', 'gear.mtl'], ['knob.obj', 'knob.mtl']]) {
+        const row = upFiles.find(f => f.filename === o);
+        assert(row && row.mtl_files[0].name === mtl && row.mtl_files[0].same_name === true, `Uploaded together, ${o} should go with ${mtl}, got ${JSON.stringify(row && row.mtl_files)}`);
+      }
     });
 
     await check('Folder import: a second import of the same folder copies nothing and adds no model', async () => {

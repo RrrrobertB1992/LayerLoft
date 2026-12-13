@@ -2452,7 +2452,8 @@ const App = {
           const v = Viewer.create(`stl-viewer-${model.id}`, stlUrl, previewCadFile.file_type, {
             modelId: model.id,
             activeFileId: previewCadFile.id,
-            modelFiles: cadFiles
+            modelFiles: cadFiles,
+            mtlFiles: previewCadFile.mtl_files || []
           });
           if (v && !model.thumbnail_url && !model.thumbnail) {
             Promise.resolve(v.ready).then(() => {

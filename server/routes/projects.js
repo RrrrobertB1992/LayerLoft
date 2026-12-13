@@ -7,7 +7,7 @@ const { get, all, run } = require('../database');
 const { UPLOADS_DIR } = require('../config');
 const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
-const { getFileUrl, getThumbUrl } = require('../utils/modelHelpers');
+const { getFileUrl, getThumbUrl, mtlFilesForObj } = require('../utils/modelHelpers');
 
 // ─── GET /api/projects ────────────────────────────────────────────────────────
 router.get('/', authenticate, (req, res) => {
@@ -99,6 +99,9 @@ router.get('/:id', authenticate, (req, res) => {
       } else if (m.obj_file) {
         stl_url = getFileUrl({ id: m.obj_file_id, filename: m.obj_file, library_path: m.obj_library_path });
       }
+      const previewType = m.stl_file ? m.stl_file_type : (m.mf_file ? '3mf' : (m.obj_file ? 'obj' : null));
+      // An OBJ preview gets the .mtl files it can take its colors from.
+      const mtl_files = previewType === 'obj' ? mtlFilesForObj(m.stl_file ? m.stl_file_id : m.obj_file_id) : [];
       // Thumbnails of library and hash-store models are stored next to the model, not in uploads.
       const thumbUrl = m.thumbnail ? getThumbUrl(m.thumbnail, m.library_path) : null;
       return {
@@ -108,7 +111,8 @@ router.get('/:id', authenticate, (req, res) => {
         // The model card loads its 3D preview from stl_file, as on the Models page.
         stl_file: stl_url,
         // The card picks the 3D loader from this: a file inside a ZIP has no extension in its URL.
-        stl_file_type: m.stl_file ? m.stl_file_type : (m.mf_file ? '3mf' : (m.obj_file ? 'obj' : null)),
+        stl_file_type: previewType,
+        mtl_files,
         stl_url,
         has_printed: (m.print_count || 0) > 0,
         file_types: m.file_types ? m.file_types.split(',') : []

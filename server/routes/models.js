@@ -8,7 +8,7 @@ const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate, requireUploader } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny, safeUrl } = require('../middleware/security');
-const { getFileUrl, getThumbUrl, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
+const { getFileUrl, getThumbUrl, mtlFilesForObj, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
 
 // ─── GET /api/models ──────────────────────────────────────────────────────────
 router.get('/', (req, res) => {
@@ -203,16 +203,20 @@ router.get('/', (req, res) => {
       // Pass the whole file row: a file inside a ZIP is streamed by its id.
       let stl_url = null;
       let stl_file_type = null;
+      let previewRow = null;
       if (previewFile) {
-        stl_url = getFileUrl(previewFile);
-        stl_file_type = previewFile.file_type;
+        previewRow = previewFile;
       } else if (mfEntry) {
-        stl_url = getFileUrl(mfEntry);
-        stl_file_type = mfEntry.file_type;
+        previewRow = mfEntry;
       } else if (objEntry) {
-        stl_url = getFileUrl(objEntry);
-        stl_file_type = objEntry.file_type;
+        previewRow = objEntry;
       }
+      if (previewRow) {
+        stl_url = getFileUrl(previewRow);
+        stl_file_type = previewRow.file_type;
+      }
+      // An OBJ preview gets the .mtl files it can take its colors from.
+      const mtl_files = stl_file_type === 'obj' ? mtlFilesForObj(previewRow.id) : [];
       
       let thumb_url = getThumbUrl(m.thumbnail, m.library_path);
 
@@ -225,6 +229,7 @@ router.get('/', (req, res) => {
         stl_file: stl_url,
         // The card picks the 3D loader from this: a file inside a ZIP has no extension in its URL.
         stl_file_type,
+        mtl_files,
         file_count: fstats ? fstats.file_count : 0,
         file_types: fstats && fstats.file_types ? [...new Set(fstats.file_types.split(','))] : [],
         print_count,
@@ -271,7 +276,9 @@ router.get('/:id', (req, res) => {
     model.files = all('SELECT f.*, u.username as uploader_name FROM files f LEFT JOIN users u ON f.user_id=u.id WHERE f.model_id=? ORDER BY (CASE WHEN f.id = ? THEN 0 ELSE 1 END), f.uploaded_at DESC', [model.id, model.preview_file_id || 0]).map(f => ({
       ...f,
       is_preview: Boolean(model.preview_file_id && f.id === model.preview_file_id),
-      url: getFileUrl(f)
+      url: getFileUrl(f),
+      // The viewer colors an OBJ from the .mtl file it names.
+      ...(f.file_type === 'obj' ? { mtl_files: mtlFilesForObj(f.id) } : {})
     }));
     model.prints = all('SELECT ph.*,mat.name as material_name, u.username as printer_name FROM print_history ph LEFT JOIN materials mat ON ph.material_id=mat.id LEFT JOIN users u ON ph.user_id=u.id WHERE ph.model_id=? ORDER BY ph.printed_at DESC', [model.id]);
     model.tags = all('SELECT t.id,t.name FROM tags t JOIN model_tags mt ON mt.tag_id=t.id WHERE mt.model_id=?', [model.id]);

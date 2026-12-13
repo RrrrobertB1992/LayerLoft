@@ -117,12 +117,107 @@ const Viewer = {
     return THREE.STLLoader ? (THREE.STLLoader.name || 'STLLoader') : 'Unknown';
   },
 
+  // The .mtl file for an OBJ, from the .mtl files kept with the model
+  // ({ name, url, same_name }): the one the OBJ names with "mtllib", else the one with
+  // the OBJ's own file name (cube.obj and cube.mtl), else, when the OBJ names a .mtl
+  // that isn't there and the model has exactly one, that one.
+  pickMtlFile(objText, mtlFiles) {
+    const files = Array.isArray(mtlFiles) ? mtlFiles.filter(f => f && f.url && f.name) : [];
+    if (!files.length) return null;
+    const names = [];
+    String(objText).replace(/^[ \t]*mtllib[ \t]+(.+?)[ \t\r]*$/gm, (line, rest) => {
+      names.push(rest, ...rest.split(/\s+/));
+      return line;
+    });
+    const base = n => String(n).replace(/\\/g, '/').split('/').pop().toLowerCase();
+    for (const wanted of names.map(base)) {
+      const hit = files.find(f => base(f.name) === wanted);
+      if (hit) return hit;
+    }
+    const sameName = files.find(f => f.same_name);
+    if (sameName) return sameName;
+    return names.length && files.length === 1 ? files[0] : null;
+  },
+
+  // Only the colors of a .mtl are used: picture maps (map_Kd, bump, ...) point to
+  // image files by name, which a ZIP or the store can't serve by that name.
+  stripMtlTextures(text) {
+    return String(text).split(/\r?\n/).filter(l => !/^\s*(map_\S*|bump|disp|decal|refl|norm)(\s|$)/i.test(l)).join('\n');
+  },
+
+  // Loads an OBJ, with the colors of its .mtl when pickMtlFile finds one in
+  // mtlFiles. An OBJ that uses no material ("usemtl") takes the material of a .mtl
+  // that has only one. A .mtl that can't be read only costs the colors. Resolves to
+  // { group, usesMtl, materialNames }.
+  loadObjGroup(url, mtlFiles = []) {
+    if (!THREE.OBJLoader) return Promise.reject(new Error('Loader not found'));
+    const hasMtl = Array.isArray(mtlFiles) && mtlFiles.length > 0;
+    if (!hasMtl || !THREE.MTLLoader || typeof fetch !== 'function') {
+      return new Promise((resolve, reject) => new THREE.OBJLoader().load(url, group => resolve({ group, usesMtl: false, materialNames: [] }), undefined, reject));
+    }
+    return (async () => {
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(`Could not load the OBJ file (${res.status})`);
+      let text = await res.text();
+      const loader = new THREE.OBJLoader();
+      let usesMtl = false;
+      let materialNames = [];
+      const mtl = Viewer.pickMtlFile(text, mtlFiles);
+      if (mtl) {
+        try {
+          const r = await fetch(mtl.url, { credentials: 'same-origin' });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const materials = new THREE.MTLLoader().parse(Viewer.stripMtlTextures(await r.text()), '');
+          materials.preload();
+          materialNames = Object.keys(materials.materialsInfo || {});
+          if (materialNames.length === 1 && !/^[ \t]*usemtl[ \t]/m.test(text)) text = `usemtl ${materialNames[0]}\n${text}`;
+          loader.setMaterials(materials);
+          usesMtl = materialNames.length > 0;
+        } catch (e) {
+          console.warn(`[Viewer] Could not use ${mtl.name}, showing the OBJ without its colors: ${e.message}`);
+        }
+      }
+      return { group: loader.parse(text), usesMtl, materialNames };
+    })();
+  },
+
+  // Writes the colors of a mesh's .mtl materials onto its vertices, so one material
+  // with vertex colors shows them (and the color swatches and "original" work as for
+  // other colored files). With materialNames, a part whose material the .mtl doesn't
+  // have gets fallbackColor. Returns false when no part has a .mtl color.
+  colorFromMaterials(geometry, material, materialNames = null, fallbackColor = 0x00ccee) {
+    const mats = (Array.isArray(material) ? material : [material]).filter(Boolean);
+    const known = Array.isArray(materialNames) ? new Set(materialNames) : null;
+    const fromMtl = m => m && m.color && (!known || known.has(m.name));
+    if (!mats.some(fromMtl)) return false;
+    const pos = geometry.attributes.position;
+    const index = geometry.index;
+    const total = index ? index.count : pos.count;
+    const fb = new THREE.Color(fallbackColor);
+    const colors = new Float32Array(pos.count * 3);
+    for (let v = 0; v < pos.count; v++) { colors[v * 3] = fb.r; colors[v * 3 + 1] = fb.g; colors[v * 3 + 2] = fb.b; }
+    const groups = geometry.groups && geometry.groups.length ? geometry.groups : [{ start: 0, count: total, materialIndex: 0 }];
+    for (const g of groups) {
+      const m = (Array.isArray(material) ? material[g.materialIndex] : material) || mats[0];
+      if (!fromMtl(m)) continue;
+      const c = m.color;
+      const end = Math.min(g.start + g.count, total);
+      for (let i = g.start; i < end; i++) {
+        const v = index ? index.getX(i) : i;
+        colors[v * 3] = c.r; colors[v * 3 + 1] = c.g; colors[v * 3 + 2] = c.b;
+      }
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return true;
+  },
+
   // Turns what THREE.OBJLoader returns into an object the viewer and the grid
   // thumbnails can show. Slicers read OBJ Z-up like STL, so it is turned the same
-  // way. Colors written on the vertices ("v x y z r g b") are kept. Materials named
-  // in a .mtl file are not loaded: the mesh gets the viewer color, so an OBJ whose
-  // .mtl is missing still shows. Lines and points in the file are left out.
-  buildObjObject(group, colorHex = 0x00ccee) {
+  // way. Colors written on the vertices ("v x y z r g b") are kept. With
+  // useMaterialColors (the OBJ was read with its .mtl), the .mtl colors are kept too.
+  // Without a .mtl the mesh gets the viewer color, so an OBJ whose .mtl is missing
+  // still shows. Lines and points in the file are left out.
+  buildObjObject(group, colorHex = 0x00ccee, { useMaterialColors = false, materialNames = null } = {}) {
     const inner = new THREE.Group();
     const meshes = [];
     let hasNativeColors = false;
@@ -131,7 +226,8 @@ const Viewer = {
       const geometry = child.geometry;
       const pos = geometry.attributes && geometry.attributes.position;
       if (!pos || pos.count < 3) return;
-      const vertexColors = Boolean(geometry.attributes.color);
+      let vertexColors = Boolean(geometry.attributes.color);
+      if (!vertexColors && useMaterialColors) vertexColors = Viewer.colorFromMaterials(geometry, child.material, materialNames, colorHex);
       if (vertexColors) hasNativeColors = true;
       if (!geometry.attributes.normal) geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
@@ -702,31 +798,19 @@ const Viewer = {
     };
 
     // Geometry Loader Helper
-    const loadGeometryPromise = (url, type, colorHex = 0x00ccee) => {
+    const loadGeometryPromise = (url, type, colorHex = 0x00ccee, mtlFiles = []) => {
       if (type === 'step' || /\.(step|stp)(\?|$)/i.test(url)) {
         return Viewer.loadStepGeometry(url, colorHex, setStatus)
           .then(({ object, rawSize }) => ({ object, rawSize, is3MF: false }));
       }
       if (type === 'obj' || (!type && /\.obj(\?|$)/i.test(url))) {
-        return new Promise((resolve, reject) => {
-          if (!THREE.OBJLoader) return reject(new Error('Loader not found'));
-          new THREE.OBJLoader().load(
-            url,
-            (group) => {
-              try {
-                const built = Viewer.buildObjObject(group, colorHex);
-                built.meshes.forEach(m => {
-                  smoothGeometryNormals(m.geometry);
-                  if (built.hasNativeColors) { try { m.userData.origMaterial = m.material.clone(); } catch(e){} }
-                });
-                resolve({ ...built, is3MF: false });
-              } catch (err) {
-                reject(err);
-              }
-            },
-            undefined,
-            reject
-          );
+        return Viewer.loadObjGroup(url, mtlFiles).then(({ group, usesMtl, materialNames }) => {
+          const built = Viewer.buildObjObject(group, colorHex, { useMaterialColors: usesMtl, materialNames });
+          built.meshes.forEach(m => {
+            smoothGeometryNormals(m.geometry);
+            if (built.hasNativeColors) { try { m.userData.origMaterial = m.material.clone(); } catch(e){} }
+          });
+          return { ...built, is3MF: false };
         });
       }
       return new Promise((resolve, reject) => {
@@ -812,7 +896,7 @@ const Viewer = {
             modelFiles.map((f, idx) => {
               const u = `${f.url || '/uploads/'+f.filename}?t=${Date.now()}`;
               const col = partPalette[idx % partPalette.length];
-              return loadGeometryPromise(u, f.file_type, col).catch(err => {
+              return loadGeometryPromise(u, f.file_type, col, f.mtl_files || []).catch(err => {
                 console.warn('Failed to load part:', f.filename, err);
                 return null;
               });
@@ -921,7 +1005,8 @@ const Viewer = {
           const singleUrl = singleFile ? `${singleFile.url || '/uploads/'+singleFile.filename}?t=${Date.now()}` : fileUrl;
           const singleType = singleFile ? singleFile.file_type : fileType;
 
-          const loaded = await loadGeometryPromise(singleUrl, singleType, new THREE.Color(currentColorHex).getHex());
+          const singleMtl = singleFile ? (singleFile.mtl_files || []) : (meta?.mtlFiles || []);
+          const loaded = await loadGeometryPromise(singleUrl, singleType, new THREE.Color(currentColorHex).getHex(), singleMtl);
           
           if (loaded.is3MF) {
             const box = new THREE.Box3().setFromObject(loaded.object);
@@ -1175,9 +1260,17 @@ const Viewer = {
         const is3MF = fileType ? fileType === '3mf' : url.toLowerCase().includes('.3mf');
         const loaderClass = isOBJ ? THREE.OBJLoader : (is3MF ? (THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader) : THREE.STLLoader);
         if (!loaderClass) continue;
-        const loader = new loaderClass();
-        let object = await new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
-        if (isOBJ) object = Viewer.buildObjObject(object).object;
+        let object;
+        if (isOBJ) {
+          // An OBJ takes its colors from the .mtl it names, when the card lists one.
+          let mtlFiles = [];
+          try { mtlFiles = JSON.parse(target.dataset.mtlFiles || '[]'); } catch (e) { mtlFiles = []; }
+          const { group, usesMtl, materialNames } = await Viewer.loadObjGroup(url, mtlFiles);
+          object = Viewer.buildObjObject(group, undefined, { useMaterialColors: usesMtl, materialNames }).object;
+        } else {
+          const loader = new loaderClass();
+          object = await new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+        }
         
         // Remove previous objects
         while(scene.children.length > 0){ 

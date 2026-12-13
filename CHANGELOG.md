@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.4.0 (December 13, 2026): OBJ colors from .mtl files
+
+- **OBJ colors ([#28](https://github.com/RrrrobertB1992/LayerLoft/pull/28)):** `.mtl` files are kept with a model: uploads and New Model take them, Import Folder brings them along with their OBJ, and a `.mtl` inside a ZIP is listed. The grid preview and the 3D viewer show an OBJ's colors from the `.mtl` it names with `mtllib`, or else from the `.mtl` with the same file name (`cube.obj` and `cube.mtl`), so files that were renamed or uploaded together in bulk still match. Import Folder names a loose model after its model file, not after a `.mtl` or picture whose name differs only in upper or lower case. Only the colors are used, not texture pictures. An OBJ without its `.mtl` still shows in the viewer color. A `.mtl` file alone is not a model.
+
 ### 3.3.0 (December 13, 2026): Cover pictures from inside ZIP files
 
 - **Cover pictures from ZIP files ([#27](https://github.com/RrrrobertB1992/LayerLoft/pull/27)):** a model that comes as a ZIP and has no other picture gets a picture from inside the ZIP as its cover. A picture named `cover`, `thumbnail`, `thumb`, `preview` or `image` comes first, then the one nearest the top of the ZIP. A loose picture beside the ZIP still wins. The ZIP itself is only read and stays as it was. This works for new imports, uploads, files added to a model and **Copy into the store**; models already in the store keep the cover they have.
