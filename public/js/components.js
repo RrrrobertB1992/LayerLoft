@@ -668,6 +668,9 @@ const UI = {
       ? `<span class="badge badge-category" style="cursor:pointer;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border)" data-value="${this.escapeHtml(String(value).replace(/"/g, ''))}" onclick="${this.escapeHtml(creditSearch(key))}" title="Show models with this ${label.toLowerCase()}">${label}: ${this.escapeHtml(value)}</span>`
       : '';
     const credits = creditBadge('creator', 'Creator', model.creator) + creditBadge('license', 'License', model.license);
+    const customFields = this.customMetaEntries(model)
+      .map(([k, v]) => `<span class="badge badge-category custom-field-badge" style="background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border)">${this.escapeHtml(k)}: ${this.escapeHtml(v)}</span>`)
+      .join('');
     const cleanSourceUrl = this.safeUrl(model.source_url);
     const sourceLink = cleanSourceUrl
       ? `<a href="${this.escapeHtml(cleanSourceUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-category" style="background:var(--bg-tertiary);color:var(--accent-cyan);text-decoration:none;border:1px solid var(--border)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Source</a>`
@@ -1032,12 +1035,13 @@ const UI = {
             <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>Description</div></div>
             <div class="panel-body"><div class="detail-description">${this.renderMarkdown(model.description)}</div></div>
           </div>` : ''}
-          ${(tags || sourceLink || credits) ? `
+          ${(tags || sourceLink || credits || customFields) ? `
           <div class="glass-panel" style="margin-bottom:24px">
             <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>Tags & Links</div></div>
             <div class="panel-body">
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 ${credits}
+                ${customFields}
                 ${tags}
                 ${sourceLink}
               </div>
@@ -1120,6 +1124,25 @@ const UI = {
   },
 
   // ── Create/Edit Model Form ──
+  /** A model's custom fields as [key, value] pairs, from the JSON text or object the API gives. */
+  customMetaEntries(model) {
+    let meta = model && model.custom_meta;
+    if (typeof meta === 'string') { try { meta = JSON.parse(meta || '{}'); } catch (e) { meta = {}; } }
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return [];
+    return Object.entries(meta)
+      .map(([k, v]) => [String(k).trim(), v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v))])
+      .filter(([k]) => k);
+  },
+
+  /** One row of the Custom Fields part of the model form. */
+  customMetaRow(key = '', value = '') {
+    return `<div class="custom-meta-row" style="display:flex;gap:8px;margin-bottom:8px">
+      <input type="text" class="form-input" name="meta_keys[]" maxlength="100" placeholder="Field (e.g. Designer)" value="${this.escapeHtml(key)}" style="flex:1">
+      <input type="text" class="form-input" name="meta_values[]" maxlength="1000" placeholder="Value" value="${this.escapeHtml(value)}" style="flex:2">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="this.parentElement.remove()" title="Remove this field" aria-label="Remove this field">✕</button>
+    </div>`;
+  },
+
   modelForm(model = null, categories = [], tags = []) {
     const isEdit = !!model;
     const selTags = model?.tags?.map(t => t.id) || [];
@@ -1159,6 +1182,11 @@ const UI = {
             <input class="form-input" type="text" name="license" maxlength="200" value="${this.escapeHtml(model?.license || '')}" placeholder="e.g. CC BY-SA 4.0" list="license-suggestions">
             <datalist id="license-suggestions">${['CC BY 4.0', 'CC BY-SA 4.0', 'CC BY-NC 4.0', 'CC BY-NC-SA 4.0', 'CC BY-ND 4.0', 'CC BY-NC-ND 4.0', 'CC0 1.0', 'GPL 3.0', 'MIT', 'Standard Digital File License'].map(l => `<option value="${l}">`).join('')}</datalist>
           </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Custom Fields (optional)</label>
+          <div id="custom-meta-container">${this.customMetaEntries(model).map(([k, v]) => this.customMetaRow(k, v)).join('')}</div>
+          <button type="button" class="btn btn-secondary btn-sm" id="add-custom-field-btn" onclick="App.addCustomMetaField()">+ Add Field</button>
         </div>
         <div class="form-group">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">

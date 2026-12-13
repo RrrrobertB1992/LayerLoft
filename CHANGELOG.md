@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.1 (December 13, 2026): Custom fields on models
+
+- **Custom fields ([#46](https://github.com/RrrrobertB1992/LayerLoft/pull/46)):** a model's custom fields (extra name and value pairs, like Designer or Scale, kept in its `meta.json`) had no buttons: the model form had no place for them, and saving the form erased any the model had. The form now has a **Custom Fields** part with each field, a button to remove it and **+ Add Field**, and the model page lists them under **Tags & Links**.
+
 ### 4.2.0 (December 13, 2026): Folders view works again
 
 - **Folders button ([#45](https://github.com/RrrrobertB1992/LayerLoft/pull/45)):** the Models page has a **Folders** button next to **Grid** and **List**, so anyone can switch to the Folders view and back. Before, the only way in was the admin's **Default Library View Mode** setting. Each browser remembers its own pick; saving the default in Settings resets the admin's own pick to it. The **Folders View** switch under the module toggles now hides this button (before, it hid nothing).

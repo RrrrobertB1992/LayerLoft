@@ -720,6 +720,21 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('Custom fields: the model form shows a model\'s fields with an Add Field button, so saving keeps them, and the model page lists them', () => {
+    const model = { ...mockModel, custom_meta: JSON.stringify({ Designer: 'Ann & <Bob>', Scale: '1:10' }) };
+    const form = UI.modelForm(model, mockCategories, mockTags);
+    assert(form.includes('id="custom-meta-container"') && form.includes('App.addCustomMetaField()'), 'The model form should have the Custom Fields part with an Add Field button');
+    const rows = form.match(/class="custom-meta-row"/g) || [];
+    assert(rows.length === 2, `Expected a row for each of the 2 fields, got ${rows.length}`);
+    assert(form.includes('value="Designer"') && form.includes('value="Ann &amp; &lt;Bob&gt;"') && form.includes('value="1:10"'), 'The rows should hold the fields, escaped');
+    assert(!/name="meta_keys\[\]"[^>]*required/.test(UI.customMetaRow()), 'An empty field row should not stop the form from saving');
+    assert(!UI.modelForm({ ...mockModel, custom_meta: 'not json' }, [], []).includes('class="custom-meta-row"'), 'Broken custom_meta should show no rows');
+    assert(!UI.modelForm(null, [], []).includes('class="custom-meta-row"'), 'A new model starts with no rows');
+    const detail = UI.modelDetail(model, false);
+    assert(detail.includes('Designer: Ann &amp; &lt;Bob&gt;') && detail.includes('Scale: 1:10'), 'The model page should list the custom fields, escaped');
+    assert(UI.customMetaEntries({ custom_meta: { a: 1, ' ': 'x' } }).length === 1, 'Fields with an empty name should be left out');
+  });
+
   await check('Import Folder shows the path of the last import, and leaves "from" out when it is unknown (UI bug 3)', () => {
     const done = { running: false, finishedAt: '2026-12-13T10:00:00Z', imported: 2, duplicates: 0, skipped: 0, failed: 0 };
     const withPath = UI.folderImportForm({ ...done, sourcePath: '/home/joey/Prints & STLs' }, null);

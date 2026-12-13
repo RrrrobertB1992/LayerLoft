@@ -3406,15 +3406,9 @@ const App = {
   addCustomMetaField() {
     const container = document.getElementById('custom-meta-container');
     if (!container) return;
-    const div = document.createElement('div');
-    div.style.cssText = 'display:flex; gap:8px; margin-bottom:8px;';
-    div.className = 'custom-meta-row';
-    div.innerHTML = `
-      <input type="text" class="form-input" name="meta_keys[]" placeholder="Key (e.g. Designer)" style="flex:1" required>
-      <input type="text" class="form-input" name="meta_values[]" placeholder="Value" style="flex:2" required>
-      <button type="button" class="btn btn-danger btn-sm" onclick="this.parentElement.remove()">X</button>
-    `;
-    container.appendChild(div);
+    container.insertAdjacentHTML('beforeend', UI.customMetaRow());
+    const inputs = container.querySelectorAll('input[name="meta_keys[]"]');
+    if (inputs.length) inputs[inputs.length - 1].focus();
   },
 
   async showEditModel(id) {
