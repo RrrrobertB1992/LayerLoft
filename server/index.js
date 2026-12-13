@@ -8,7 +8,7 @@ const cookieParser = require('cookie-parser');
 const jwt = require('jsonwebtoken');
 
 // Centralized configuration and logging
-const { PORT, UPLOADS_DIR, LIBRARY_PATH } = require('./config');
+const { PORT, UPLOADS_DIR, LIBRARY_PATH, STORE_PATH, USE_LIBRARY_FOLDER } = require('./config');
 const logger = require('./utils/logger');
 
 // Global unhandled error logging for Docker / Unraid visibility
@@ -21,6 +21,7 @@ process.on('unhandledRejection', (reason, promise) => {
 
 // Database & Middleware
 const { initDatabase, get, saveDb } = require('./database');
+const serverLock = require('./utils/serverLock');
 const { setUploadsDir } = require('./middleware/upload');
 const { getJwtSecret } = require('./middleware/auth');
 const { apiLimiter } = require('./middleware/rateLimit');
@@ -38,6 +39,7 @@ const browseRoutes = require('./routes/browse');
 const taxonomyRoutes = require('./routes/taxonomy');
 const settingsRoutes = require('./routes/settings');
 const mcpRoutes = require('./routes/mcp');
+const storeRoutes = require('./routes/store');
 
 const app = express();
 
@@ -153,6 +155,8 @@ app.use('/uploads', express.static(UPLOADS_DIR));
 if (fs.existsSync(LIBRARY_PATH)) {
   app.use('/library-files', express.static(LIBRARY_PATH));
 }
+// Files of models in the hash store. Dotfiles (the .staging folder) are never served.
+app.use('/store-files', express.static(STORE_PATH, { dotfiles: 'ignore', index: false }));
 
 // Direct file access fallback for uploads
 app.get('/uploads/:filename', (req, res) => {
@@ -176,6 +180,7 @@ app.use('/api/browse', browseRoutes);
 app.use('/api', taxonomyRoutes);
 app.use('/api', settingsRoutes);
 app.use('/api/mcp', mcpRoutes);
+app.use('/api/store', storeRoutes);
 
 // ─── SPA Fallback & Global Error Handler ───────────────────────────────────
 
@@ -198,12 +203,14 @@ app.use((err, req, res, next) => {
     process.exit(1);
   }
   setUploadsDir(UPLOADS_DIR);
+  serverLock.claim();
 
   // Graceful shutdown handling
   const shutdown = () => {
     logger.info('System', 'Shutting down server, saving database...');
     stopBackgroundServices();
     saveDb(true);
+    serverLock.release();
     process.exit(0);
   };
   process.on('SIGINT', shutdown);
@@ -212,7 +219,10 @@ app.use((err, req, res, next) => {
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     logger.info('System', `LayerLoft running on http://0.0.0.0:${PORT}`);
-    logger.info('System', `Active library storage path: ${LIBRARY_PATH}`);
+    logger.info('System', `Model store: ${STORE_PATH}`);
+    logger.info('System', USE_LIBRARY_FOLDER
+      ? `Library folder (scanned, USE_LIBRARY_FOLDER=true): ${LIBRARY_PATH}`
+      : `Library folder scanning is off. Models still in ${LIBRARY_PATH} are read from there until they are copied into the store.`);
     startBackgroundServices();
   });
 

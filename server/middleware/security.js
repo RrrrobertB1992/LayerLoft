@@ -63,8 +63,24 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * Confines an absolute path to one of several base directories (for example the
+ * library folder and the hash store). Returns the resolved path, or null when the
+ * path is outside all of them.
+ */
+function confineToAny(baseDirs, absPath) {
+  if (!absPath) return null;
+  for (const baseDir of baseDirs) {
+    if (!baseDir) continue;
+    const confined = validatePathConfinement(baseDir, path.relative(path.resolve(baseDir), path.resolve(absPath)));
+    if (confined && confined !== path.resolve(baseDir)) return confined;
+  }
+  return null;
+}
+
 module.exports = {
   validatePathConfinement,
+  confineToAny,
   safeInt,
   safeUrl,
   escapeHtml

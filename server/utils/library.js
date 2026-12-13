@@ -2,6 +2,7 @@ const fs = require('fs');
 const fsPromises = fs.promises;
 const path = require('path');
 const db = require('../database');
+const { STORE_PATH } = require('../config');
 const { parseGcodeMetadata } = require('./gcode');
 const AdmZip = require('adm-zip');
 
@@ -281,6 +282,25 @@ async function scanLibrary(libraryPath) {
   const scanGroupingMode = (scanModeSetting && scanModeSetting.value) ? scanModeSetting.value.toLowerCase() : 'folder';
   const isFileMode = scanGroupingMode === 'file';
 
+  // Files already copied into the store by "Copy into the store" are noted in
+  // import_sources. Skip them while they are unchanged, so they don't come back as
+  // a second model. A file that is still referenced by a file row is never skipped.
+  const adoptedSources = new Map();
+  for (const row of db.all(`SELECT s.source_key, s.file_size, s.file_mtime FROM import_sources s
+      WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.library_path = s.source_key)`)) {
+    adoptedSources.set(row.source_key, row);
+  }
+  async function isAdoptedUnchanged(filePath) {
+    const known = adoptedSources.get(path.resolve(filePath));
+    if (!known) return false;
+    try {
+      const st = await fsPromises.stat(filePath);
+      return st.size === known.file_size && Math.floor(st.mtimeMs) === known.file_mtime;
+    } catch (e) {
+      return false;
+    }
+  }
+
   async function indexModelFile(model, fileObj) {
     const { filename, filePath, relName } = fileObj;
     const displayName = relName || filename;
@@ -508,12 +528,28 @@ async function scanLibrary(libraryPath) {
 
     await new Promise(setImmediate);
 
+    // Never index LayerLoft's own hash store, even when it sits inside the library folder.
+    if (path.resolve(currentPath) === path.resolve(STORE_PATH)) return;
+
     let items;
     try {
       items = await fsPromises.readdir(currentPath, { withFileTypes: true });
     } catch (e) {
       console.warn(`[Scanner] Could not read directory: ${currentPath}`);
       return;
+    }
+
+    if (adoptedSources.size) {
+      const kept = [];
+      for (const item of items) {
+        if (!item.isDirectory() && await isAdoptedUnchanged(path.join(currentPath, item.name))) {
+          results.skipped++;
+          scanStatus.skipped = results.skipped;
+          continue;
+        }
+        kept.push(item);
+      }
+      items = kept;
     }
 
     scanStatus.foldersScanned++;
@@ -571,6 +607,24 @@ async function scanLibrary(libraryPath) {
       const modelPath = resolvedCurrent;
       const modelName = path.basename(currentPath);
 
+      // Collect all files in this model directory and its internal subdirectories,
+      // leaving out files already copied into the store.
+      let allModelFiles = await collectAllFilesInModelDir(modelPath);
+      if (adoptedSources.size) {
+        const kept = [];
+        for (const fileObj of allModelFiles) {
+          if (await isAdoptedUnchanged(fileObj.filePath)) {
+            results.skipped++;
+            scanStatus.skipped = results.skipped;
+            continue;
+          }
+          kept.push(fileObj);
+        }
+        const keptHasModel = kept.some(f => MODEL_TRIGGER_EXTENSIONS.includes(path.extname(f.filename).toLowerCase()));
+        if (!keptHasModel && kept.length < allModelFiles.length) return;
+        allModelFiles = kept;
+      }
+
       const childPrefix = modelPath + path.sep;
       let model = db.get('SELECT id, thumbnail FROM models WHERE library_path = ?', [modelPath]);
       const childModels = db.all('SELECT id, thumbnail FROM models WHERE library_path LIKE ?', [childPrefix + '%']);
@@ -602,8 +656,7 @@ async function scanLibrary(libraryPath) {
         db.run('DELETE FROM models WHERE id = ?', [child.id], true);
       }
 
-      // Collect and index all files in this model directory and its internal subdirectories
-      const allModelFiles = await collectAllFilesInModelDir(modelPath);
+      // Index all the collected files
       for (const fileObj of allModelFiles) {
         if (shouldCancel) return;
         await indexModelFile(model, fileObj);
@@ -642,6 +695,7 @@ async function scanLibrary(libraryPath) {
     const docOnlyModels = db.all(`
       SELECT m.id FROM models m
       WHERE m.library_path IS NOT NULL
+        AND m.content_hash IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM files f
           WHERE f.model_id = m.id
@@ -695,6 +749,7 @@ module.exports = {
   getFileType,
   isModelInternalSubfolder,
   groupFilesByBaseName,
+  directoryContainsModelFiles,
   MODEL_TRIGGER_EXTENSIONS,
   DOCUMENT_EXTENSIONS,
   SUPPORTED_EXTENSIONS,
