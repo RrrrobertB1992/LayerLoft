@@ -788,6 +788,30 @@ async function runStaticAndUiChecks() {
     assert(err && /No displayable geometry/.test(err.message), `An OBJ with only lines and points should say it has nothing to show, got ${err && err.message}`);
   });
 
+  await check('Viewer: models are lit with white light only, and the grid pictures use the same lights as the viewer', () => {
+    const sandbox = { console: { log() {}, warn() {}, error() {} } };
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, 'public/js/vendor/three.min.js'), 'utf8'), sandbox);
+    const viewerSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8');
+    vm.runInContext(`${viewerSrc}\nthis.__Viewer = Viewer;`, sandbox);
+    const { THREE, __Viewer: V } = sandbox;
+    const scene = new THREE.Scene();
+    V.addLights(scene);
+    const lights = scene.children.filter(c => c.isLight);
+    assert(lights.some(l => l.isAmbientLight) && lights.some(l => l.isDirectionalLight), `Expected an ambient light and directional lights, got ${lights.map(l => l.type)}`);
+    for (const l of lights) {
+      assert(l.color.getHex() === 0xffffff, `Expected every light to be white, got ${l.type} #${l.color.getHexString()}`);
+    }
+    // A white surface facing the key light should come out bright but not past full white.
+    const key = lights.filter(l => l.isDirectionalLight).sort((a, b) => b.intensity - a.intensity)[0];
+    const ambient = lights.filter(l => l.isAmbientLight).reduce((sum, l) => sum + l.intensity, 0);
+    assert(ambient + key.intensity >= 0.9 && ambient + key.intensity <= 1.3, `Expected the ambient and key light together to light a white face to about full white, got ${ambient + key.intensity}`);
+    // Both scenes call addLights; neither adds tinted lights of its own.
+    assert((viewerSrc.match(/Viewer\.addLights\(scene\)/g) || []).length === 2, 'Expected the viewer and the grid pictures to both call Viewer.addLights(scene)');
+    assert(!/new THREE\.(Ambient|Directional|Point|Spot|Hemisphere)Light\(/.test(viewerSrc.replace(/addLights\(scene\) \{[\s\S]*?\n  \},/, '')), 'Expected no lights added outside Viewer.addLights');
+    assert(!/specular:\s*0x333355/.test(viewerSrc), 'Expected a gray shine on models, not the blue-gray 0x333355');
+  });
+
   await check('Viewer: models stand upright (STL, STEP and 3MF Z-up, OBJ Y-up), and the Upright setting of a file turns it the other way', () => {
     const sandbox = { console: { log() {}, warn() {}, error() {} } };
     vm.createContext(sandbox);

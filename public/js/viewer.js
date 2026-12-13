@@ -14,6 +14,27 @@ const Viewer = {
     this.activeViewers = [];
   },
 
+  // White lights for the 3D viewer and the grid pictures, so a model shows its own
+  // colours. GyroidVault lit models with a cyan and a purple light over a blue-grey
+  // ambient light, which turned white models light blue and shifted painted, .mtl
+  // and vertex colours. The directions are GyroidVault's: a key light from above,
+  // a dimmer fill from below and behind, and a light from the front.
+  addLights(scene) {
+    scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+
+    const key = new THREE.DirectionalLight(0xffffff, 0.75);
+    key.position.set(1, 2, 1);
+    scene.add(key);
+
+    const fill = new THREE.DirectionalLight(0xffffff, 0.3);
+    fill.position.set(-2, -1, -1);
+    scene.add(fill);
+
+    const front = new THREE.DirectionalLight(0xffffff, 0.3);
+    front.position.set(0, -1, 2);
+    scene.add(front);
+  },
+
   // STEP/STP is B-rep, not a mesh, so it has to be tessellated before three.js
   // can draw it. occt-import-js (OpenCascade compiled to wasm) does that in a
   // worker: the ~7.6 MB wasm is fetched here and nowhere else, so it only costs
@@ -64,7 +85,7 @@ const Viewer = {
               ? new THREE.Color(m.color[0], m.color[1], m.color[2])
               : new THREE.Color(colorHex);
             inner.add(new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
-              color, specular: 0x333355, shininess: 35, flatShading: false, side: THREE.DoubleSide
+              color, specular: 0x333333, shininess: 35, flatShading: false, side: THREE.DoubleSide
             })));
           }
 
@@ -257,7 +278,7 @@ const Viewer = {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
         color: vertexColors ? 0xffffff : colorHex,
         vertexColors,
-        specular: 0x333355,
+        specular: 0x333333,
         shininess: 35,
         flatShading: false,
         side: THREE.DoubleSide
@@ -445,19 +466,7 @@ const Viewer = {
     controls.autoRotateSpeed = 1.0;
 
     // Lighting
-    scene.add(new THREE.AmbientLight(0x606080, 0.6));
-
-    const light1 = new THREE.DirectionalLight(0x00d4ff, 0.7);
-    light1.position.set(1, 2, 1);
-    scene.add(light1);
-
-    const light2 = new THREE.DirectionalLight(0x8b5cf6, 0.5);
-    light2.position.set(-2, -1, -1);
-    scene.add(light2);
-
-    const light3 = new THREE.DirectionalLight(0xffffff, 0.4);
-    light3.position.set(0, -1, 2);
-    scene.add(light3);
+    Viewer.addLights(scene);
 
     // Grid
     const grid = new THREE.GridHelper(200, 30, 0x252545, 0x1a1a35);
@@ -898,7 +907,7 @@ const Viewer = {
 
               const material = new THREE.MeshPhongMaterial({
                 color: colorHex,
-                specular: 0x333355,
+                specular: 0x333333,
                 shininess: 35,
                 flatShading: false,
               });
@@ -1309,11 +1318,8 @@ const Viewer = {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setSize(width, height);
     
-    // Lighting
-    scene.add(new THREE.AmbientLight(0x606080, 0.6));
-    const light1 = new THREE.DirectionalLight(0x00d4ff, 0.7); light1.position.set(1, 2, 1); scene.add(light1);
-    const light2 = new THREE.DirectionalLight(0x8b5cf6, 0.5); light2.position.set(-2, -1, -1); scene.add(light2);
-    const light3 = new THREE.DirectionalLight(0xffffff, 0.4); light3.position.set(0, -1, 2); scene.add(light3);
+    // Lighting (the same lights as the viewer, so grid pictures match it)
+    Viewer.addLights(scene);
     const grid = new THREE.GridHelper(200, 30, 0x252545, 0x1a1a35);
     scene.add(grid);
 
@@ -1390,7 +1396,7 @@ const Viewer = {
           if (!geometry.attributes.normal || geometry.attributes.normal.count === 0) geometry.computeVertexNormals();
           geometry.center();
           
-          const material = new THREE.MeshPhongMaterial({ color: 0x00ccee, specular: 0x333355, shininess: 35 });
+          const material = new THREE.MeshPhongMaterial({ color: 0x00ccee, specular: 0x333333, shininess: 35 });
           const mesh = new THREE.Mesh(geometry, material);
           
           geometry.computeBoundingBox();
