@@ -137,7 +137,8 @@ async function findModels(root, { fileMode = false, onFolder = () => {}, isCance
     const groupLoose = () => {
       for (const group of groupFilesByBaseName(items.filter(i => i.isFile()), dir)) {
         models.push({
-          name: group.stem,
+          // Named after the model file, so Vase.MTL or Vase.png next to vase.obj doesn't name it.
+          name: (group.modelFiles[0] || group).stem,
           folder: relDir,
           files: group.files.map(f => ({ path: f.filePath, relPath: f.filename }))
         });

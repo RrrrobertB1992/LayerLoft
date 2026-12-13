@@ -6,6 +6,8 @@ const UI = {
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   },
   esc(str) { return this.escapeHtml(str); },
+  /** The support link from Settings ('' when none is set, which hides the Support buttons). */
+  supportUrl() { return (typeof App !== 'undefined' && App.supportUrl) ? App.supportUrl() : ''; },
   _origEscapeHtml(str) {
     if (str === null || str === undefined) return '';
     return String(str)
@@ -217,7 +219,11 @@ const UI = {
     } else if (m.stl_file) {
       const stlUrl = m.stl_file.startsWith('/') ? m.stl_file : `/uploads/${m.stl_file}`;
       const fileTypeAttr = m.stl_file_type ? ` data-file-type="${m.stl_file_type}"` : '';
-      thumb = `<div class="model-card-placeholder stl-thumb-target" data-stl-url="${stlUrl}?t=${Date.now()}"${fileTypeAttr} style="background:${this.gradient(m.name)};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
+      // An OBJ's .mtl files, for its colors in the preview.
+      const mtlAttr = Array.isArray(m.mtl_files) && m.mtl_files.length ? ` data-mtl-files="${this.esc(JSON.stringify(m.mtl_files))}"` : '';
+      // The up axis set for the file with the viewer's Upright button, if any.
+      const upAttr = m.up_axis === 'y' || m.up_axis === 'z' ? ` data-up-axis="${m.up_axis}"` : '';
+      thumb = `<div class="model-card-placeholder stl-thumb-target" data-stl-url="${stlUrl}?t=${Date.now()}"${fileTypeAttr}${mtlAttr}${upAttr} style="background:${this.gradient(m.name)};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
     } else {
       thumb = `<div class="model-card-placeholder" style="background:${this.gradient(m.name)};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
     }
@@ -1082,7 +1088,7 @@ const UI = {
             <div class="upload-zone-icon" style="color:var(--accent-cyan);opacity:0.8"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
             <div class="upload-zone-text"><strong>Click to browse</strong> or drag & drop files</div>
             <div style="color:var(--text-muted);font-size:.7rem;margin-top:4px">STL · Gcode · BGCODE · 3MF · OBJ · STEP · F3D · Images · Documents</div>
-            <input type="file" id="create-file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.step,.stp,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleCreateFileSelect(event)">
+            <input type="file" id="create-file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.mtl,.step,.stp,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleCreateFileSelect(event)">
           </div>
           <div id="create-file-list" class="upload-file-list" style="display:none"></div>
           <div id="create-upload-progress" style="margin-top:12px"></div>
@@ -1104,7 +1110,7 @@ const UI = {
         <div class="upload-zone-icon" style="color:var(--accent-cyan);opacity:0.8"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
         <div class="upload-zone-text"><strong>Click to browse</strong> or drag & drop files</div>
         <div style="color:var(--text-muted);font-size:.75rem;margin-top:6px">STL · Gcode · BGCODE · 3MF · OBJ · STEP · F3D · Images · Documents</div>
-        <input type="file" id="file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.step,.stp,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleFileSelect(event,${modelId})">
+        <input type="file" id="file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.mtl,.step,.stp,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleFileSelect(event,${modelId})">
       </div>
       <div id="upload-progress" style="margin-top:14px"></div>`;
   },
@@ -1900,6 +1906,20 @@ const UI = {
           </div>
         </div>
 
+        <!-- 5. Support Link -->
+        <div style="grid-column: 1 / -1; margin-bottom: 24px">
+          <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>
+            Support Link
+          </h3>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">The page the Support buttons open, in the sidebar, the About page and the What's New window. Leave it empty to hide those buttons.</p>
+          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
+            <label for="support-url-input" style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Support page address</label>
+            <input type="url" id="support-url-input" name="support_url" value="${this.escapeHtml(config.support_url || '')}" placeholder="https://ko-fi.com/yourname" class="form-input" style="width: 100%">
+            <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 8px;">For example a Ko-fi, GitHub Sponsors or Buy Me a Coffee page. Only addresses starting with https:// or http:// are accepted.</span>
+          </div>
+        </div>
+
         <div style="grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end;">
           <button type="submit" class="btn btn-primary" style="padding: 10px 24px; font-weight: 600;">Save User Interface Settings</button>
         </div>
@@ -2045,7 +2065,7 @@ const UI = {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Backup & Data Protection
           </h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Your models and your database are backed up separately. The download below holds only the database and custom cover images, not your model files.</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Your models and your database are backed up separately. The download below holds the database, not your model files or their cover images, which are kept with each model in the store.</p>
 
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 12px;">
             <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Back Up Your Models</div>
@@ -2054,8 +2074,8 @@ const UI = {
 
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
             <div>
-              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Database & Cover Image Backup</div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Packages your SQLite database (models, collections, tags, materials, print logs, and settings) along with custom uploaded cover images into a single compressed <code>.zip</code> file. It does not include model files or your sorting rules (<code>sorting-rules.json</code> in the data folder).</div>
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Database Backup</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Packages your SQLite database (models, collections, tags, materials, print logs, and settings) into a single compressed <code>.zip</code> file. Cover images of models in the store are kept with the model in the store folder, so back up the store for those. Pictures still in the data folder's <code>uploads</code> (covers of models that aren't in the store, such as a model saved without files) are included. It does not include model files or your sorting rules (<code>sorting-rules.json</code> in the data folder).</div>
             </div>
             <a href="/api/system/backup" class="btn btn-secondary" download style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -2065,8 +2085,8 @@ const UI = {
 
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
             <div>
-              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Restore Database & Thumbnails</div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database and cover images. Model files in the store are not changed. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Restore Database</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database, and puts back any pictures from the backup's <code>uploads</code>. Model files and cover images in the store are not changed. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
             </div>
             <div>
               <input type="file" id="backup-restore-file" accept=".zip" style="display: none;" onchange="App.handleBackupRestore(event)">
@@ -2686,6 +2706,7 @@ const UI = {
   },
 
   aboutSection(versionInfo = {}) {
+    const supportUrl = this.supportUrl();
     const renderedChangelog = this.renderMarkdown(versionInfo.changelog || 'No release notes available.');
     return `
       <div class="glass-panel">
@@ -2703,10 +2724,10 @@ const UI = {
                   <svg height="14" viewBox="0 0 16 16" width="14" style="vertical-align:middle;margin-right:6px"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
                   GitHub Repository
                 </a>
-                <a href="https://ko-fi.com/D1D51ZGUNL" target="_blank" class="btn btn-secondary btn-xs" style="color:#f59e0b;border-color:rgba(245,158,11,0.3)">
+                ${supportUrl ? `<a href="${this.escapeHtml(supportUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-xs" style="color:#f59e0b;border-color:rgba(245,158,11,0.3)">
                   <svg height="14" viewBox="0 0 24 24" width="14" style="vertical-align:middle;margin-right:6px"><path fill="currentColor" d="M23.881 8.948c-.773-4.085-4.859-4.593-4.859-4.593H.724c-.304 0-.55.245-.55.55v14.23c0 .305.246.55.55.55h16.471c.305 0 .55-.245.55-.55 0-2.81 2.503-2.658 2.503-6.19 0-1.63-.231-3.081-.231-3.081s4.536.852 3.864-1.416zm-7.653 4.295c-.328.328-.775.464-1.121.353-.346-.111-.57-.424-.57-.751 0-.327.224-.64.57-.751.346-.111.793.025 1.121.353.328.328.328.86 0 1.188z"></path></svg>
                   Buy me a Coffee
-                </a>
+                </a>` : ''}
             </div>
           </div>
           
@@ -2824,6 +2845,7 @@ const UI = {
   },
 
   whatsNewModal(version = '', releaseNotes = []) {
+    const supportUrl = this.supportUrl();
     const latestNote = releaseNotes && releaseNotes.length ? releaseNotes[0] : null;
     const changelogHtml = latestNote ? `
       <div class="markdown-body" style="font-size: 0.875rem; line-height: 1.6; max-height: 380px; overflow-y: auto; padding: 16px; background: var(--bg-primary); border-radius: 10px; border: 1px solid var(--border);">
@@ -2918,20 +2940,22 @@ const UI = {
             </div>
           </div>
 
-          <!-- Open Source & Support Section -->
+          <!-- Open Source & Support Section: only when a support link is set -->
+          ${supportUrl ? `
           <div style="background:linear-gradient(135deg, rgba(245,158,11,0.08), rgba(37,99,235,0.06));border:1px solid rgba(245,158,11,0.25);border-radius:12px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px">
             <div>
               <div style="font-weight:700;font-size:0.88rem;color:var(--text-primary);display:flex;align-items:center;gap:6px;margin-bottom:3px">
                 <span>Support LayerLoft Development</span>
               </div>
               <div style="font-size:0.8rem;color:var(--text-secondary);line-height:1.4">
-                LayerLoft is 100% free and open source. Consider supporting maintenance via Ko-fi!
+                LayerLoft is 100% free and open source. Consider supporting its maintenance!
               </div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <a href="https://github.com/RrrrobertB1992/LayerLoft" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="font-weight:600">GitHub</a>
-              <a href="https://ko-fi.com/D1D51ZGUNL" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:#f59e0b;border-color:#f59e0b;color:#000;font-weight:700">Ko-fi</a>
+              <a href="${this.escapeHtml(supportUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:#f59e0b;border-color:#f59e0b;color:#000;font-weight:700">Support</a>
             </div>
+          ` : ''}
           </div>
         </div>
 

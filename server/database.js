@@ -286,10 +286,13 @@ async function initDatabase() {
   // ─── Seed Data (One-time only on initial setup) ───────────────────────
   const seeded = get("SELECT value FROM system_settings WHERE key = 'seeded_defaults'");
   if (!seeded) {
-    const existingCats = all("SELECT id FROM categories");
     const existingMats = all("SELECT id FROM materials");
-    
-    if (existingCats.length === 0 && existingMats.length === 0) {
+
+    // Only materials are seeded. GyroidVault also seeded six categories (Functional,
+    // Decorative, Mechanical, Figurines, Tools, Other); LayerLoft's categories come
+    // from the sorting rules instead, so a new library starts without them.
+    // Migration 4 removes the ones that are still empty from older databases.
+    if (existingMats.length === 0) {
       const seedMaterials = [
         { name: 'PLA', is_preset: 1 },
         { name: 'PETG', is_preset: 1 },
@@ -298,20 +301,8 @@ async function initDatabase() {
         { name: 'TPU', is_preset: 1 },
       ];
 
-      const seedCategories = [
-        { name: 'Functional', color: '#00d4ff' },
-        { name: 'Decorative', color: '#8b5cf6' },
-        { name: 'Mechanical', color: '#f59e0b' },
-        { name: 'Figurines', color: '#ec4899' },
-        { name: 'Tools', color: '#10b981' },
-        { name: 'Other', color: '#64748b' },
-      ];
-
       for (const m of seedMaterials) {
         db.run('INSERT OR IGNORE INTO materials (name, is_preset) VALUES (?, ?)', [m.name, m.is_preset]);
-      }
-      for (const c of seedCategories) {
-        db.run('INSERT OR IGNORE INTO categories (name, color) VALUES (?, ?)', [c.name, c.color]);
       }
     }
     db.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('seeded_defaults', 'true')");
