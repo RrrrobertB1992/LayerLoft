@@ -14,7 +14,7 @@ LayerLoft now keeps every model in its own store and sorts it for you, instead o
 
 - 📦 **LayerLoft's own store:** every model lives in a folder named by the SHA-256 of its main file, with its files, thumbnails and a `meta.json`. A file already in the store is never copied twice. See [Storing and organizing models](#storing-and-organizing-models).
 - 💽 **Import from a folder or USB drive:** **Import Folder** on the Models page copies the models it finds into the store. The source folder is only read, so you can unplug the drive afterwards.
-- 🗂️ **Automatic sorting:** keyword rules in `data/sorting-rules.json` give each new model a category and tags. Models no rule matches go to `Unsorted`.
+- 🗂️ **Automatic sorting:** keyword rules in `data/sorting-rules.json` give each new model a category and tags. Models no rule matches go to `Unsorted`. GyroidVault's empty starter categories, like Figurines, are gone, so the category list only holds the ones your models use.
 - 📁 **Folders view for the store:** the Folders page shows the store as LayerLoft Library, with one folder per category and one per model.
 - 🛠️ **`npm run rebuild`:** restores the models in the database from their `meta.json` files if the database is lost.
 - ⬆️ **Uploads and slicer sends go into the store too:** **Copy into the store** also brings models from a GyroidVault install into the store without changing the originals.

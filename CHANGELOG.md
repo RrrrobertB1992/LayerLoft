@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.1.0 (December 13, 2026): No more empty GyroidVault categories
+
+- **Default categories ([#24](https://github.com/RrrrobertB1992/LayerLoft/pull/24)):** GyroidVault's six starter categories (Functional, Decorative, Mechanical, Figurines, Tools, Other) are no longer made for a new library, since the sorting rules make the categories LayerLoft uses. A database upgrade (migration 4) removes the ones that are still empty and still have GyroidVault's colour. A starter category that holds models, or that you recoloured, is kept. The materials (PLA, PETG, ABS, ASA, TPU) are still made. A copy of the database is saved before the upgrade, and an older LayerLoft can't open the database afterwards.
+
 ### 3.0.1 (December 13, 2026): Small fixes: guest New Model, dialog title, import path, sidebar
 
 - **New Model as a guest ([#23](https://github.com/RrrrobertB1992/LayerLoft/pull/23)):** when you aren't logged in, **New Model** opens the login dialog with "Log in to create a model.", and the New Model dialog opens after you log in. If the login runs out while the dialog is open, saving says so instead of failing quietly.
