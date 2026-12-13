@@ -4,13 +4,17 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 3.7.0 (December 13, 2026): Creator and license fields
+### 3.8.0 (December 13, 2026): Creator and license fields
 
 - **Creator and license ([#34](https://github.com/RrrrobertB1992/LayerLoft/pull/34)):** each model has a **Creator** and a **License** field, filled in under **Edit** and shown with the tags on the model page. They are kept in the model's `meta.json`, so `npm run rebuild` brings them back. Search finds them, `creator:` and `license:` search just those fields (`creator:` still finds the user who added a model too), and the sort menu has **Creator (A to Z)**, with models that have no creator last.
 
-### 3.6.0 (December 13, 2026): Sort by size
+### 3.7.0 (December 13, 2026): Sort by size
 
 - **Sort by size ([#33](https://github.com/RrrrobertB1992/LayerLoft/pull/33)):** the sort menu on the Models page has **Size (largest first)**, which puts the models whose files take the most space first. A ZIP counts once, not again for the files inside it. The Folders view sorts its files by size too.
+
+### 3.6.0 (December 13, 2026): 3MF project info
+
+- **3MF project info ([#30](https://github.com/RrrrobertB1992/LayerLoft/pull/30)):** a model page now shows a **3MF Project Info** panel for each 3MF file, the way G-code details are shown: title, designer, license, copyright, created and modified dates, the program that saved it, and the description as plain text (links and pictures in it are never loaded). The 3MF file is only read, never changed.
 
 ### 3.5.0 (December 13, 2026): Models stand upright
 

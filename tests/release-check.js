@@ -1067,6 +1067,20 @@ async function runStaticAndUiChecks() {
     assert(styleCss.includes('html[data-theme="light"] .sidebar-nav-item.active'), 'Expected light theme sidebar active item override');
     assert(styleCss.includes('.viewer-pill select'), 'Expected viewer-pill select styling');
   });
+
+  await check('3MF project info: the model page has a hidden 3MF panel, and the info block escapes what the file says', () => {
+    const model3mf = { ...mockModel, files: [...mockModel.files, { id: 12, model_id: 1, filename: 'a.3mf', original_name: 'Bao <b>bun</b>.3mf', file_type: '3mf', file_size: 2048 }] };
+    const html = UI.modelDetail(model3mf, true);
+    assert(html.includes('id="threemf-info-panel"') && html.includes('id="threemf-info-12"'), 'The model page has no 3MF info panel for the 3MF file');
+    const panel = html.slice(html.indexOf('id="threemf-info-panel"'), html.indexOf('id="threemf-info-12"') + 200);
+    assert(panel.includes('Bao &lt;b&gt;bun&lt;/b&gt;') && !panel.includes('Bao <b>bun</b>'), 'The file name is not escaped in the 3MF panel');
+    assert(!UI.modelDetail(mockModel, true).includes('threemf-info-file'), 'A model without a 3MF file got a 3MF info block');
+    assert(UI.threeMfInfoBlock('x.3mf', {}) === '', 'An empty 3MF info block should render nothing');
+    const block = UI.threeMfInfoBlock('x.3mf', { title: 'Bao <script>alert(1)</script>', designer: '3D10', license: 'BY-SA', description: 'Line one\n• point <img src=x>', application: 'OrcaSlicer 2.4.0' });
+    assert(block.includes('Bao &lt;script&gt;') && !block.includes('<script>') && !block.includes('<img'), `The info block does not escape the file's text: ${block}`);
+    assert(block.includes('Designer') && block.includes('3D10') && block.includes('License') && block.includes('BY-SA') && block.includes('OrcaSlicer 2.4.0'), 'The info block is missing fields');
+    assert(typeof App.loadThreeMfInfo === 'function' && typeof API.get3mfInfo === 'function', 'App.loadThreeMfInfo or API.get3mfInfo is missing');
+  });
 }
 
 // ─── Shared helpers for tests that start their own server ───────────────────
@@ -2895,6 +2909,43 @@ async function runStoreOnlyTests() {
       await api('/api/settings/system', { method: 'POST', body: { store_check_interval: '12' } });
       assert((await api('/api/store/check')).data.interval_hours === 12, 'The interval was not saved');
       assert((await api('/api/settings/system')).data.store_check_interval === '12', 'The settings API does not return the interval');
+    });
+
+    await check('3MF project info: title, designer, license and description are read from the 3MF, as plain text, without changing the file', async () => {
+      const desc = '&lt;p&gt;A &lt;b&gt;bun&lt;/b&gt; &amp;amp; friends&lt;/p&gt;&lt;ul&gt;&lt;li&gt;FDM&lt;/li&gt;&lt;li&gt;resin&lt;/li&gt;&lt;/ul&gt;&lt;img src="https://example.com/x.png"&gt;';
+      const zip = new AdmZip();
+      zip.addFile('[Content_Types].xml', Buffer.from('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'));
+      zip.addFile('_rels/.rels', Buffer.from('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'));
+      zip.addFile('3D/3dmodel.model', Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">BambuStudio-02.06.00.51</metadata><metadata name="Copyright">[]</metadata><metadata name="CreationDate">2026-12-01</metadata><metadata name="Description">${desc}</metadata><metadata name="Designer">3D10</metadata><metadata name="License">BY-SA</metadata><metadata name="ModificationDate"></metadata><metadata name="Title">Bao bun dumpling </metadata><metadata name="OrcaSlicer">2.4.0-beta</metadata><resources><object id="1" type="model"><metadata name="Title">Not the project</metadata><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>`));
+      const buf = zip.toBuffer();
+      const m = await api('/api/models', { method: 'POST', body: { name: 'Bao Bun' } });
+      assert(m.status === 201, `Create failed: ${m.status}`);
+      const up = await upload(m.data.id, [['bao.3mf', buf], ['bao.stl', makeStl('bao', 7)]]);
+      assert(up.status === 201, `Upload failed: ${up.status} ${JSON.stringify(up.data)}`);
+      const d = (await api(`/api/models/${m.data.id}`)).data;
+      const f3 = d.files.find(f => f.file_type === '3mf');
+      const fStl = d.files.find(f => f.file_type === 'stl');
+      const before = sha256(fs.readFileSync(f3.library_path));
+      const res = await api(`/api/files/${f3.id}/3mf-info`);
+      assert(res.status === 200, `3MF info failed: ${res.status} ${JSON.stringify(res.data)}`);
+      const info = res.data.info;
+      assert(info.title === 'Bao bun dumpling' && info.designer === '3D10' && info.license === 'BY-SA', `Wrong fields: ${JSON.stringify(info)}`);
+      assert(info.application === 'OrcaSlicer 2.4.0-beta' && info.creationDate === '2026-12-01', `Wrong program or date: ${JSON.stringify(info)}`);
+      assert(!('copyright' in info) && !('modificationDate' in info), `Empty fields should be left out: ${JSON.stringify(info)}`);
+      assert(info.description === 'A bun & friends\n• FDM\n• resin', `The description is not plain text: ${JSON.stringify(info.description)}`);
+      assert(!JSON.stringify(info).includes('example.com') && !JSON.stringify(info).includes('<'), 'A link or a tag got through');
+      assert(sha256(fs.readFileSync(f3.library_path)) === before && before === sha256(buf), 'Reading the 3MF info changed the file');
+      assert((await api(`/api/files/${fStl.id}/3mf-info`)).status === 404, 'An STL file should have no 3MF info');
+      assert((await api('/api/files/999999/3mf-info')).status === 404, 'A missing file should give 404');
+      const plain = await api('/api/models', { method: 'POST', body: { name: 'Plain 3MF' } });
+      await upload(plain.data.id, [['plain.3mf', make3mf('Only a title')]]);
+      const p3 = (await api(`/api/models/${plain.data.id}`)).data.files.find(f => f.file_type === '3mf');
+      const pr = await api(`/api/files/${p3.id}/3mf-info`);
+      assert(pr.status === 200 && pr.data.info.title === 'Only a title' && Object.keys(pr.data.info).length === 1, `A plain 3MF gave: ${JSON.stringify(pr.data)}`);
+      const broken = await api('/api/models', { method: 'POST', body: { name: 'Broken 3MF' } });
+      await upload(broken.data.id, [['broken.3mf', Buffer.from('not a zip at all')]]);
+      const b3 = (await api(`/api/models/${broken.data.id}`)).data.files.find(f => f.file_type === '3mf');
+      if (b3) assert((await api(`/api/files/${b3.id}/3mf-info`)).status === 422, 'A broken 3MF should give 422');
     });
   } finally {
     await server.stop();

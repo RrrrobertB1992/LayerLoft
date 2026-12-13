@@ -14,6 +14,7 @@ LayerLoft now keeps every model in its own store and sorts it for you, instead o
 
 - ✍️ **Creator and license:** each model can note who designed it and its license, and you can search and sort by them.
 - 📏 **Sort by size:** the Models page can list the largest models first.
+- ℹ️ **3MF project info:** the model page shows the title, designer, license, description and the program that saved a 3MF, the way G-code details are shown.
 - 📦 **LayerLoft's own store:** every model lives in a folder named by the SHA-256 of its main file, with its files, thumbnails and a `meta.json`. A file already in the store is never copied twice. See [Storing and organizing models](#storing-and-organizing-models).
 - 💽 **Import from a folder or USB drive:** **Import Folder** on the Models page copies the models it finds into the store. The source folder is only read, so you can unplug the drive afterwards.
 - 🗂️ **Automatic sorting:** keyword rules in `data/sorting-rules.json` give each new model a category and tags. Models no rule matches go to `Unsorted`. GyroidVault's empty starter categories, like Figurines, are gone, so the category list only holds the ones your models use.
