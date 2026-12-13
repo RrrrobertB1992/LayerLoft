@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 📐 **3MF files keep their size:** OrcaSlicer and Bambu Studio 3MFs without slicer colors, and 3MFs saved in inches or centimetres, now show at their real size in the 3D viewer.
 - ⏪ **Two ways to restore a backup:** **Restore Database** can put back only the database, or the database and each model's `meta.json` in the store, so `npm run rebuild` can't bring back what the restore rolled back.
 - 💡 **White lights in the 3D viewer:** models show their true colors, without the blue tint GyroidVault's lights gave them.
 - ✍️ **Creator and license:** each model can note who designed it and its license, and you can search and sort by them.
