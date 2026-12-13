@@ -667,6 +667,7 @@ async function runStaticAndUiChecks() {
     assert(!/Scanning Engine|data\/store/.test(systemSettingsHtml), 'System settings still describe the old scanning engine or a hard-coded data/store path');
     assert(systemSettingsHtml.includes('id="system-storage-info"') && systemSettingsHtml.includes('Import Folder Grouping'), 'Expected the store info box and the Import Folder grouping choice in system settings');
     assert(/not your model files/.test(systemSettingsHtml) && systemSettingsHtml.includes('npm run rebuild'), 'Expected the backup section to say the download has no model files and how to rebuild from the store');
+    assert(systemSettingsHtml.includes('>Database Backup<') && !systemSettingsHtml.includes('Cover Image Backup') && !systemSettingsHtml.includes('Database & Thumbnails'), 'The backup should be named for what it holds: the database, not cover images');
     assert(!appCode.includes("currentVersion: '2.0.2'"), 'The About tab still shows a hard-coded version');
 
     // The old GyroidVault library folder system is gone: no scan button, no scan or sync calls, no setting for it.
@@ -3318,7 +3319,7 @@ async function runE2ETests() {
       assert(!idsCombo.includes(mA.data.id), 'Did not expect mA in tag:syntax_beta Benchy');
     });
 
-    await check('1-Click Database & Thumbnail Backup (GET /api/system/backup)', async () => {
+    await check('1-Click Database Backup (GET /api/system/backup)', async () => {
       // Security: Unauthenticated request must be blocked
       const unauthRes = await apiReq('/api/system/backup');
       assert(unauthRes.status === 401, `Expected 401 for unauthenticated backup, got ${unauthRes.status}`);
@@ -3474,6 +3475,7 @@ async function runE2ETests() {
       const restoreData = await restoreRes.json();
       assert(restoreRes.status === 200, `Expected 200 on restore, got ${restoreRes.status}: ${JSON.stringify(restoreData)}`);
       assert(restoreData.success === true, 'Expected success=true in restore response');
+      assert(/^Database (and \d+ pictures? )?restored successfully$/.test(restoreData.message), `Restore message should say what was restored: ${restoreData.message}`);
     });
 
     await check('Native Model Context Protocol (MCP) Server: protocol negotiation, tools/list & tools/call', async () => {
