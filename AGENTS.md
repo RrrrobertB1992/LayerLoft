@@ -6,7 +6,7 @@ Rules for any AI agent (or human) working on LayerLoft. Read this before making 
 
 LayerLoft is a self-hosted library and slicing workspace for 3D printer models, customized for its owner. It is a modified fork of [GyroidVault](https://github.com/TeeCodeDev/GyroidVault) (v2.5.0) by TeeCodeDev. It is licensed under AGPL-3.0 and hosted publicly on GitHub.
 
-The tech stack is the one the fork started with: Node.js (18 or newer; CI uses 22), Express, SQLite through `sql.js`, and a plain JavaScript front end in `public/` with vendored libraries (three.js and others). Do not introduce a framework, language or build tool until the owner has approved it.
+The tech stack is the one the fork started with: Node.js (20 or newer; CI uses 22), Express, SQLite through `sql.js`, and a plain JavaScript front end in `public/` with vendored libraries (three.js and others). Do not introduce a framework, language or build tool until the owner has approved it.
 
 ## Git and pull requests
 

@@ -8,12 +8,12 @@ set -e
 cd "$(dirname "$0")"
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "LayerLoft needs Node.js 18 or newer. Install it from https://nodejs.org and try again." >&2
+  echo "LayerLoft needs Node.js 20 or newer. Install it from https://nodejs.org and try again." >&2
   exit 1
 fi
 
-if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)'; then
-  echo "LayerLoft needs Node.js 18 or newer. You have $(node --version)." >&2
+if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)'; then
+  echo "LayerLoft needs Node.js 20 or newer. You have $(node --version)." >&2
   exit 1
 fi
 

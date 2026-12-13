@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🔒 **Package updates:** `npm audit` reports no known vulnerabilities any more, and `multer` is now 2.x. LayerLoft needs Node.js 20 or newer from 4.0.0 on.
 - 📐 **3MF files keep their size:** OrcaSlicer and Bambu Studio 3MFs without slicer colors, and 3MFs saved in inches or centimetres, now show at their real size in the 3D viewer.
 - ⏪ **Two ways to restore a backup:** **Restore Database** can put back only the database, or the database and each model's `meta.json` in the store, so `npm run rebuild` can't bring back what the restore rolled back.
 - 💡 **White lights in the 3D viewer:** models show their true colors, without the blue tint GyroidVault's lights gave them.
@@ -80,7 +81,7 @@ Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANG
 
 ## Quick Start
 
-LayerLoft runs directly on Node.js (18 or newer). See [Installation](#installation-without-docker) below. Docker images are not published for LayerLoft.
+LayerLoft runs directly on Node.js (20 or newer). See [Installation](#installation-without-docker) below. Docker images are not published for LayerLoft.
 
 ---
 
@@ -111,7 +112,7 @@ For running directly on bare metal or a homelab machine:
 git clone https://github.com/RrrrobertB1992/LayerLoft.git
 cd LayerLoft
 
-# 2. Install dependencies (Node.js 18+ required)
+# 2. Install dependencies (Node.js 20+ required)
 npm install
 
 # 3. Setup configuration
@@ -123,7 +124,7 @@ npm start
 
 ### Start and update scripts
 
-Two scripts do the same in one command each (Node.js 18+ required):
+Two scripts do the same in one command each (Node.js 20+ required):
 
 ```bash
 ./start.sh            # installs dependencies when needed, then starts the server
