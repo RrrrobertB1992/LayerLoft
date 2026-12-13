@@ -140,6 +140,27 @@ const App = {
     return true;
   },
 
+  /** The support link from Settings, or '' when none is set (the Support buttons are then hidden). */
+  supportUrl() {
+    const url = this.publicConfig && this.publicConfig.support_url;
+    return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
+  },
+
+  /** Shows the sidebar Support card with the link from Settings, or hides it when there is none. */
+  applySupportLink() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const el = document.getElementById('sidebar-support-link');
+    if (!el || typeof el.setAttribute !== 'function') return;
+    const url = this.supportUrl();
+    if (url) {
+      el.setAttribute('href', url);
+      el.style.display = '';
+    } else {
+      el.removeAttribute('href');
+      el.style.display = 'none';
+    }
+  },
+
   applyFeatureToggles() {
     const flags = [
       'enable_categories',
@@ -160,6 +181,7 @@ const App = {
       const enabled = this.isFeatureEnabled(flag);
       document.body.setAttribute(`data-${flag.replace(/_/g, '-')}`, enabled ? 'true' : 'false');
     });
+    this.applySupportLink();
 
     const density = (typeof localStorage !== 'undefined' && localStorage.getItem('gv_grid_density')) || (this.publicConfig && this.publicConfig.grid_density) || 'comfortable';
     document.body.setAttribute('data-grid-density', density);
