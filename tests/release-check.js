@@ -382,6 +382,8 @@ async function runStaticAndUiChecks() {
     assert(systemSettingsHtml.includes('id="system-storage-info"') && systemSettingsHtml.includes('Import Folder Grouping'), 'Expected the store info box and the Import Folder grouping choice in system settings');
     assert(/not your model files/.test(systemSettingsHtml) && systemSettingsHtml.includes('npm run rebuild'), 'Expected the backup section to say the download has no model files and how to rebuild from the store');
     assert(!appCode.includes("currentVersion: '2.0.2'"), 'The About tab still shows a hard-coded version');
+    const saveSystem = appCode.slice(appCode.indexOf('async handleSaveSystemSettings('), appCode.indexOf('scanPollTimer:'));
+    assert(/publicConfig\.library_folder[\s\S]*Would you like to run a library scan/.test(saveSystem), 'Changing the grouping must only offer a library scan when the library folder is on');
 
     // Forms full width (no max-width: 580px)
     const smtpHtml = UI.smtpSettingsForm({});

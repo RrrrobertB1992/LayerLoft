@@ -1615,9 +1615,13 @@ const App = {
         if (this.cachedSystemSettings) {
           this.cachedSystemSettings.scan_grouping_mode = newScanMode;
         }
-        const runNow = confirm(`Scan method has been changed to "${newScanMode === 'file' ? 'File Mode' : 'Folder Mode'}". Would you like to run a library scan now to re-index your models?`);
-        if (runNow) {
-          this.handleScanLibrary();
+        // The grouping only re-indexes anything when the library folder is scanned. With it
+        // off, it applies to the next Import Folder, and a scan would be refused.
+        if (this.publicConfig && this.publicConfig.library_folder) {
+          const runNow = confirm(`Scan method has been changed to "${newScanMode === 'file' ? 'File Mode' : 'Folder Mode'}". Would you like to run a library scan now to re-index your models?`);
+          if (runNow) {
+            this.handleScanLibrary();
+          }
         }
       } else if (this.cachedSystemSettings) {
         Object.assign(this.cachedSystemSettings, data);
