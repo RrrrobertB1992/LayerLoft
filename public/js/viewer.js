@@ -645,28 +645,6 @@ const Viewer = {
       uprightFile = file && file.id && ['stl', '3mf', 'obj', 'step'].includes(file.file_type) ? file : null;
       if (uprightBtn) uprightBtn.style.display = uprightFile ? '' : 'none';
     };
-    if (uprightBtn) {
-      uprightBtn.onclick = async () => {
-        if (!uprightFile) return;
-        const file = uprightFile;
-        const next = Viewer.upAxisFor(file.file_type, file.up_axis) === 'y' ? 'z' : 'y';
-        uprightBtn.disabled = true;
-        try {
-          // The type's own default is saved as "no setting".
-          const res = await API.setFileUpAxis(file.id, next === Viewer.defaultUpAxis(file.file_type) ? null : next);
-          file.up_axis = res ? res.up_axis : null;
-          await renderPartSelection(String(file.id));
-          if (typeof App !== 'undefined' && App.toast) {
-            App.toast(`${file.original_name || 'This file'} is now shown ${next === 'y' ? 'Y' : 'Z'}-up`);
-          }
-        } catch (e) {
-          if (typeof App !== 'undefined' && App.toast) App.toast(e.message || 'Could not save the up axis', 'error');
-        } finally {
-          uprightBtn.disabled = false;
-        }
-      };
-    }
-
     // Camera Angle Presets
     const viewButtons = container.querySelectorAll('.viewer-bottom-dock [data-view]');
     const setCameraView = (viewName) => {
@@ -1226,6 +1204,29 @@ const Viewer = {
         setStatus((err && err.message) ? err.message : 'This file could not be displayed', true);
       }
     };
+
+    // The Upright button re-renders the shown file, so it is wired after renderPartSelection.
+    if (uprightBtn) {
+      uprightBtn.onclick = async () => {
+        if (!uprightFile) return;
+        const file = uprightFile;
+        const next = Viewer.upAxisFor(file.file_type, file.up_axis) === 'y' ? 'z' : 'y';
+        uprightBtn.disabled = true;
+        try {
+          // The type's own default is saved as "no setting".
+          const res = await API.setFileUpAxis(file.id, next === Viewer.defaultUpAxis(file.file_type) ? null : next);
+          file.up_axis = res ? res.up_axis : null;
+          await renderPartSelection(String(file.id));
+          if (typeof App !== 'undefined' && App.toast) {
+            App.toast(`${file.original_name || 'This file'} is now shown ${next === 'y' ? 'Y' : 'Z'}-up`);
+          }
+        } catch (e) {
+          if (typeof App !== 'undefined' && App.toast) App.toast(e.message || 'Could not save the up axis', 'error');
+        } finally {
+          uprightBtn.disabled = false;
+        }
+      };
+    }
 
     // Wire up Part Selector Dropdown
     const partSelectEl = container.querySelector(`#${containerId}-part-select`);
