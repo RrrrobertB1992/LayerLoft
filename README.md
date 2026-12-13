@@ -231,7 +231,7 @@ The check only reads. It never deletes, moves or adds files, and never removes a
 ### Backing up
 
 - **Models:** copy the store folder (`data/store`, or your `STORE_PATH`) to your backup drive. With it, `npm run rebuild` can bring the models back even if the database is lost.
-- **Database:** **Download Backup** under **Settings → System & Storage** saves the database and custom cover images as a `.zip`, and **Restore from Backup** puts them back. It does not include model files or your sorting rules (`sorting-rules.json` in the data folder), so copy those too.
+- **Database:** **Download Backup** (under **Database Backup** in **Settings → System & Storage**) saves the database as a `.zip`, and **Restore from Backup** puts it back. Cover images of models in the store are kept in the store with each model, so the store backup holds them; the `.zip` only adds pictures still in `data/uploads`, such as the cover of a model saved without files. It does not include model files or your sorting rules (`sorting-rules.json` in the data folder), so copy those too.
 
 ### Database upgrades
 

@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 3.1.1 (December 13, 2026): Database Backup is named for what it holds
+
+- **Database Backup ([#25](https://github.com/RrrrobertB1992/LayerLoft/pull/25)):** the Settings button "Database & Cover Image Backup" is now "Database Backup", and "Restore Database & Thumbnails" is "Restore Database". Cover images of models in the store live in the store with each model, so the `.zip` holds the database and only the pictures still in `data/uploads`. The texts on the page and in the README say so, and a restore says how many pictures it put back.
+
 ### 3.1.0 (December 13, 2026): No more empty GyroidVault categories
 
 - **Default categories ([#24](https://github.com/RrrrobertB1992/LayerLoft/pull/24)):** GyroidVault's six starter categories (Functional, Decorative, Mechanical, Figurines, Tools, Other) are no longer made for a new library, since the sorting rules make the categories LayerLoft uses. A database upgrade (migration 4) removes the ones that are still empty and still have GyroidVault's colour. A starter category that holds models, or that you recoloured, is kept. The materials (PLA, PETG, ABS, ASA, TPU) are still made. A copy of the database is saved before the upgrade, and an older LayerLoft can't open the database afterwards.

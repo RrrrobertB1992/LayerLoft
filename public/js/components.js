@@ -2045,7 +2045,7 @@ const UI = {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Backup & Data Protection
           </h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Your models and your database are backed up separately. The download below holds only the database and custom cover images, not your model files.</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Your models and your database are backed up separately. The download below holds the database, not your model files or their cover images, which are kept with each model in the store.</p>
 
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 12px;">
             <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Back Up Your Models</div>
@@ -2054,8 +2054,8 @@ const UI = {
 
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
             <div>
-              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Database & Cover Image Backup</div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Packages your SQLite database (models, collections, tags, materials, print logs, and settings) along with custom uploaded cover images into a single compressed <code>.zip</code> file. It does not include model files or your sorting rules (<code>sorting-rules.json</code> in the data folder).</div>
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Database Backup</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Packages your SQLite database (models, collections, tags, materials, print logs, and settings) into a single compressed <code>.zip</code> file. Cover images of models in the store are kept with the model in the store folder, so back up the store for those. Pictures still in the data folder's <code>uploads</code> (covers of models that aren't in the store, such as a model saved without files) are included. It does not include model files or your sorting rules (<code>sorting-rules.json</code> in the data folder).</div>
             </div>
             <a href="/api/system/backup" class="btn btn-secondary" download style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -2065,8 +2065,8 @@ const UI = {
 
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
             <div>
-              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Restore Database & Thumbnails</div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database and cover images. Model files in the store are not changed. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Restore Database</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database, and puts back any pictures from the backup's <code>uploads</code>. Model files and cover images in the store are not changed. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
             </div>
             <div>
               <input type="file" id="backup-restore-file" accept=".zip" style="display: none;" onchange="App.handleBackupRestore(event)">
