@@ -1901,22 +1901,47 @@ const UI = {
       </form>`;
   },
 
+  /** The store's real location and size, filled in after the System & Storage page loads. */
+  storageInfo(info) {
+    const row = (label, value) => `<div style="display:flex;gap:12px;padding:4px 0;font-size:0.8rem"><span style="color:var(--text-muted);min-width:110px">${label}</span><span style="color:var(--text-primary);word-break:break-all">${value}</span></div>`;
+    if (!info) {
+      return `<div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px; font-size: 0.8rem; color: var(--text-muted);">Reading the store…</div>`;
+    }
+    if (info.error) {
+      return `<div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px; font-size: 0.8rem; color: var(--text-muted);">Could not read the store: ${this.escapeHtml(info.error)}</div>`;
+    }
+    const store = info.store || {};
+    return `
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px;">
+        ${row('Store folder', `<code>${this.escapeHtml(info.store_path)}</code>`)}
+        ${row('Store size', `${this.formatSize(store.bytes || 0)} in ${store.files || 0} file${store.files === 1 ? '' : 's'}, ${store.models || 0} model${store.models === 1 ? '' : 's'}`)}
+        ${row('Data folder', `<code>${this.escapeHtml(info.data_dir)}</code> (database ${this.formatSize(info.database_bytes || 0)})`)}
+        ${row('Library folder', info.library_folder
+          ? `<code>${this.escapeHtml(info.library_path)}</code> (scanned, because <code>USE_LIBRARY_FOLDER=true</code>)`
+          : 'Off. Set <code>USE_LIBRARY_FOLDER=true</code> to scan a library folder the way GyroidVault did.')}
+        <div style="font-size:0.725rem;color:var(--text-muted);margin-top:6px">LayerLoft manages the store folder itself. Don't add, rename or change files in it by hand; use Upload or Import Folder. Set <code>STORE_PATH</code> or <code>DATA_DIR</code> before starting LayerLoft to keep the store somewhere else.</div>
+      </div>`;
+  },
+
   systemSettingsForm(config = {}) {
     config = config || {};
     const currentScanMode = config.scan_grouping_mode || 'folder';
+    const libraryFolderOn = !!(App.publicConfig && App.publicConfig.library_folder);
 
     return `
       <form onsubmit="App.handleSaveSystemSettings(event)" class="form-grid">
-        <!-- 1. Storage & Scanner Architecture -->
+        <!-- 1. Model Store & Import -->
         <div style="grid-column: 1 / -1; margin-bottom: 24px">
           <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-            Library Storage & Scanning Engine
+            Model Store & Import
           </h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Configure how your disk directory structures are scanned, grouped into models, and synchronized.</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">LayerLoft keeps its own copy of every model in its store. Uploads, slicer sends and Import Folder copy models there and sort them automatically. The folders you import from are only read, never changed.</p>
 
-          ${App.publicConfig && App.publicConfig.library_folder ? '' : `<p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 14px;">LayerLoft keeps every model in its own store (<code>data/store</code>). Uploads, slicer sends and folder imports go there and are sorted automatically. Scanning the old library folder is turned off; set <code>USE_LIBRARY_FOLDER=true</code> to turn it back on.</p>`}
-          <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Library Scan & Grouping Method</label>
+          <div id="system-storage-info" style="margin-bottom: 16px;">${this.storageInfo(null)}</div>
+
+          <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Import Folder Grouping</label>
+          <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 8px;">How <strong>Import Folder</strong> turns the files in the folder you import into models${libraryFolderOn ? ', and how the library folder is scanned' : ''}.</span>
           <input type="hidden" name="scan_grouping_mode" id="setting-scan-grouping-mode" value="${currentScanMode}">
           
           <div class="view-mode-selector-grid" style="margin-bottom: 16px;">
@@ -1928,7 +1953,7 @@ const UI = {
                 <div class="view-mode-radio"></div>
               </div>
               <div class="view-mode-title">Folder Mode (Recommended)</div>
-              <div class="view-mode-desc">Treats each subfolder as a single unified 3D model. Ideal for multi-part prints, assemblies, and projects with multiple parts in one directory.</div>
+              <div class="view-mode-desc">Each subfolder of the imported folder becomes one model with all its files. Ideal for multi-part prints, assemblies, and projects with several parts in one folder.</div>
             </div>
 
             <div class="scan-mode-card ${currentScanMode === 'file' ? 'active' : ''}" data-mode="file" onclick="App.selectScanMode('file')">
@@ -1939,22 +1964,22 @@ const UI = {
                 <div class="view-mode-radio"></div>
               </div>
               <div class="view-mode-title">File Mode (Individual Files)</div>
-              <div class="view-mode-desc">Treats each standalone 3D file as its own model. Files sharing the same base name (e.g. <code>part.stl</code>, <code>part.png</code>, <code>part.gcode</code>) are paired together.</div>
+              <div class="view-mode-desc">Each 3D file in the imported folder becomes its own model. Files sharing the same base name (e.g. <code>part.stl</code>, <code>part.png</code>, <code>part.gcode</code>) are paired together.</div>
             </div>
           </div>
 
-          <div style="${App.publicConfig && App.publicConfig.library_folder ? '' : 'display:none'}">
+          <div style="${libraryFolderOn ? '' : 'display:none'}">
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 14px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px;">
               <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Auto-Scan Interval (Hours)</label>
               <input type="number" name="auto_scan_interval" value="${config.auto_scan_interval !== undefined ? config.auto_scan_interval : 24}" min="0" max="168" class="form-input" style="width: 100%; margin-top: 6px;">
-              <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Periodically scan disk for new files & folders. Set to 0 to disable. Default is 24h.</span>
+              <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Periodically scan the library folder for new files & folders. Set to 0 to disable. Default is 24h.</span>
             </div>
 
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px;">
               <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Auto-Sync Interval (Hours)</label>
               <input type="number" name="auto_sync_interval" value="${config.auto_sync_interval !== undefined ? config.auto_sync_interval : 1}" min="0" max="168" class="form-input" style="width: 100%; margin-top: 6px;">
-              <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Verify library against disk & prune removed files. Set to 0 to disable (spins down NAS/HDDs). Default is 1h.</span>
+              <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Check the library folder against the disk & remove entries for deleted files. Set to 0 to disable (spins down NAS/HDDs). Default is 1h.</span>
             </div>
           </div>
 
@@ -1965,8 +1990,8 @@ const UI = {
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
               </div>
               <div class="toggle-card-text">
-                <div class="toggle-card-title">Scan & Index ZIP Archives</div>
-                <div class="toggle-card-desc">Inspect .zip files for internal 3D files and covers without unpacking to disk.</div>
+                <div class="toggle-card-title">List Files Inside ZIP Archives</div>
+                <div class="toggle-card-desc">List the 3D files and cover images inside .zip files you add, without unpacking them.</div>
               </div>
             </div>
             <input type="checkbox" name="scan_zip_archives" value="true" ${config.scan_zip_archives === 'false' || config.scan_zip_archives === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('scan_zip_archives', this.checked, 'ZIP archive scanning')">
@@ -1980,12 +2005,17 @@ const UI = {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Backup & Data Protection
           </h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Download a complete snapshot of your database and custom thumbnails for safe offsite backup.</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Your models and your database are backed up separately. The download below holds only the database and custom cover images, not your model files.</p>
+
+          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 12px;">
+            <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Back Up Your Models</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 680px;">Copy the store folder shown above to your backup drive. It holds every model's files, its thumbnails and a <code>meta.json</code> with its name, category and tags. If the database is ever lost, stop LayerLoft and run <code>npm run rebuild</code>: it restores the models in the database from those <code>meta.json</code> files. Collections, print history and settings are only in the database, so keep a database backup too.</div>
+          </div>
 
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
             <div>
-              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">1-Click Database & Thumbnail Archive</div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Packages your SQLite database (models, collections, tags, materials, print logs, and settings) along with custom uploaded cover images into a single compressed <code>.zip</code> file.</div>
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Database & Cover Image Backup</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Packages your SQLite database (models, collections, tags, materials, print logs, and settings) along with custom uploaded cover images into a single compressed <code>.zip</code> file. It does not include model files or your sorting rules (<code>sorting-rules.json</code> in the data folder).</div>
             </div>
             <a href="/api/system/backup" class="btn btn-secondary" download style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -1996,7 +2026,7 @@ const UI = {
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
             <div>
               <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Restore Database & Thumbnails</div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database and thumbnails. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database and cover images. Model files in the store are not changed. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
             </div>
             <div>
               <input type="file" id="backup-restore-file" accept=".zip" style="display: none;" onchange="App.handleBackupRestore(event)">
@@ -2643,7 +2673,7 @@ const UI = {
           <div style="border-top:1px solid var(--border);padding-top:20px;margin-top:20px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
               <div style="font-weight:600;font-size:.95rem">Version Information</div>
-              <span class="badge badge-tag" style="background:var(--bg-input)">v${versionInfo.currentVersion || '1.0.0'}</span>
+              <span class="badge badge-tag" style="background:var(--bg-input)">${versionInfo.currentVersion ? 'v' + this.escapeHtml(versionInfo.currentVersion) : 'Version unknown'}</span>
             </div>
             
             ${versionInfo.hasUpdate ? `

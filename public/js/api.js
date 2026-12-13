@@ -66,6 +66,7 @@ const API = {
 
   // Settings
   getSystemSettings() { return this.request('/api/settings/system'); },
+  getStorageInfo() { return this.request('/api/system/storage'); },
   saveSystemSettings(data) { return this.request('/api/settings/system', { method: 'POST', body: JSON.stringify(data) }); },
   getSMTPSettings() { return this.request('/api/settings/smtp'); },
   saveSMTPSettings(data) { return this.request('/api/settings/smtp', { method: 'POST', body: JSON.stringify(data) }); },

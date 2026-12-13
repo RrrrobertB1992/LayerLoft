@@ -135,7 +135,7 @@ data/store/ab/<hash>/
   meta.json    name, description, category, tags and the file list
 ```
 
-Importing a file that is already in the store does not make a second copy. Set `STORE_PATH` to keep the store somewhere other than `data/store`. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code), then by how close it is to the top of the folder, then by name.
+Importing a file that is already in the store does not make a second copy. LayerLoft manages the store itself, so don't add, rename or change files in it by hand; use Upload or Import Folder. Set `STORE_PATH` to keep the store somewhere other than `data/store`. **Settings → System & Storage** shows the store folder in use and how much it holds. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code), then by how close it is to the top of the folder, then by name.
 
 ### Adding models
 
@@ -212,6 +212,11 @@ npm run rebuild
 - A `meta.json` that can't be read is reported by its folder, the other models are still restored, and the command ends with an error code.
 - Users, collections, print history, printers, share links and settings are only in the database, so they don't come back. After rebuilding a new database, register again (the first account becomes the admin). Restored models have no owner, which admins can see and edit.
 - Imports remember which files they copied only in the database. After a rebuild, importing the same drive again reads its files once more and counts them as already in the library, but a model you deleted before the rebuild would be imported again.
+
+### Backing up
+
+- **Models:** copy the store folder (`data/store`, or your `STORE_PATH`) to your backup drive. With it, `npm run rebuild` can bring the models back even if the database is lost.
+- **Database:** **Download Backup** under **Settings → System & Storage** saves the database and custom cover images as a `.zip`, and **Restore from Backup** puts them back. It does not include model files or your sorting rules (`sorting-rules.json` in the data folder), so copy those too.
 
 ### Database upgrades
 

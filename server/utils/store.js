@@ -1029,7 +1029,33 @@ function listHashDirs() {
   return out.sort();
 }
 
+/**
+ * How much the store holds: model folders (hash folders with meta.json), files and
+ * bytes on disk, for the System & Storage page. Only reads; links are not followed.
+ */
+async function storeUsage() {
+  const usage = { models: listHashDirs().length, files: 0, bytes: 0 };
+  const walk = async dir => {
+    let entries;
+    try { entries = await fsPromises.readdir(dir, { withFileTypes: true }); } catch (e) { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full);
+      } else if (entry.isFile()) {
+        try {
+          usage.bytes += (await fsPromises.stat(full)).size;
+          usage.files++;
+        } catch (e) { /* removed while counting */ }
+      }
+    }
+  };
+  await walk(storeRoot());
+  return usage;
+}
+
 module.exports = {
+  storeUsage,
   adoptModel,
   modelsOutsideStore,
   getAdoptStatus,

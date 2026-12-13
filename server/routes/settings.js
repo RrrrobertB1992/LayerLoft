@@ -7,7 +7,8 @@ const multer = require('multer');
 const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } });
 
 const { get, all, run, saveDb, initDatabase } = require('../database');
-const { DB_PATH, LIBRARY_PATH, UPLOADS_DIR, USE_LIBRARY_FOLDER } = require('../config');
+const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR, USE_LIBRARY_FOLDER } = require('../config');
+const { version: APP_VERSION } = require('../../package.json');
 
 const LIBRARY_FOLDER_OFF = 'Scanning the library folder is turned off. LayerLoft keeps its models in its own store: use Upload, Import Folder or "Copy into the store" instead. Set USE_LIBRARY_FOLDER=true to scan the library folder again.';
 const { authenticate } = require('../middleware/auth');
@@ -52,8 +53,34 @@ router.get('/system/public-config', (req, res) => {
     default_theme: defaultThemeRow ? defaultThemeRow.value : 'glass',
     default_accent: defaultAccentRow ? defaultAccentRow.value : 'blue',
     library_folder: USE_LIBRARY_FOLDER,
+    version: APP_VERSION,
     ...featureFlags
   });
+});
+
+// ─── STORAGE LOCATIONS & USAGE ──────────────────────────────────────────────
+// Where LayerLoft keeps its data and how much the model store holds, for the
+// System & Storage page. Paths are the ones the server really uses (DATA_DIR,
+// STORE_PATH), so the page is right when they are set to other folders.
+router.get('/system/storage', authenticate, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  try {
+    const { storeUsage } = require('../utils/store');
+    let databaseBytes = 0;
+    try { databaseBytes = fs.statSync(DB_PATH).size; } catch (e) { /* not saved yet */ }
+    res.json({
+      data_dir: DATA_DIR,
+      store_path: STORE_PATH,
+      database_path: DB_PATH,
+      database_bytes: databaseBytes,
+      library_folder: USE_LIBRARY_FOLDER,
+      library_path: USE_LIBRARY_FOLDER ? LIBRARY_PATH : null,
+      store: await storeUsage()
+    });
+  } catch (err) {
+    logger.error(`[Storage] Failed to read storage usage: ${err.message}`);
+    res.status(500).json({ error: 'Failed to read storage usage' });
+  }
 });
 
 // ─── 1-CLICK DATABASE & THUMBNAIL BACKUP ────────────────────────────────────

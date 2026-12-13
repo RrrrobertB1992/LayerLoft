@@ -3021,6 +3021,9 @@ const App = {
               <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>System & Storage</div></div>
               <div class="panel-body">${UI.systemSettingsForm(config)}</div>
             </div>`;
+          API.getStorageInfo()
+            .then(info => { const el = document.getElementById('system-storage-info'); if (el) el.innerHTML = UI.storageInfo(info); })
+            .catch(err => { const el = document.getElementById('system-storage-info'); if (el) el.innerHTML = UI.storageInfo({ error: err.message || 'unknown error' }); });
         } else if (tab === 'mcp') {
           content.innerHTML = `
             <div class="glass-panel">
@@ -3074,7 +3077,9 @@ const App = {
               </div>
             </div>`;
         } else if (tab === 'about') {
-          content.innerHTML = UI.aboutSection({ currentVersion: '2.0.2' });
+          // The update check at start-up gives the version from package.json; the public
+          // config has it too, for when that check failed.
+          content.innerHTML = UI.aboutSection(this.versionInfo || { currentVersion: (this.publicConfig && this.publicConfig.version) || '' });
         }
       } catch (e) { console.error(e); }
     };

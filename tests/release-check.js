@@ -214,6 +214,10 @@ async function runStaticAndUiChecks() {
       ['UI.projectForm', () => UI.projectForm(mockProjects[0])],
       ['UI.uiSettingsForm', () => UI.uiSettingsForm({ default_landing_page: 'models', enable_categories: 'true', default_view_mode: 'grid' })],
       ['UI.systemSettingsForm', () => UI.systemSettingsForm({ scan_zip_archives: 'true', scan_method: 'folder' })],
+      ['UI.storageInfo (loading)', () => UI.storageInfo(null)],
+      ['UI.storageInfo', () => UI.storageInfo({ store_path: '/srv/store', data_dir: '/srv/data', database_bytes: 4096, library_folder: false, library_path: null, store: { models: 2, files: 7, bytes: 123456 } })],
+      ['UI.storageInfo (error)', () => UI.storageInfo({ error: 'Forbidden' })],
+      ['UI.aboutSection', () => UI.aboutSection({ currentVersion: '2.5.0' })],
       ['UI.securitySettingsForm', () => UI.securitySettingsForm({ private_instance: 'false', open_registration: 'false' })],
       ['UI.maintenanceSettingsForm', () => UI.maintenanceSettingsForm()],
       ['UI.loginForm', () => UI.loginForm(true, { oidc_enabled: true, oidc_button_label: 'SSO Login' })],
@@ -374,6 +378,10 @@ async function runStaticAndUiChecks() {
     assert(systemSettingsHtml.includes('/api/system/backup'), 'Expected backup download link in system settings');
     assert(systemSettingsHtml.includes('name="auto_sync_interval"'), 'Expected auto_sync_interval input in system settings (Issue #83)');
     assert(systemSettingsHtml.includes('name="auto_scan_interval"'), 'Expected auto_scan_interval input in system settings');
+    assert(!/Scanning Engine|data\/store/.test(systemSettingsHtml), 'System settings still describe the old scanning engine or a hard-coded data/store path');
+    assert(systemSettingsHtml.includes('id="system-storage-info"') && systemSettingsHtml.includes('Import Folder Grouping'), 'Expected the store info box and the Import Folder grouping choice in system settings');
+    assert(/not your model files/.test(systemSettingsHtml) && systemSettingsHtml.includes('npm run rebuild'), 'Expected the backup section to say the download has no model files and how to rebuild from the store');
+    assert(!appCode.includes("currentVersion: '2.0.2'"), 'The About tab still shows a hard-coded version');
 
     // Forms full width (no max-width: 580px)
     const smtpHtml = UI.smtpSettingsForm({});
@@ -906,6 +914,23 @@ async function runHashLibraryTests() {
       assert((await listModels()).length === before, 'A duplicate import added a model');
       const folders = fs.readdirSync(path.join(storeDir, coneHash.slice(0, 2)));
       assert(folders.length === 1, `Expected one hash folder, found ${folders.join(', ')}`);
+    });
+
+    await check('Storage page: /api/system/storage shows the STORE_PATH in use and counts its models, files and bytes, for admins only', async () => {
+      const res = await api('/api/system/storage');
+      assert(res.status === 200, `Storage info failed: ${res.status} ${JSON.stringify(res.data)}`);
+      assert(res.data.store_path === path.resolve(storeDir), `store_path should be the STORE_PATH in use, got ${res.data.store_path}`);
+      assert(res.data.data_dir === path.resolve(dataDir), `data_dir is wrong: ${res.data.data_dir}`);
+      assert(res.data.library_folder === true && res.data.library_path === path.resolve(libDir), `Library folder info is wrong: ${JSON.stringify(res.data)}`);
+      const files = Object.entries(snapshotTree(storeDir)).filter(([k]) => !k.endsWith('/'));
+      const bytes = files.reduce((n, [, v]) => n + Number(v.split(':')[0]), 0);
+      const metas = files.filter(([k]) => /^[0-9a-f]{2}\/[0-9a-f]{64}\/meta\.json$/.test(k.split(path.sep).join('/'))).length;
+      assert(metas > 0, 'The test store has no models yet');
+      assert(res.data.store.models === metas, `Expected ${metas} models, got ${res.data.store.models}`);
+      assert(res.data.store.files === files.length && res.data.store.bytes === bytes, `Expected ${files.length} files and ${bytes} bytes, got ${JSON.stringify(res.data.store)}`);
+      assert(res.data.database_bytes > 0, 'database_bytes should be the size of the database file');
+      const anon = await fetch(`${base}/api/system/storage`);
+      assert(anon.status === 401, `Anonymous callers should be refused, got ${anon.status}`);
     });
 
     await check('Hash store: the main file is chosen by format, then folder depth, then name, so the same files always give the same hash', async () => {
@@ -1539,6 +1564,18 @@ async function runStoreOnlyTests() {
       assert(scan.status === 409 && /USE_LIBRARY_FOLDER/.test(scan.data.error), `Scan was not refused: ${scan.status} ${JSON.stringify(scan.data)}`);
       const sync = await api('/api/library/sync', { method: 'POST' });
       assert(sync.status === 409, `Sync was not refused: ${sync.status}`);
+    });
+
+    await check('Storage page: with no STORE_PATH the store is data/store, the library folder is off, and the public config has the version from package.json', async () => {
+      const res = await api('/api/system/storage');
+      assert(res.status === 200, `Storage info failed: ${res.status}`);
+      assert(res.data.store_path === path.resolve(storeDir), `store_path should default to DATA_DIR/store, got ${res.data.store_path}`);
+      assert(res.data.library_folder === false && res.data.library_path === null, `Library folder should be off: ${JSON.stringify(res.data)}`);
+      assert(res.data.store.models === 0 && res.data.store.files === 0 && res.data.store.bytes === 0, `An empty store should count nothing: ${JSON.stringify(res.data.store)}`);
+      const pub = await api('/api/system/public-config');
+      const pkgVersion = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version;
+      assert(pub.data.version === pkgVersion, `public-config version should be ${pkgVersion}, got ${pub.data.version}`);
+      assert(!('store_path' in pub.data), 'public-config must not show the store path to visitors');
     });
 
     await check('Store only: a new model with uploaded files goes into the store, sorted by the rules, with no library folder', async () => {
