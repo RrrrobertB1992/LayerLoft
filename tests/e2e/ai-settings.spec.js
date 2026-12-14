@@ -52,9 +52,9 @@ async function rowOrder(page) {
 test('Settings > AI: a key is saved and shown masked, providers are reordered, and Test asks the provider', async ({ page }) => {
   test.setTimeout(90000);
   const dead = await closedPort();
-  await page.goto('/#/dashboard');
+  // Straight to Settings: opening the dashboard first lets its late answer draw over the page.
+  await page.goto('/#/settings?tab=ai');
   try {
-    await page.goto('/#/settings?tab=ai');
     const list = page.locator('#ai-provider-list');
     await expect(list.locator('.ai-provider-row')).toHaveCount(4);
     expect(await rowOrder(page)).toEqual(['ollama', 'gemini', 'groq', 'openrouter']);
