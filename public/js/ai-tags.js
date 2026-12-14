@@ -456,7 +456,7 @@ Object.assign(App, {
       this.toast('AI settings saved');
       const content = document.getElementById('settings-content');
       if (content) await this.renderAiSettingsTab(content);
-      this.loadAiStatus();
+      this.loadAiStatus({ force: true });
     } catch (e) {
       this.toast(e.message || 'Failed to save the AI settings', 'error');
       if (btn) btn.disabled = false;
