@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.6 (December 14, 2026): Settings stays on the tab you're adding to
+
+- **Settings tabs ([#73](https://github.com/RrrrobertB1992/LayerLoft/pull/73)):** adding or deleting a tag or material in **Settings** jumped back to the **Categories** tab, so the change didn't show until you opened the tab again. Adding or removing a printer did the same. Settings now stays on the tab you were on (issue [#71](https://github.com/RrrrobertB1992/LayerLoft/issues/71)).
+- **Enter adds ([#73](https://github.com/RrrrobertB1992/LayerLoft/pull/73)):** pressing Enter in the **Add new ...** box for categories, tags and materials now adds the item, like the **Add** button. Before, Enter did nothing.
+
 ### 4.2.5 (December 14, 2026): New accounts show as Uploader
 
 - **New accounts ([#72](https://github.com/RrrrobertB1992/LayerLoft/pull/72)):** an account made with an invite or open registration now gets the **Uploader** role, the same as an OIDC account. Before, it got the role `user`, which worked like Uploader but had no entry in the role list, so **Settings > Users & Roles** showed it as **Admin** (issue [#70](https://github.com/RrrrobertB1992/LayerLoft/issues/70)). Accounts made before keep `user` in the database, which still works like Uploader; the list and the sidebar now show them as **Uploader**, and picking a role for them in the list saves it as usual. No database change.
