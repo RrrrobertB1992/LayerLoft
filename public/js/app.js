@@ -1249,6 +1249,8 @@ const App = {
       this.toast(`Added ${UI.countOf(this.selectedModelIds.length, 'model')} to collection`);
       this.clearSelection();
       this.closeModal();
+      // The sidebar shows how many models each collection has (issue #79).
+      this.renderSidebarCollections();
     } catch(e) { this.toast(e.message, 'error'); }
   },
 
@@ -2247,7 +2249,11 @@ const App = {
   },
 
   toggleSelectAllPickerModels() {
-    const checkboxes = document.querySelectorAll('#model-picker-list input[type="checkbox"]:not([style*="display: none"])');
+    // The search hides whole rows, so only the check boxes of rows still shown change (issue #78).
+    const checkboxes = Array.from(document.querySelectorAll('#model-picker-list .collection-model-picker-item'))
+      .filter(item => item.style.display !== 'none')
+      .map(item => item.querySelector('input[type="checkbox"]'))
+      .filter(Boolean);
     if (!checkboxes.length) return;
     const allChecked = Array.from(checkboxes).every(cb => cb.checked);
     checkboxes.forEach(cb => cb.checked = !allChecked);
@@ -2359,7 +2365,12 @@ const App = {
         await API.createProject(data);
         this.toast('Collection created');
         this.closeModal();
-        this.renderProjects();
+        // New Collection also opens from the sidebar on any page. Only the Collections
+        // page is drawn again; anywhere else the page stays and the sidebar shows the
+        // new collection (issue #77).
+        if (document.getElementById('collections-grid')) {
+          this.renderProjects();
+        }
       }
       this.renderSidebarCollections();
     } catch (e) { this.toast(e.message, 'error'); }

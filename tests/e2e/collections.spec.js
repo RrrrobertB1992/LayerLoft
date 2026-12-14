@@ -1,6 +1,7 @@
 // Collections: making one, adding and removing models with the picker, the
 // card's "Add to collection" button and the bulk bars, the ZIP download, and the
-// collection buttons for making collections private and deleting them.
+// collection buttons for making collections private and deleting them, and the
+// sidebar staying up to date.
 const AdmZip = require('adm-zip');
 const fs = require('fs');
 const { test, expect, expectNoBrowserErrors, selectCard, toasts, modal, api, createModel, expectViewerLoaded } = require('./support/test');
@@ -134,5 +135,66 @@ test('the Collections bulk bar makes collections private and deletes them', asyn
   await expect(cardOne).toHaveCount(0);
   await expect(cardTwo).toHaveCount(0);
   expect((await api(page, 'GET', `/api/projects/${one}`)).status).toBe(404);
+  expectNoBrowserErrors(page);
+});
+
+// Issues #77, #78 and #79: a collection made from the sidebar leaves the page as it
+// is, adding models from the Models page updates the sidebar's counts, and the
+// picker's "Tick / untick all shown" only ticks the models the search shows.
+test('New Collection from the sidebar, sidebar counts, and ticking only the models shown', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  const shown = await createModel(page, { name: 'E2E Tick Shown Model', files: ['cube.stl'], variant: 'tick-shown' });
+  const hidden = await createModel(page, { name: 'E2E Tick Hidden Model', files: ['cube.stl'], variant: 'tick-hidden' });
+
+  // On a model's page, the sidebar's + makes a collection and the model's page stays.
+  await page.goto(`/#/models/${shown}`);
+  await expect(page.locator('.detail-title')).toHaveText('E2E Tick Shown Model');
+  await page.locator('#sidebar-collections-group button[title="New Collection"]').click();
+  const dialog = modal(page);
+  await expect(dialog.locator('#modal-title')).toHaveText('New Collection');
+  await dialog.locator('input[name="name"]').fill('E2E Sidebar Collection');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(toasts(page)).toContainText('Collection created');
+  await expect(page).toHaveURL(new RegExp(`#/models/${shown}$`));
+  await expect(page.locator('.detail-title')).toHaveText('E2E Tick Shown Model');
+  await expect(page.locator('#collections-grid')).toHaveCount(0);
+  const sidebarLink = page.locator('#sidebar-collections-list .sidebar-sub-item', { hasText: 'E2E Sidebar Collection' });
+  await expect(sidebarLink).toBeVisible();
+  await expect(sidebarLink.locator('span').last()).toHaveText('0');
+  const id = Number((await sidebarLink.getAttribute('href')).match(/(\d+)$/)[1]);
+
+  // The Models page's bulk Collection button updates the sidebar's count at once.
+  await page.goto('/#/models?search=E2E%20Tick%20Shown%20Model');
+  const card = page.locator(`#models-grid .model-card[data-model-id="${shown}"]`);
+  await expect(card).toBeVisible();
+  await selectCard(card);
+  await page.locator('#bulk-action-bar-container .bulk-action-bar.active').getByRole('button', { name: 'Collection', exact: true }).click();
+  await expect(dialog.locator('#modal-title')).toHaveText('Add to Collection');
+  await dialog.locator('select[name="project_id"]').selectOption(String(id));
+  await dialog.getByRole('button', { name: 'Add to Collection' }).click();
+  await expect(toasts(page)).toContainText('Added 1 model to collection');
+  await expect(sidebarLink.locator('span').last()).toHaveText('1');
+
+  // In the picker, after a search, "Tick / untick all shown" leaves hidden models alone.
+  await page.goto(`/#/projects/${id}`);
+  await page.getByRole('button', { name: '+ Add Models' }).click();
+  await expect(dialog.locator('#modal-title')).toHaveText('Add Models to Collection');
+  const shownBox = dialog.locator(`#model-picker-list input[name="model_ids"][value="${shown}"]`);
+  const hiddenBox = dialog.locator(`#model-picker-list input[name="model_ids"][value="${hidden}"]`);
+  await expect(shownBox).toBeChecked();
+  await expect(hiddenBox).not.toBeChecked();
+  await dialog.getByPlaceholder('Search models...').fill('E2E Tick Shown');
+  await expect(hiddenBox).toBeHidden();
+  // Everything shown is ticked, so the button unticks it; then ticks it again.
+  await dialog.getByRole('button', { name: 'Tick / untick all shown' }).click();
+  await expect(shownBox).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Tick / untick all shown' }).click();
+  await expect(shownBox).toBeChecked();
+  await expect(hiddenBox).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(toasts(page)).toContainText('Collection updated (0 added, 0 removed)');
+  await expect(page.locator(`#collection-models-grid .model-card[data-model-id="${hidden}"]`)).toHaveCount(0);
+  const project = await api(page, 'GET', `/api/projects/${id}`);
+  expect(project.body.models.map(m => m.id)).toEqual([shown]);
   expectNoBrowserErrors(page);
 });
