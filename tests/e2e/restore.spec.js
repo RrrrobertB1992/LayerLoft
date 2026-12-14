@@ -35,6 +35,10 @@ test('restore a backup: database only, then database and store', async ({ page }
   expect(collection.status).toBeLessThan(300);
   const collectionId = collection.body.id;
   const modelId = await createModel(page, { name: 'E2E After Backup Model', files: ['cube.stl'], variant: 'after-backup' });
+  // Leave the model page with a full page load, so its viewer doesn't save a card
+  // picture after the restore below has removed the model (issue #86).
+  await page.goto('/#/dashboard');
+  await page.reload();
 
   // Database only: both are gone from LayerLoft (the model's files stay in the store).
   const dbOnly = await restore(page, backupPath, 'databaseOnly');

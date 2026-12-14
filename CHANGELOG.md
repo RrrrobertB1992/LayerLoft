@@ -4,11 +4,33 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.2.7 (December 14, 2026): Folders view: tagging, admin-only buttons and sidebar categories
+### 4.2.12 (December 14, 2026): Folders view: tagging, admin-only buttons and sidebar categories
 
 - **Tag Items ([#85](https://github.com/RrrrobertB1992/LayerLoft/pull/85)):** in the **Folders** view, **Tag Items** said it worked but added no tags, whether you ticked an existing tag or typed a new one. It now adds them, makes new tags as needed, and the new tags show in the tag filters straight away (issue [#80](https://github.com/RrrrobertB1992/LayerLoft/issues/80)).
 - **Admin-only buttons ([#85](https://github.com/RrrrobertB1992/LayerLoft/pull/85)):** **+ New Category**, the select boxes on category folders and dragging cards onto categories now show only for admins, the only accounts the server lets use them. Before, uploaders and viewers saw them and got "Forbidden" (issue [#81](https://github.com/RrrrobertB1992/LayerLoft/issues/81)).
 - **Sidebar categories ([#85](https://github.com/RrrrobertB1992/LayerLoft/pull/85)):** a category made or deleted in the **Folders** view now shows in, or leaves, the sidebar and the category filters straight away, without a page reload (issue [#82](https://github.com/RrrrobertB1992/LayerLoft/issues/82)).
+
+### 4.2.11 (December 14, 2026): Collections: sidebar and picker fixes
+
+- **New Collection from the sidebar ([#84](https://github.com/RrrrobertB1992/LayerLoft/pull/84)):** making a collection with the sidebar's **+** on another page, such as a model's page, replaced that page with the Collections list while the address still showed the old page. The page you're on now stays, and the new collection shows in the sidebar. The same goes for **Create Collection** in the **Manage Collections** window (issue [#77](https://github.com/RrrrobertB1992/LayerLoft/issues/77)).
+- **Tick / untick all shown ([#84](https://github.com/RrrrobertB1992/LayerLoft/pull/84)):** in a collection's **+ Add Models** window, the button also ticked or unticked the models the search had hidden, so **Save** could add or take out models you didn't see. It now changes only the models shown (issue [#78](https://github.com/RrrrobertB1992/LayerLoft/issues/78)).
+- **Sidebar counts ([#84](https://github.com/RrrrobertB1992/LayerLoft/pull/84)):** adding selected models to a collection with the Models page's **Collection** button now updates the model counts in the sidebar at once (issue [#79](https://github.com/RrrrobertB1992/LayerLoft/issues/79)).
+
+### 4.2.10 (December 14, 2026): Clear Logs stays on its Settings tab
+
+- **Clear Logs ([#83](https://github.com/RrrrobertB1992/LayerLoft/pull/83)):** **Clear Logs** in **Settings > Maintenance & Logs** switched to the **System & Storage** tab afterwards, so you didn't see the emptied list. It now stays on **Maintenance & Logs** (issue [#76](https://github.com/RrrrobertB1992/LayerLoft/issues/76)).
+
+### 4.2.9 (December 14, 2026): Users & Roles list refreshes after a delete or role change
+
+- **Users & Roles ([#75](https://github.com/RrrrobertB1992/LayerLoft/pull/75)):** after **Delete** on an account in **Settings > Users & Roles**, the account stayed in the list until you opened the tab again. It now leaves the list at once. When a role change fails, the dropdown goes back to the role the account still has, instead of showing a role it doesn't have (issue [#74](https://github.com/RrrrobertB1992/LayerLoft/issues/74)). The **Uploader** filter on the Models page also stops listing a deleted account.
+
+### 4.2.8 (December 14, 2026): Steadier restore browser test
+
+- **Browser tests ([#87](https://github.com/RrrrobertB1992/LayerLoft/pull/87)):** the restore test could fail now and then, because the model page it had just opened saved a card picture after the restore had removed that model. The test now leaves the model page first. Nothing changes in LayerLoft itself (issue [#86](https://github.com/RrrrobertB1992/LayerLoft/issues/86)).
+
+### 4.2.7 (December 14, 2026): Logging in from an invite link no longer reopens Register
+
+- **Login after registering ([#89](https://github.com/RrrrobertB1992/LayerLoft/pull/89)):** after registering with an invite link, logging in opened the **Register** window again, which stayed open on every page until closed. Logging in from an invite or password-reset link now goes to the dashboard (issue [#88](https://github.com/RrrrobertB1992/LayerLoft/issues/88)).
 
 ### 4.2.6 (December 14, 2026): Settings stays on the tab you're adding to
 

@@ -1251,6 +1251,8 @@ const App = {
       this.toast(`Added ${UI.countOf(this.selectedModelIds.length, 'model')} to collection`);
       this.clearSelection();
       this.closeModal();
+      // The sidebar shows how many models each collection has (issue #79).
+      this.renderSidebarCollections();
     } catch(e) { this.toast(e.message, 'error'); }
   },
 
@@ -1503,7 +1505,11 @@ const App = {
       this.updateUserNav();
       await this.loadCache();
       this.renderSidebarCollections();
-      this.route();
+      // Logged in from an invite or password-reset link: go to the dashboard, as
+      // showing that link again would reopen its window (#88).
+      const path = location.hash.slice(1).split('?')[0];
+      if (path === '/register' || path === '/reset-password') this.navigate('/');
+      else this.route();
       if (afterLogin) afterLogin();
     } catch(e) { this.toast(e.message, 'error'); }
   },
@@ -1539,14 +1545,20 @@ const App = {
       const newRole = selectElem.value;
       await API.updateUserRole(userId, newRole);
       this.toast('User role updated successfully', 'success');
-      // trigger refresh of settings tab
-      const usersBtn = document.querySelector('.tab-btn[data-tab="users"]');
-      if (usersBtn) usersBtn.click();
     } catch (err) {
       this.toast(err.message, 'error');
-      // Revert select on error
-      const usersBtn = document.querySelector('.tab-btn[data-tab="users"]');
-      if (usersBtn) usersBtn.click();
+    }
+    // Draw the list again, so it shows each account's role as saved; after a failed
+    // change the dropdown goes back to the role the account still has (issue #74).
+    await this.refreshUsersList();
+  },
+
+  // Redraws Settings > Users & Roles and refreshes the accounts the Models toolbar
+  // lists, after an account is changed or deleted.
+  async refreshUsersList() {
+    try { this.cache.users = await API.getUsers(); } catch (e) { /* the tab shows the error */ }
+    if (document.querySelector('.settings-nav-btn[data-tab="users"].active')) {
+      await this.switchSettingsTab('users');
     }
   },
 
@@ -1555,12 +1567,11 @@ const App = {
     try {
       await API.deleteUser(userId);
       this.toast('User deleted successfully', 'success');
-      // trigger refresh of settings tab
-      const usersBtn = document.querySelector('.tab-btn[data-tab="users"]');
-      if (usersBtn) usersBtn.click();
     } catch (err) {
       this.toast(err.message, 'error');
     }
+    // The deleted account leaves the list at once (issue #74).
+    await this.refreshUsersList();
   },
 
 
@@ -2243,7 +2254,11 @@ const App = {
   },
 
   toggleSelectAllPickerModels() {
-    const checkboxes = document.querySelectorAll('#model-picker-list input[type="checkbox"]:not([style*="display: none"])');
+    // The search hides whole rows, so only the check boxes of rows still shown change (issue #78).
+    const checkboxes = Array.from(document.querySelectorAll('#model-picker-list .collection-model-picker-item'))
+      .filter(item => item.style.display !== 'none')
+      .map(item => item.querySelector('input[type="checkbox"]'))
+      .filter(Boolean);
     if (!checkboxes.length) return;
     const allChecked = Array.from(checkboxes).every(cb => cb.checked);
     checkboxes.forEach(cb => cb.checked = !allChecked);
@@ -2355,7 +2370,12 @@ const App = {
         await API.createProject(data);
         this.toast('Collection created');
         this.closeModal();
-        this.renderProjects();
+        // New Collection also opens from the sidebar on any page. Only the Collections
+        // page is drawn again; anywhere else the page stays and the sidebar shows the
+        // new collection (issue #77).
+        if (document.getElementById('collections-grid')) {
+          this.renderProjects();
+        }
       }
       this.renderSidebarCollections();
     } catch (e) { this.toast(e.message, 'error'); }
@@ -3780,7 +3800,8 @@ const App = {
     try {
       await API.clearSystemLogs();
       this.toast('Logs cleared');
-      this.switchSettingsTab('system');
+      // The logs are on Maintenance & Logs, so stay there and show the empty list (issue #76).
+      this.switchSettingsTab('maintenance');
     } catch (e) { this.toast(e.message, 'error'); }
   },
 
