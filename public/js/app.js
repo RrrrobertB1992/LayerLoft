@@ -866,7 +866,7 @@ const App = {
         headerEl.innerHTML = `
           <div style="flex:1;display:flex;align-items:center;gap:12px">
             ${UI.breadcrumbs(data.currentPath)}
-            ${this.currentUser && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder('${data.currentPath}')">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
+            ${this.currentUser?.role === 'admin' && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder('${data.currentPath}')">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
             ${data.virtual && data.model_id ? `<button class="btn btn-secondary btn-sm" onclick="App.navigate('/models/${data.model_id}')">Open model page</button>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:12px">
@@ -997,6 +997,8 @@ const App = {
     try {
       await API.createFolder(parentPath, name);
       this.toast('Folder created');
+      // A new category belongs in the sidebar and filters too (#82).
+      await this.loadCache();
       this.renderBrowse(this.currentBrowsePath);
     } catch(err) {
       this.toast(err.message, 'error');
@@ -1333,6 +1335,8 @@ const App = {
       this.toast(`Deleted ${this.selectedBrowsePaths.length} items`);
       this.clearBrowseSelection();
       this.closeModal();
+      // A deleted category leaves the sidebar and filters too (#82).
+      await this.loadCache();
       this.renderBrowse(this.currentBrowsePath);
     } catch(err) { this.toast(err.message, 'error'); }
   },
@@ -1363,7 +1367,8 @@ const App = {
       this.toast(`Tagged ${this.selectedBrowsePaths.length} items`);
       this.clearBrowseSelection();
       this.closeModal();
-      // Tagging might not immediately reflect in folder view without a backend rescan or re-fetch, but re-render is safe
+      // New tags belong in the tag filters too (#80).
+      await this.loadCache();
       this.renderBrowse(this.currentBrowsePath);
     } catch(err) { this.toast(err.message, 'error'); }
   },

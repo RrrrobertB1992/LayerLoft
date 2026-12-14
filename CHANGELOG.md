@@ -4,6 +4,12 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.7 (December 14, 2026): Folders view: tagging, admin-only buttons and sidebar categories
+
+- **Tag Items ([#85](https://github.com/RrrrobertB1992/LayerLoft/pull/85)):** in the **Folders** view, **Tag Items** said it worked but added no tags, whether you ticked an existing tag or typed a new one. It now adds them, makes new tags as needed, and the new tags show in the tag filters straight away (issue [#80](https://github.com/RrrrobertB1992/LayerLoft/issues/80)).
+- **Admin-only buttons ([#85](https://github.com/RrrrobertB1992/LayerLoft/pull/85)):** **+ New Category**, the select boxes on category folders and dragging cards onto categories now show only for admins, the only accounts the server lets use them. Before, uploaders and viewers saw them and got "Forbidden" (issue [#81](https://github.com/RrrrobertB1992/LayerLoft/issues/81)).
+- **Sidebar categories ([#85](https://github.com/RrrrobertB1992/LayerLoft/pull/85)):** a category made or deleted in the **Folders** view now shows in, or leaves, the sidebar and the category filters straight away, without a page reload (issue [#82](https://github.com/RrrrobertB1992/LayerLoft/issues/82)).
+
 ### 4.2.6 (December 14, 2026): Settings stays on the tab you're adding to
 
 - **Settings tabs ([#73](https://github.com/RrrrobertB1992/LayerLoft/pull/73)):** adding or deleting a tag or material in **Settings** jumped back to the **Categories** tab, so the change didn't show until you opened the tab again. Adding or removing a printer did the same. Settings now stays on the tab you were on (issue [#71](https://github.com/RrrrobertB1992/LayerLoft/issues/71)).

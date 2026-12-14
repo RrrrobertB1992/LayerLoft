@@ -65,6 +65,15 @@ test('an invited account made a viewer can look at models but not change them', 
   await expect(guest.locator('#collections-grid .collection-card', { hasText: 'E2E Viewer Collection' })).toBeVisible();
   await expect(guest.getByRole('button', { name: '+ New Collection' })).toHaveCount(0);
 
+  // Folders view: no New Category, select boxes or dragging, which only admins can use (issue #81).
+  await guest.goto('/#/models');
+  await guest.locator('#view-mode-folders').click();
+  await expect(guest.locator('#browse-content .model-card[data-path]').first()).toBeVisible();
+  await expect(guest.locator('#browse-header').getByRole('button', { name: '+ New Category' })).toHaveCount(0);
+  await expect(guest.locator('#browse-content .model-card-checkbox')).toHaveCount(0);
+  await expect(guest.locator('#browse-content [draggable="true"]')).toHaveCount(0);
+  await guest.locator('#view-mode-grid').click();
+
   // Settings is for admins only.
   await guest.goto('/#/settings');
   await expect(toasts(guest)).toContainText('Admin access required');
