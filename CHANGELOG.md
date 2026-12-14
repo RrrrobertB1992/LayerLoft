@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.8 (December 14, 2026): Steadier restore browser test
+
+- **Browser tests ([#87](https://github.com/RrrrobertB1992/LayerLoft/pull/87)):** the restore test could fail now and then, because the model page it had just opened saved a card picture after the restore had removed that model. The test now leaves the model page first. Nothing changes in LayerLoft itself (issue [#86](https://github.com/RrrrobertB1992/LayerLoft/issues/86)).
+
 ### 4.2.7 (December 14, 2026): Logging in from an invite link no longer reopens Register
 
 - **Login after registering ([#89](https://github.com/RrrrobertB1992/LayerLoft/pull/89)):** after registering with an invite link, logging in opened the **Register** window again, which stayed open on every page until closed. Logging in from an invite or password-reset link now goes to the dashboard (issue [#88](https://github.com/RrrrobertB1992/LayerLoft/issues/88)).
