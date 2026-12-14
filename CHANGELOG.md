@@ -4,6 +4,12 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.7 (December 14, 2026): Collections: sidebar and picker fixes
+
+- **New Collection from the sidebar ([#84](https://github.com/RrrrobertB1992/LayerLoft/pull/84)):** making a collection with the sidebar's **+** on another page, such as a model's page, replaced that page with the Collections list while the address still showed the old page. The page you're on now stays, and the new collection shows in the sidebar. The same goes for **Create Collection** in the **Manage Collections** window (issue [#77](https://github.com/RrrrobertB1992/LayerLoft/issues/77)).
+- **Tick / untick all shown ([#84](https://github.com/RrrrobertB1992/LayerLoft/pull/84)):** in a collection's **+ Add Models** window, the button also ticked or unticked the models the search had hidden, so **Save** could add or take out models you didn't see. It now changes only the models shown (issue [#78](https://github.com/RrrrobertB1992/LayerLoft/issues/78)).
+- **Sidebar counts ([#84](https://github.com/RrrrobertB1992/LayerLoft/pull/84)):** adding selected models to a collection with the Models page's **Collection** button now updates the model counts in the sidebar at once (issue [#79](https://github.com/RrrrobertB1992/LayerLoft/issues/79)).
+
 ### 4.2.6 (December 14, 2026): Settings stays on the tab you're adding to
 
 - **Settings tabs ([#73](https://github.com/RrrrobertB1992/LayerLoft/pull/73)):** adding or deleting a tag or material in **Settings** jumped back to the **Categories** tab, so the change didn't show until you opened the tab again. Adding or removing a printer did the same. Settings now stays on the tab you were on (issue [#71](https://github.com/RrrrobertB1992/LayerLoft/issues/71)).
