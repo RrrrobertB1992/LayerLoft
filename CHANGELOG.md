@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.7 (December 14, 2026): Logging in from an invite link no longer reopens Register
+
+- **Login after registering ([#89](https://github.com/RrrrobertB1992/LayerLoft/pull/89)):** after registering with an invite link, logging in opened the **Register** window again, which stayed open on every page until closed. Logging in from an invite or password-reset link now goes to the dashboard (issue [#88](https://github.com/RrrrobertB1992/LayerLoft/issues/88)).
+
 ### 4.2.6 (December 14, 2026): Settings stays on the tab you're adding to
 
 - **Settings tabs ([#73](https://github.com/RrrrobertB1992/LayerLoft/pull/73)):** adding or deleting a tag or material in **Settings** jumped back to the **Categories** tab, so the change didn't show until you opened the tab again. Adding or removing a printer did the same. Settings now stays on the tab you were on (issue [#71](https://github.com/RrrrobertB1992/LayerLoft/issues/71)).
