@@ -188,8 +188,40 @@ const MIGRATIONS = [
       addColumnIfMissing(db, 'models', 'creator', 'TEXT');
       addColumnIfMissing(db, 'models', 'license', 'TEXT');
     }
+  },
+  // Version 7 is smart collections (#53), built at the same time on its own branch.
+  {
+    // AI tag suggestions (#60): the tags and category an AI suggested for a model,
+    // kept until they are accepted or ignored on the model's page. Nothing in here
+    // is ever given to a model by itself. status: waiting (a new upload waiting for
+    // its picture), ready, or failed (error says why).
+    version: 8,
+    name: 'ai-suggestions',
+    up(db) {
+      db.run(`
+        CREATE TABLE ai_suggestions (
+          model_id INTEGER PRIMARY KEY,
+          status TEXT NOT NULL DEFAULT 'waiting',
+          tags TEXT NOT NULL DEFAULT '[]',
+          category TEXT,
+          provider TEXT,
+          error TEXT,
+          created_at DATETIME DEFAULT (datetime('now')),
+          updated_at DATETIME DEFAULT (datetime('now')),
+          FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE
+        )
+      `);
+    }
   }
 ];
+
+/**
+ * Migration numbers that another feature of the same release has taken on its own
+ * branch and that are not in this list yet. The no-gaps test counts them, so a
+ * branch can use the number after them. Remove a number here once its migration
+ * is in MIGRATIONS.
+ */
+const RESERVED_VERSIONS = [7]; // 7: smart collections (#53)
 
 function ensureMigrationsTable(db) {
   db.run(`
@@ -274,6 +306,7 @@ function runMigrations(db, { migrations = MIGRATIONS, beforeApply = null, log = 
 
 module.exports = {
   MIGRATIONS,
+  RESERVED_VERSIONS,
   GYROIDVAULT_DEFAULT_CATEGORIES,
   runMigrations,
   getSchemaVersion,
