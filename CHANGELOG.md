@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.3 (December 14, 2026): File types are patches
+
+- **Version rules ([#68](https://github.com/RrrrobertB1992/LayerLoft/pull/68)):** supporting another file type, such as AMF, GLB/glTF or PLY, is now listed in `AGENTS.md` as a patch, because it adds to the uploads, store, viewer and previews that already exist. It was listed as a minor before.
+
 ### 4.2.2 (December 13, 2026): Clearer version rules
 
 - **Version rules ([#47](https://github.com/RrrrobertB1992/LayerLoft/pull/47)):** `AGENTS.md` now lists the cases that sit between two kinds of version change, with examples. Turning on a hidden or broken feature, a button for something the server already does, a fix that adds a choice to a feature, a fix that needs an automatic database migration that keeps all data, and getting back something that was lost are patches. Removing a setting anyone could use, or raising the lowest Node.js version, is a major. Released versions stay as they are.
