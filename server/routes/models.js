@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 
 const { get, all, run } = require('../database');
+const { modelListConditions } = require('../utils/modelFilters');
 const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate, requireUploader } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
@@ -15,7 +16,7 @@ const aiSuggestions = require('../utils/aiSuggestions');
 // ─── GET /api/models ──────────────────────────────────────────────────────────
 router.get('/', (req, res) => {
   try {
-    const { search, category, tag, format, user, printed, sort = 'updated', order, project_id, page = 1, limit = 24 } = req.query;
+    const { sort = 'updated', order, page = 1, limit = 24 } = req.query;
     const needsFileCountSort = sort === 'files';
     const needsPrintCountSort = sort === 'prints';
     // Size = the model's files on disk. A file inside a ZIP is already counted in the ZIP.
@@ -30,122 +31,8 @@ router.get('/', (req, res) => {
       LEFT JOIN categories c ON m.category_id=c.id
       LEFT JOIN users u ON m.user_id=u.id`;
     
-    const conds = [], params = [];
-    
-    // Filter out versions in main view
-    if (!project_id) {
-      conds.push("m.parent_id IS NULL");
-    }
-
-    if (search) {
-      // Parse typed search syntax (tag:, -tag:, cat:, format:, user:)
-      const tokenRegex = /(?:^|\s)([-+]?[a-zA-Z_]+):(?:"([^"]+)"|'([^']+)'|(\S+))/g;
-      let match;
-      const includeTags = [];
-      const excludeTags = [];
-      const searchCats = [];
-      const searchFormats = [];
-      const searchUsers = [];
-      const searchCreators = [];
-      const searchLicenses = [];
-
-      while ((match = tokenRegex.exec(search)) !== null) {
-        const key = match[1].toLowerCase();
-        const val = (match[2] !== undefined ? match[2] : match[3] !== undefined ? match[3] : match[4] || '').trim();
-        if (!val) continue;
-
-        if (key === 'tag') {
-          includeTags.push(val);
-        } else if (key === '-tag' || key === '!tag') {
-          excludeTags.push(val);
-        } else if (key === 'cat' || key === 'category') {
-          searchCats.push(val);
-        } else if (key === 'format' || key === 'ext') {
-          searchFormats.push(val.toLowerCase().replace(/^\./, ''));
-        } else if (key === 'user' || key === 'uploader') {
-          searchUsers.push(val);
-        } else if (key === 'creator' || key === 'author' || key === 'designer') {
-          searchCreators.push(val);
-        } else if (key === 'license' || key === 'licence') {
-          searchLicenses.push(val);
-        }
-      }
-
-      includeTags.forEach(t => {
-        conds.push("m.id IN (SELECT mt.model_id FROM model_tags mt JOIN tags t ON mt.tag_id = t.id WHERE t.name LIKE ?)");
-        params.push(`%${t}%`);
-      });
-
-      excludeTags.forEach(t => {
-        conds.push("m.id NOT IN (SELECT mt.model_id FROM model_tags mt JOIN tags t ON mt.tag_id = t.id WHERE t.name LIKE ?)");
-        params.push(`%${t}%`);
-      });
-
-      searchCats.forEach(c => {
-        conds.push("m.category_id IN (SELECT id FROM categories WHERE name LIKE ?)");
-        params.push(`%${c}%`);
-      });
-
-      searchFormats.forEach(f => {
-        conds.push("m.id IN (SELECT DISTINCT model_id FROM files WHERE file_type = ?)");
-        params.push(f);
-      });
-
-      searchUsers.forEach(u => {
-        conds.push("m.user_id IN (SELECT id FROM users WHERE username LIKE ?)");
-        params.push(`%${u}%`);
-      });
-
-      // creator: is the model's own Creator field, and still finds the uploader as it used to.
-      searchCreators.forEach(c => {
-        conds.push("(m.creator LIKE ? OR m.user_id IN (SELECT id FROM users WHERE username LIKE ?))");
-        params.push(`%${c}%`, `%${c}%`);
-      });
-
-      searchLicenses.forEach(l => {
-        conds.push("m.license LIKE ?");
-        params.push(`%${l}%`);
-      });
-
-      const freeText = search.replace(/(?:^|\s)([-+]?[a-zA-Z_]+):(?:"([^"]+)"|'([^']+)'|(\S+))/g, ' ').replace(/\s+/g, ' ').trim();
-      if (freeText) {
-        const s = `%${freeText}%`;
-        conds.push(`(
-          m.name LIKE ?
-          OR m.description LIKE ?
-          OR m.creator LIKE ?
-          OR m.license LIKE ?
-          OR m.category_id IN (SELECT id FROM categories WHERE name LIKE ?)
-          OR m.id IN (SELECT mt.model_id FROM model_tags mt JOIN tags t ON mt.tag_id = t.id WHERE t.name LIKE ?)
-          OR m.id IN (SELECT pm.model_id FROM project_models pm JOIN projects p ON pm.project_id = p.id WHERE p.name LIKE ?)
-        )`);
-        params.push(s, s, s, s, s, s, s);
-      }
-    }
-    if (category) {
-      if (category === 'uncategorized' || category === 'none') {
-        conds.push("m.category_id IS NULL");
-      } else {
-        conds.push("m.category_id=?");
-        params.push(Number(category));
-      }
-    }
-    if (tag) {
-      if (tag === 'untagged' || tag === 'none') {
-        conds.push("m.id NOT IN (SELECT model_id FROM model_tags)");
-      } else {
-        conds.push("m.id IN (SELECT model_id FROM model_tags WHERE tag_id=?)");
-        params.push(Number(tag));
-      }
-    }
-    if (format && format !== 'all') {
-      conds.push("m.id IN (SELECT DISTINCT model_id FROM files WHERE file_type=?)");
-      params.push(format.toLowerCase());
-    }
-    if (user) { conds.push("m.user_id=?"); params.push(Number(user)); }
-    if (printed === 'true') conds.push("m.id IN (SELECT DISTINCT model_id FROM print_history)");
-    else if (printed === 'false') conds.push("m.id NOT IN (SELECT DISTINCT model_id FROM print_history)");
-    if (project_id) { conds.push("m.id IN (SELECT model_id FROM project_models WHERE project_id=?)"); params.push(Number(project_id)); }
+    // The filters are shared with smart collections (#53), so both find the same models.
+    const { conds, params } = modelListConditions(req.query);
 
     let countQuery = 'SELECT COUNT(m.id) as total FROM models m';
     if (conds.length) {
@@ -1051,6 +938,11 @@ router.put('/:id/projects', authenticate, (req, res) => {
     };
     const current = all('SELECT project_id FROM project_models WHERE model_id=?', [modelId]).map(r => r.project_id);
     const wanted = new Set(project_ids.map(Number));
+    // A smart collection's models come from its rules (#53), so a model isn't put in one by hand.
+    const smartIds = [...wanted].filter(pid => !current.includes(pid) && get("SELECT 1 AS smart FROM projects WHERE id=? AND smart_rules IS NOT NULL AND smart_rules != ''", [pid]));
+    if (smartIds.length) {
+      return res.status(400).json({ error: "Smart collections fill themselves from their rules, so a model can't be added to one by hand", project_ids: smartIds });
+    }
     for (const pid of current) {
       if (!wanted.has(pid) && mayChange(pid)) run('DELETE FROM project_models WHERE project_id=? AND model_id=?', [pid, modelId]);
     }
