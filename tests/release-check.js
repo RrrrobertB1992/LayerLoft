@@ -3189,6 +3189,23 @@ async function runSmartCollectionTests() {
       assert(names.some(n => n.endsWith('benchy.stl')), `The ZIP should hold the Benchy's file, has: ${names.join(', ')}`);
     });
 
+    await check('Smart collections: the MCP server lists a smart collection with the models its rules find, as a guest sees them', async () => {
+      const call = async (id, name, args) => {
+        const res = await as('admin', '/api/mcp', { method: 'POST', body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } } });
+        assert(res.status === 200 && res.data.result, `MCP ${name} failed: ${res.status} ${JSON.stringify(res.data)}`);
+        return JSON.parse(res.data.result.content[0].text);
+      };
+      // Benchy, Alice Shared Vase and Smart New Multicolor; not Alice Secret Vase, which is only in her private collection.
+      const expected = [made['Smart Benchy'], made['Alice Shared Vase'], made['Smart New Multicolor']];
+      const listed = await call(91, 'list_collections', {});
+      const entry = listed.collections.find(c => c.id === smartId);
+      assert(entry && entry.is_smart === true && entry.model_count === expected.length, `MCP list_collections should count ${expected.length} models in the smart collection, got ${JSON.stringify(entry)}`);
+      assert(!('smart_rules' in entry), 'MCP list_collections should not pass on the stored rules text');
+      const one = await call(92, 'get_collection', { collection_id: smartId });
+      same(one.models.map(m => m.id).sort((a, b) => a - b), [...expected].sort((a, b) => a - b), 'MCP get_collection for the smart collection');
+      assert(one.is_smart === true && one.model_count === expected.length, `MCP get_collection should say it is smart and count its models, got ${JSON.stringify(one)}`);
+    });
+
     await check('Smart collections: viewers never see a model they could not open, in the collection, its count or its ZIP', async () => {
       const bob = await as('bob', `/api/projects/${smartId}`);
       assert(bob.status === 200, `Bob should see the public smart collection, got ${bob.status}`);

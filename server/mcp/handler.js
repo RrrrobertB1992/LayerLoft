@@ -1,5 +1,14 @@
 const { all, get, run } = require('../database');
 const { getFileUrl, getSlicerLinks } = require('../utils/modelHelpers');
+const { smartCollectionWhere, storedSmartRules, isSmartCollection } = require('../utils/smartRules');
+
+// The MCP server has no account, so a smart collection (#53) lists its models as a
+// guest would see them: a model that is only in private collections is left out.
+function smartModelsWhere(project) {
+  const checked = storedSmartRules(project);
+  if (!checked) return { where: '0', params: [] };
+  return smartCollectionWhere(checked, null);
+}
 
 const { version: APP_VERSION } = require('../../package.json');
 
@@ -167,31 +176,54 @@ async function handleToolCall(name, args = {}) {
 
     case 'list_collections': {
       const collections = all(`
-        SELECT p.id, p.name, p.description, p.visibility,
+        SELECT p.id, p.name, p.description, p.visibility, p.smart_rules,
                (SELECT COUNT(*) FROM project_models WHERE project_id = p.id) as model_count
         FROM projects p
         ORDER BY p.name ASC
-      `);
+      `).map(p => {
+        const smart = isSmartCollection(p);
+        if (smart) {
+          const { where, params } = smartModelsWhere(p);
+          p.model_count = get(`SELECT COUNT(m.id) AS total FROM models m WHERE ${where}`, params).total;
+        }
+        delete p.smart_rules;
+        return { ...p, is_smart: smart };
+      });
       return { collections };
     }
 
     case 'get_collection': {
       const id = Number(args.collection_id);
-      const collection = get('SELECT id, name, description, visibility FROM projects WHERE id = ?', [id]);
+      const collection = get('SELECT id, name, description, visibility, smart_rules FROM projects WHERE id = ?', [id]);
       if (!collection) throw new Error(`Collection #${id} not found`);
 
-      const models = all(`
-        SELECT m.id, m.name, c.name as category_name
-        FROM models m
-        JOIN project_models pm ON m.id = pm.model_id
-        LEFT JOIN categories c ON m.category_id = c.id
-        WHERE pm.project_id = ?
-      `, [id]);
+      const smart = isSmartCollection(collection);
+      let models;
+      if (smart) {
+        // A smart collection's models come from its rules, not from project_models.
+        const { where, params } = smartModelsWhere(collection);
+        models = all(`
+          SELECT m.id, m.name, c.name as category_name
+          FROM models m
+          LEFT JOIN categories c ON m.category_id = c.id
+          WHERE ${where}
+          ORDER BY m.name ASC
+        `, params);
+      } else {
+        models = all(`
+          SELECT m.id, m.name, c.name as category_name
+          FROM models m
+          JOIN project_models pm ON m.id = pm.model_id
+          LEFT JOIN categories c ON m.category_id = c.id
+          WHERE pm.project_id = ?
+        `, [id]);
+      }
 
       return {
         id: collection.id,
         name: collection.name,
         description: collection.description,
+        is_smart: smart,
         model_count: models.length,
         models
       };
