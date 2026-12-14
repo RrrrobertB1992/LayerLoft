@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.9 (December 14, 2026): Users & Roles list refreshes after a delete or role change
+
+- **Users & Roles ([#75](https://github.com/RrrrobertB1992/LayerLoft/pull/75)):** after **Delete** on an account in **Settings > Users & Roles**, the account stayed in the list until you opened the tab again. It now leaves the list at once. When a role change fails, the dropdown goes back to the role the account still has, instead of showing a role it doesn't have (issue [#74](https://github.com/RrrrobertB1992/LayerLoft/issues/74)). The **Uploader** filter on the Models page also stops listing a deleted account.
+
 ### 4.2.8 (December 14, 2026): Steadier restore browser test
 
 - **Browser tests ([#87](https://github.com/RrrrobertB1992/LayerLoft/pull/87)):** the restore test could fail now and then, because the model page it had just opened saved a card picture after the restore had removed that model. The test now leaves the model page first. Nothing changes in LayerLoft itself (issue [#86](https://github.com/RrrrobertB1992/LayerLoft/issues/86)).

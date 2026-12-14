@@ -82,3 +82,36 @@ test('an invited account made a viewer can look at models but not change them', 
   expectNoBrowserErrors(guest);
   await guestContext.close();
 });
+
+// Users & Roles shows each change at once (issue #74): a deleted account leaves the
+// list, and a role change the server turns down puts the dropdown back.
+test('deleting a user or a refused role change updates the Users & Roles list', async ({ page }) => {
+  const account = { username: 'e2e-delete-me', email: 'delete-me@example.test', password: 'DeleteMe789' };
+  await page.goto('/#/dashboard');
+  const invite = await api(page, 'POST', '/api/auth/invite', { email: account.email });
+  expect(invite.status).toBe(200);
+  const registered = await api(page, 'POST', '/api/auth/register', { ...account, invite_token: invite.body.token });
+  expect(registered.status).toBe(201);
+
+  await page.goto('/#/settings?tab=users');
+  const row = page.locator('#settings-content tr').filter({ has: page.locator('td', { hasText: new RegExp(`^${account.username}$`) }) });
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('select')).toHaveValue('uploader');
+
+  // The server refuses the change: the dropdown shows the role the account still has.
+  await page.route(`**/api/users/${registered.body.id}/role`, route => route.fulfill({ status: 403, json: { error: 'Role change refused' } }));
+  await row.locator('select').selectOption('viewer');
+  await expect(toasts(page)).toContainText('Role change refused');
+  await expect(row.locator('select')).toHaveValue('uploader');
+  await page.unroute(`**/api/users/${registered.body.id}/role`);
+
+  // Deleting the account takes its row away, and Settings stays on this tab.
+  page.once('dialog', d => d.accept());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(toasts(page)).toContainText('User deleted successfully');
+  await expect(row).toHaveCount(0);
+  await expect(page.locator('.settings-nav-btn.active')).toHaveAttribute('data-tab', 'users');
+  const users = await api(page, 'GET', '/api/users');
+  expect(users.body.some(u => u.username === account.username)).toBe(false);
+  expectNoBrowserErrors(page);
+});

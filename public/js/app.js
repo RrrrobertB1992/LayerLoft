@@ -1538,14 +1538,20 @@ const App = {
       const newRole = selectElem.value;
       await API.updateUserRole(userId, newRole);
       this.toast('User role updated successfully', 'success');
-      // trigger refresh of settings tab
-      const usersBtn = document.querySelector('.tab-btn[data-tab="users"]');
-      if (usersBtn) usersBtn.click();
     } catch (err) {
       this.toast(err.message, 'error');
-      // Revert select on error
-      const usersBtn = document.querySelector('.tab-btn[data-tab="users"]');
-      if (usersBtn) usersBtn.click();
+    }
+    // Draw the list again, so it shows each account's role as saved; after a failed
+    // change the dropdown goes back to the role the account still has (issue #74).
+    await this.refreshUsersList();
+  },
+
+  // Redraws Settings > Users & Roles and refreshes the accounts the Models toolbar
+  // lists, after an account is changed or deleted.
+  async refreshUsersList() {
+    try { this.cache.users = await API.getUsers(); } catch (e) { /* the tab shows the error */ }
+    if (document.querySelector('.settings-nav-btn[data-tab="users"].active')) {
+      await this.switchSettingsTab('users');
     }
   },
 
@@ -1554,12 +1560,11 @@ const App = {
     try {
       await API.deleteUser(userId);
       this.toast('User deleted successfully', 'success');
-      // trigger refresh of settings tab
-      const usersBtn = document.querySelector('.tab-btn[data-tab="users"]');
-      if (usersBtn) usersBtn.click();
     } catch (err) {
       this.toast(err.message, 'error');
     }
+    // The deleted account leaves the list at once (issue #74).
+    await this.refreshUsersList();
   },
 
 
