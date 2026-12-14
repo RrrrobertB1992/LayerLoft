@@ -1856,7 +1856,9 @@ const App = {
     if (this.currentUser) {
       if (avatar) avatar.textContent = (this.currentUser.username || 'U').charAt(0).toUpperCase();
       if (username) username.textContent = this.currentUser.username;
-      if (role) role.textContent = this.currentUser.role ? `${this.currentUser.role.charAt(0).toUpperCase()}${this.currentUser.role.slice(1)}` : 'Member';
+      // Accounts made before 4.2.5 have the role 'user', which works like 'uploader'.
+      const roleName = this.currentUser.role === 'user' ? 'uploader' : this.currentUser.role;
+      if (role) role.textContent = roleName ? `${roleName.charAt(0).toUpperCase()}${roleName.slice(1)}` : 'Member';
       if (settingsLink) {
         settingsLink.style.display = (this.currentUser.role === 'admin') ? 'flex' : 'none';
       }
@@ -3270,7 +3272,7 @@ const App = {
                       <td>
                         <select class="form-input" style="padding:4px 8px;font-size:.85rem;width:auto;display:inline-block" onchange="App.changeUserRole(${u.id}, this)" ${u.id === 1 ? 'disabled' : ''}>
                           <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
-                          <option value="uploader" ${u.role === 'uploader' ? 'selected' : ''}>Uploader</option>
+                          <option value="uploader" ${u.role === 'uploader' || u.role === 'user' ? 'selected' : ''}>Uploader</option>
                           <option value="viewer" ${u.role === 'viewer' ? 'selected' : ''}>Viewer</option>
                         </select>
                         ${u.id === 1 ? '<span style="font-size:0.7rem;color:var(--accent-cyan);margin-left:6px;font-weight:600">Master Admin</span>' : ''}

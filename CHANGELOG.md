@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.5 (December 14, 2026): New accounts show as Uploader
+
+- **New accounts ([#72](https://github.com/RrrrobertB1992/LayerLoft/pull/72)):** an account made with an invite or open registration now gets the **Uploader** role, the same as an OIDC account. Before, it got the role `user`, which worked like Uploader but had no entry in the role list, so **Settings > Users & Roles** showed it as **Admin** (issue [#70](https://github.com/RrrrobertB1992/LayerLoft/issues/70)). Accounts made before keep `user` in the database, which still works like Uploader; the list and the sidebar now show them as **Uploader**, and picking a role for them in the list saves it as usual. No database change.
+
 ### 4.2.4 (December 14, 2026): Browser tests on every pull request
 
 - **Browser tests ([#69](https://github.com/RrrrobertB1992/LayerLoft/pull/69)):** every pull request now also runs browser tests (`npm run test:e2e`, with Playwright). They start LayerLoft with an empty temporary data folder and click through it in a headless Chromium: making the admin account and logging in, adding STL, 3MF, OBJ with MTL and ZIP models, the 3D viewer and card pictures, tags, categories and custom fields, search, collections and their buttons, the Folders view, every Settings tab, the backup download, a viewer account, and both restore choices. Screenshots and traces of failed tests are kept with the CI run. See `tests/e2e/README.md`.
