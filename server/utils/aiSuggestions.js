@@ -57,7 +57,17 @@ function readSettings() {
   return { suggestNewUploads: isTrue(setting('ai_suggest_new_uploads')), providers };
 }
 
-/** The settings for an admin's browser: has_key instead of the key. */
+/**
+ * How a saved key is shown: dots, plus its last 4 characters when the key is long
+ * enough that they give nothing away. The key itself is never sent back.
+ */
+function keyHint(key) {
+  const k = String(key || '');
+  if (!k) return '';
+  return k.length >= 16 ? `\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${k.slice(-4)}` : '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022';
+}
+
+/** The settings for an admin's browser: has_key and key_hint instead of the key. */
 function publicSettings(s = readSettings()) {
   return {
     suggest_new_uploads: s.suggestNewUploads,
@@ -66,7 +76,10 @@ function publicSettings(s = readSettings()) {
     providers: s.providers.map(p => {
       const out = { id: p.id, label: p.label, enabled: p.enabled, model: p.model, needs_key: ai.providerInfo(p.id).needsKey, default_model: ai.providerInfo(p.id).defaultModel };
       if (p.id === 'ollama') out.url = p.url;
-      if (out.needs_key) out.has_key = Boolean(p.apiKey);
+      if (out.needs_key) {
+        out.has_key = Boolean(p.apiKey);
+        if (out.has_key) out.key_hint = keyHint(p.apiKey);
+      }
       return out;
     })
   };
@@ -80,6 +93,61 @@ function badRequest(message) {
 
 const MODEL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@\-]{0,199}$/;
 
+/** Checks the order an admin sent and returns it with every provider in it. */
+function checkOrder(order) {
+  if (!Array.isArray(order) || order.some(id => !ai.PROVIDER_IDS.includes(id))) {
+    throw badRequest(`The provider order must list these providers: ${ai.PROVIDER_IDS.join(', ')}.`);
+  }
+  const out = order.filter((id, i) => order.indexOf(id) === i);
+  for (const id of ai.PROVIDER_IDS) if (!out.includes(id)) out.push(id);
+  return out;
+}
+
+/**
+ * Checks what an admin sent for one provider and returns only the values that
+ * were sent, cleaned: { enabled, model, url, apiKey, removeKey }. A model or
+ * address of "" means "use the default"; an api_key of "" leaves the saved key.
+ */
+function checkProvider(id, p) {
+  const info = ai.providerInfo(id);
+  if (!info) throw badRequest(`Unknown AI provider: ${id}`);
+  const out = {};
+  if (!p || typeof p !== 'object') return out;
+  if (p.enabled !== undefined) out.enabled = p.enabled === true || p.enabled === 'true';
+  if (p.model !== undefined) {
+    const model = String(p.model || '').trim();
+    if (model && !MODEL_NAME_RE.test(model)) throw badRequest(`${info.label}: "${model}" is not a model name.`);
+    if (id === 'openrouter' && model && !ai.isFreeOpenRouterModel(model)) {
+      throw badRequest(`OpenRouter: only free models can be used. Pick a model whose name ends in :free (for example ${info.defaultModel}).`);
+    }
+    out.model = model;
+  }
+  if (id === 'ollama' && p.url !== undefined) {
+    const raw = String(p.url || '').trim();
+    if (raw) {
+      let u;
+      try { u = new URL(raw); } catch (e) { throw badRequest('Ollama: the address must look like http://localhost:11434'); }
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw badRequest('Ollama: the address must start with http:// or https://');
+      if (u.username || u.password) throw badRequest('Ollama: the address must not hold a user name or password');
+    }
+    out.url = raw.replace(/\/+$/, '');
+  }
+  if (info.needsKey) {
+    if (p.remove_key === true) out.removeKey = true;
+    else if (p.api_key !== undefined && p.api_key !== null && String(p.api_key).trim() !== '') {
+      const key = String(p.api_key).trim();
+      if (key.length > 300 || /[\s\u0000-\u001f\u007f]/.test(key)) throw badRequest(`${info.label}: that does not look like an API key.`);
+      out.apiKey = key;
+    }
+  }
+  return out;
+}
+
+function checkProviders(providers = {}) {
+  if (!providers || typeof providers !== 'object' || Array.isArray(providers)) throw badRequest('providers must be an object');
+  return Object.entries(providers).map(([id, p]) => [id, checkProvider(id, p)]);
+}
+
 /**
  * Saves the AI settings an admin sent. Only what is in the patch changes:
  *   { suggest_new_uploads, order: [ids], providers: { <id>: { enabled, model, url, api_key, remove_key } } }
@@ -90,50 +158,70 @@ function saveSettings(patch = {}) {
   if (patch.suggest_new_uploads !== undefined) {
     writes.push(['ai_suggest_new_uploads', patch.suggest_new_uploads === true || patch.suggest_new_uploads === 'true' ? 'true' : 'false']);
   }
-  if (patch.order !== undefined) {
-    if (!Array.isArray(patch.order) || patch.order.some(id => !ai.PROVIDER_IDS.includes(id))) {
-      throw badRequest(`The provider order must list these providers: ${ai.PROVIDER_IDS.join(', ')}.`);
-    }
-    const order = patch.order.filter((id, i) => patch.order.indexOf(id) === i);
-    for (const id of ai.PROVIDER_IDS) if (!order.includes(id)) order.push(id);
-    writes.push(['ai_provider_order', JSON.stringify(order)]);
-  }
-  const providers = patch.providers || {};
-  if (typeof providers !== 'object' || Array.isArray(providers)) throw badRequest('providers must be an object');
-  for (const [id, p] of Object.entries(providers)) {
-    const info = ai.providerInfo(id);
-    if (!info) throw badRequest(`Unknown AI provider: ${id}`);
-    if (!p || typeof p !== 'object') continue;
-    if (p.enabled !== undefined) writes.push([`ai_${id}_enabled`, p.enabled === true || p.enabled === 'true' ? 'true' : 'false']);
-    if (p.model !== undefined) {
-      const model = String(p.model || '').trim();
-      if (model && !MODEL_NAME_RE.test(model)) throw badRequest(`${info.label}: "${model}" is not a model name.`);
-      if (id === 'openrouter' && model && !ai.isFreeOpenRouterModel(model)) {
-        throw badRequest(`OpenRouter: only free models can be used. Pick a model whose name ends in :free (for example ${info.defaultModel}).`);
-      }
-      writes.push([`ai_${id}_model`, model || null]);
-    }
-    if (id === 'ollama' && p.url !== undefined) {
-      const raw = String(p.url || '').trim();
-      if (raw) {
-        let u;
-        try { u = new URL(raw); } catch (e) { throw badRequest('Ollama: the address must look like http://localhost:11434'); }
-        if (u.protocol !== 'http:' && u.protocol !== 'https:') throw badRequest('Ollama: the address must start with http:// or https://');
-        if (u.username || u.password) throw badRequest('Ollama: the address must not hold a user name or password');
-      }
-      writes.push(['ai_ollama_url', raw ? raw.replace(/\/+$/, '') : null]);
-    }
-    if (info.needsKey) {
-      if (p.remove_key === true) writes.push([`ai_${id}_api_key`, null]);
-      else if (p.api_key !== undefined && p.api_key !== null && String(p.api_key).trim() !== '') {
-        const key = String(p.api_key).trim();
-        if (key.length > 300 || /[\s\u0000-\u001f\u007f]/.test(key)) throw badRequest(`${info.label}: that does not look like an API key.`);
-        writes.push([`ai_${id}_api_key`, key]);
-      }
-    }
+  if (patch.order !== undefined) writes.push(['ai_provider_order', JSON.stringify(checkOrder(patch.order))]);
+  for (const [id, c] of checkProviders(patch.providers || {})) {
+    if (c.enabled !== undefined) writes.push([`ai_${id}_enabled`, c.enabled ? 'true' : 'false']);
+    if (c.model !== undefined) writes.push([`ai_${id}_model`, c.model || null]);
+    if (c.url !== undefined) writes.push(['ai_ollama_url', c.url || null]);
+    if (c.removeKey) writes.push([`ai_${id}_api_key`, null]);
+    else if (c.apiKey) writes.push([`ai_${id}_api_key`, c.apiKey]);
   }
   for (const [key, value] of writes) setSetting(key, value);
   return publicSettings();
+}
+
+// The picture sent by a test: LayerLoft's own logo, so nothing from the library leaves.
+const TEST_PICTURE = path.join(__dirname, '..', '..', 'public', 'img', 'logo-icon-64.png');
+
+/**
+ * Tries the AI with the settings in an admin's form, without saving them. A key
+ * left empty in the form uses the saved one. With only, that one provider is tried
+ * (even when it is turned off); otherwise the providers that are turned on are
+ * tried in order, as for a model. Nothing about any model is sent: the request is
+ * a made-up name and LayerLoft's logo.
+ * Returns { ok, provider, label, tags, category, failures, message, seconds }.
+ */
+async function testSettings(patch = {}, { only = null, opts = {} } = {}) {
+  if (only !== null && only !== undefined && !ai.providerInfo(only)) throw badRequest(`Unknown AI provider: ${only}`);
+  const saved = readSettings();
+  const order = patch.order !== undefined ? checkOrder(patch.order) : saved.providers.map(p => p.id);
+  const changes = new Map(checkProviders(patch.providers || {}));
+  const providers = order.map(id => {
+    const base = saved.providers.find(p => p.id === id);
+    const info = ai.providerInfo(id);
+    const c = changes.get(id) || {};
+    const p = { ...base };
+    if (c.enabled !== undefined) p.enabled = c.enabled;
+    if (c.model !== undefined) p.model = c.model || info.defaultModel;
+    if (c.url !== undefined) p.url = c.url || ai.DEFAULT_OLLAMA_URL;
+    if (info.needsKey) p.apiKey = c.removeKey ? '' : (c.apiKey || base.apiKey || '');
+    return p;
+  });
+  const tried = only ? providers.filter(p => p.id === only).map(p => ({ ...p, enabled: true })) : providers;
+  const secrets = [...savedKeys(saved), ...providers.map(p => p.apiKey)].filter(Boolean);
+  let image = null;
+  try { image = { mime: 'image/png', base64: fs.readFileSync(TEST_PICTURE).toString('base64') }; } catch (e) { image = null; }
+  const request = {
+    prompt: ai.buildPrompt({ name: 'Test cube', description: 'A test from the LayerLoft settings. The picture is the LayerLoft logo.', hasPicture: Boolean(image) }),
+    image
+  };
+  const started = Date.now();
+  try {
+    const r = await ai.suggestWith(tried, request, opts);
+    return {
+      ok: true,
+      provider: r.provider,
+      label: r.label,
+      tags: r.tags,
+      category: r.category,
+      failures: r.failures,
+      message: r.failures.length ? ai.redact(ai.failureMessage(r.failures), secrets) : '',
+      seconds: Math.round((Date.now() - started) / 100) / 10
+    };
+  } catch (err) {
+    const failures = (err.failures || []).map(f => ({ ...f, reason: ai.redact(f.reason, secrets) }));
+    return { ok: false, failures, message: ai.redact(err.message, secrets), seconds: Math.round((Date.now() - started) / 100) / 10 };
+  }
 }
 
 function isAvailable(s = readSettings()) {
@@ -351,6 +439,8 @@ module.exports = {
   readSettings,
   publicSettings,
   saveSettings,
+  testSettings,
+  keyHint,
   isAvailable,
   savedKeys,
   picturePath,

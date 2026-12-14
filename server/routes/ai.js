@@ -41,6 +41,7 @@ router.get('/status', authenticate, (req, res) => {
 });
 
 // ─── Settings (admin only; API keys are never sent back) ─────────────────────
+// The admin's AI section (issue #61) shows saved keys only as key_hint.
 router.get('/settings', authenticate, requireAdmin, (req, res) => {
   try {
     res.json(aiSuggestions.publicSettings());
@@ -56,6 +57,21 @@ router.put('/settings', authenticate, requireAdmin, (req, res) => {
     if (e.status === 400) return res.status(400).json({ error: e.message });
     logger.error('AI', `Could not save the AI settings: ${e.message}`);
     res.status(500).json({ error: 'Failed to save the AI settings' });
+  }
+});
+
+// Tries the AI with the settings in the admin's form, without saving them.
+// { only: <id> } tries one provider; otherwise those turned on, in order.
+router.post('/test', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const r = await aiSuggestions.testSettings({ order: body.order, providers: body.providers }, { only: body.only || null });
+    logger.info('AI', `Settings test${body.only ? ` of ${body.only}` : ''}: ${r.ok ? `${r.label} answered` : 'no provider answered'}`);
+    res.json(r);
+  } catch (e) {
+    if (e.status === 400) return res.status(400).json({ error: e.message });
+    logger.error('AI', `The AI test failed: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
+    res.status(500).json({ error: 'The AI test failed' });
   }
 });
 
