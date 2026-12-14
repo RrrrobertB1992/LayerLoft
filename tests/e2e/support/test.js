@@ -51,6 +51,12 @@ const test = base.test.extend({
 
 const { expect } = base;
 
+/** Ticks a card's select box, which shows while the pointer is over the card. */
+async function selectCard(card) {
+  await card.hover();
+  await card.locator('.model-card-checkbox').click();
+}
+
 /** Fails with the list of browser errors the page has shown so far, if any. */
 function expectNoBrowserErrors(page) {
   expect(page.browserErrors, 'errors in the browser console').toEqual([]);
@@ -103,11 +109,12 @@ async function createModel(page, { name, files = [], variant = '', customFields 
     await expect(dialog.locator('#create-file-list .upload-file-item')).toHaveCount(files.length);
   }
   await dialog.locator('#model-submit-btn').click();
-  await expect(page).toHaveURL(/#\/models\/\d+$/, { timeout: 30000 });
-  await expect(page.locator('#modal-overlay')).not.toHaveClass(/active/);
-  const id = Number(page.url().match(/#\/models\/(\d+)$/)[1]);
-  await expect(page.locator('.detail-title')).toHaveText(name);
-  return id;
+  // The new model's page opens once the files are uploaded. Wait for its title, not
+  // only the address, which may still be the page the dialog was opened from.
+  await expect(page.locator('#modal-overlay')).not.toHaveClass(/active/, { timeout: 30000 });
+  await expect(page.locator('.detail-title')).toHaveText(name, { timeout: 30000 });
+  await expect(page).toHaveURL(/#\/models\/\d+$/);
+  return Number(page.url().match(/#\/models\/(\d+)$/)[1]);
 }
 
 /** Waits until the model page's 3D viewer has loaded its file, and checks that it shows no error. */
@@ -122,4 +129,4 @@ async function expectViewerLoaded(page, modelId) {
   expect(size && size.height).toBeGreaterThan(100);
 }
 
-module.exports = { test, expect, preparePage, expectNoBrowserErrors, toasts, modal, api, createModel, expectViewerLoaded, fixture, ADMIN, ADMIN_STATE, BASE_URL, PORT };
+module.exports = { test, expect, preparePage, selectCard, expectNoBrowserErrors, toasts, modal, api, createModel, expectViewerLoaded, fixture, ADMIN, ADMIN_STATE, BASE_URL, PORT };

@@ -3,7 +3,7 @@
 // collection buttons for making collections private and deleting them.
 const AdmZip = require('adm-zip');
 const fs = require('fs');
-const { test, expect, expectNoBrowserErrors, toasts, modal, api, createModel, expectViewerLoaded } = require('./support/test');
+const { test, expect, expectNoBrowserErrors, selectCard, toasts, modal, api, createModel, expectViewerLoaded } = require('./support/test');
 
 async function createCollection(page, name, description = '') {
   await page.goto('/#/collections');
@@ -91,7 +91,7 @@ test("a model card's Add to collection button adds it, and the collection's bulk
   await expect(inCollection).toBeVisible();
 
   // Select it and use Remove from Collection on the bulk bar.
-  await inCollection.locator('.model-card-checkbox').click();
+  await selectCard(inCollection);
   await expect(page.locator('#collection-models-bulk-bar')).toBeVisible();
   page.once('dialog', d => d.accept());
   await page.locator('#collection-models-bulk-bar').getByRole('button', { name: 'Remove from Collection' }).click();
@@ -111,8 +111,8 @@ test('the Collections bulk bar makes collections private and deletes them', asyn
 
   const cardOne = page.locator(`#collections-grid .collection-card[data-collection-id="${one}"]`);
   const cardTwo = page.locator(`#collections-grid .collection-card[data-collection-id="${two}"]`);
-  await cardOne.locator('.model-card-checkbox').click();
-  await cardTwo.locator('.model-card-checkbox').click();
+  await selectCard(cardOne);
+  await selectCard(cardTwo);
   const bar = page.locator('#collections-bulk-bar');
   await expect(bar).toContainText('2 collections selected');
 
@@ -125,8 +125,8 @@ test('the Collections bulk bar makes collections private and deletes them', asyn
 
   // The selection is cleared after a change; select both again to delete them.
   await expect(bar).toHaveCount(0);
-  await cardOne.locator('.model-card-checkbox').click();
-  await cardTwo.locator('.model-card-checkbox').click();
+  await selectCard(cardOne);
+  await selectCard(cardTwo);
   await expect(bar).toContainText('2 collections selected');
   page.once('dialog', d => d.accept());
   await bar.getByRole('button', { name: 'Delete' }).click();
