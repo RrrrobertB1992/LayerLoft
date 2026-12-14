@@ -389,7 +389,15 @@ async function runStaticAndUiChecks() {
       ['UI.aiSuggestPanel (ready)', () => UI.aiSuggestPanel(1, { available: true, status: 'ready', provider: 'Ollama', tags: [{ name: 'gridfinity', existing: true }, { name: 'bin', existing: false }], category: { name: 'Functional', existing: true } })],
       ['UI.aiSuggestPanel (failed)', () => UI.aiSuggestPanel(1, { available: true, status: 'failed', error: 'Ollama: not running at localhost:11434.', tags: [] })],
       ['UI.aiBulkModal', () => UI.aiBulkModal([{ id: 1, name: 'Voron <Stealthburner>' }])],
-      ['UI.aiSettingsForm', () => UI.aiSettingsForm({ suggest_new_uploads: true, providers: [{ id: 'ollama', label: 'Ollama', enabled: true }] })]
+      ['UI.aiSettingsForm', () => UI.aiSettingsForm({ suggest_new_uploads: true, providers: [{ id: 'ollama', label: 'Ollama', enabled: true }] })],
+      ['UI.aiSettingsForm (every provider)', () => UI.aiSettingsForm({ suggest_new_uploads: false, providers: [
+        { id: 'groq', label: 'Groq', enabled: true, model: 'm', default_model: 'm', needs_key: true, has_key: true, key_hint: '••••••••8e7d' },
+        { id: 'ollama', label: 'Ollama', enabled: false, model: 'llava', default_model: 'llava', needs_key: false, url: 'http://localhost:11434' },
+        { id: 'gemini', label: 'Gemini', enabled: false, model: 'x', default_model: 'gemini-2.5-flash', needs_key: true, has_key: false },
+        { id: 'openrouter', label: 'OpenRouter', enabled: false, model: 'a:free', default_model: 'a:free', needs_key: true, has_key: false }] })],
+      ['UI.aiTestResult (works)', () => UI.aiTestResult({ ok: true, label: 'Ollama', seconds: 1.2, tags: ['a', '<b>'], category: 'C', message: '' }, true)],
+      ['UI.aiTestResult (after a failure)', () => UI.aiTestResult({ ok: true, label: 'Ollama', seconds: 1.2, tags: ['a'], category: null, message: 'Groq: no API key.' }, false)],
+      ['UI.aiTestResult (failed)', () => UI.aiTestResult({ ok: false, failures: [{ label: 'Groq', reason: 'no API key' }], message: 'No AI provider could suggest tags. Groq: no API key.' }, true)]
     ];
 
     for (const [label, fn] of renders) {
@@ -5759,6 +5767,75 @@ async function runAiTests() {
       assert(th.status === 200, `Thumbnail upload failed: ${JSON.stringify(th.data)}`);
       await waitFor(async () => (await api(`/api/ai/models/${noPic}/suggestions`)).data.status === 'ready', 'suggestions after the picture');
       await api('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: false, providers: { ollama: { enabled: false } } } });
+    });
+
+    await check('AI settings: a saved key is shown only masked, can be replaced and removed, and is never sent back in full', async () => {
+      const SHORT = 'gsk_short1';
+      let r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: SECRET }, groq: { api_key: SHORT } } } });
+      assert(r.status === 200, `Saving keys failed: ${JSON.stringify(r.data)}`);
+      const gem = () => r.data.providers.find(p => p.id === 'gemini');
+      const grq = () => r.data.providers.find(p => p.id === 'groq');
+      assert(gem().has_key && gem().key_hint === '\u2022'.repeat(8) + SECRET.slice(-4), `Expected the masked Gemini key, got ${gem().key_hint}`);
+      assert(grq().has_key && grq().key_hint === '\u2022'.repeat(8), `A short key should show no characters, got ${grq().key_hint}`);
+      r = await api('/api/ai/settings');
+      assert(!JSON.stringify(r.data).includes(SECRET) && !JSON.stringify(r.data).includes(SHORT), 'A key was sent back');
+      // An empty key field keeps the saved key.
+      r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: '', enabled: false } } } });
+      assert(gem().key_hint.endsWith(SECRET.slice(-4)), 'An empty key field should keep the saved key');
+      r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: 'AIzaREPLACED_KEY_000000wxyz' } } } });
+      assert(gem().key_hint.endsWith('wxyz'), `The key should be replaced, got ${gem().key_hint}`);
+      r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { remove_key: true }, groq: { remove_key: true } } } });
+      assert(!gem().has_key && !grq().has_key && gem().key_hint === undefined, `Keys should be removed: ${JSON.stringify(r.data)}`);
+    });
+
+    await check('AI settings: Test tries the form\'s values without saving them, sends nothing from the library, and gives one message for every provider', async () => {
+      const dead = await closedPort();
+      const before = (await api('/api/ai/settings')).data;
+      const calls = ollama.requests.length;
+      let r = await api('/api/ai/test', { method: 'POST', body: { only: 'ollama', providers: { ollama: { enabled: false, url: ollama.url, model: 'llava-test' } } } });
+      assert(r.status === 200 && r.data.ok === true && r.data.label === 'Ollama' && r.data.tags.length > 0, `Ollama test should work: ${JSON.stringify(r.data)}`);
+      assert(ollama.requests.length === calls + 1, 'The test should ask Ollama once');
+      const sent = ollama.requests[ollama.requests.length - 1].body;
+      assert(sent.model === 'llava-test' && sent.messages[0].content.includes('Test cube'), 'The test should use the model in the form and the made-up name');
+      assert(!/AI Bin|AI Fail|gridfinity|Organizers/.test(sent.messages[0].content), 'The test should send nothing from the library');
+      assert(Array.isArray(sent.messages[0].images) && sent.messages[0].images[0] === fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'logo-icon-64.png')).toString('base64'), 'The test should send the LayerLoft logo');
+      const after = (await api('/api/ai/settings')).data;
+      assert(JSON.stringify(after) === JSON.stringify(before), `Testing should not save anything: ${JSON.stringify(after)}`);
+
+      r = await api('/api/ai/test', { method: 'POST', body: { only: 'ollama', providers: { ollama: { url: `http://127.0.0.1:${dead}` } } } });
+      assert(r.status === 200 && r.data.ok === false && r.data.failures.length === 1 && r.data.failures[0].reason === `not running at 127.0.0.1:${dead}`, `Expected Ollama to fail: ${JSON.stringify(r.data)}`);
+
+      // Every provider in the form's order; Groq has no key, so nothing goes over the internet.
+      r = await api('/api/ai/test', { method: 'POST', body: { order: ['groq', 'ollama', 'gemini', 'openrouter'], providers: { groq: { enabled: true }, ollama: { enabled: true, url: `http://127.0.0.1:${dead}` }, gemini: { enabled: false }, openrouter: { enabled: false } } } });
+      assert(r.data.ok === false && r.data.message === `No AI provider could suggest tags. Groq: no API key. Ollama: not running at 127.0.0.1:${dead}.`, `Unexpected combined message: ${r.data.message}`);
+      r = await api('/api/ai/test', { method: 'POST', body: { order: ['groq', 'ollama'], providers: { groq: { enabled: true }, ollama: { enabled: true, url: ollama.url } } } });
+      assert(r.data.ok === true && r.data.label === 'Ollama' && r.data.message === 'Groq: no API key.', `Ollama should answer after Groq fails: ${JSON.stringify(r.data)}`);
+      r = await api('/api/ai/test', { method: 'POST', body: { providers: { ollama: { enabled: false }, gemini: { enabled: false }, groq: { enabled: false }, openrouter: { enabled: false } } } });
+      assert(r.data.ok === false && /No AI provider is turned on/.test(r.data.message), `Expected "none turned on": ${JSON.stringify(r.data)}`);
+
+      for (const [body, re] of [[{ only: 'paidai' }, /Unknown/], [{ only: 'openrouter', providers: { openrouter: { model: 'openai/gpt-4o' } } }, /free models/], [{ only: 'groq', providers: { groq: { api_key: 'two words' } } }, /API key/]]) {
+        const bad = await api('/api/ai/test', { method: 'POST', body });
+        assert(bad.status === 400 && re.test(bad.data.error), `Expected 400 ${re} for ${JSON.stringify(body)}, got ${bad.status} ${JSON.stringify(bad.data)}`);
+      }
+      assert((await asUploader('/api/ai/test', { method: 'POST', body: { only: 'ollama' } })).status === 403, 'A non-admin should not run AI tests');
+      assert(ollama.requests.length === calls + 2, 'Only the two working Ollama tests should reach Ollama');
+    });
+
+    await check('AI settings: keys stay out of the logs, the backup a non-admin can get, and meta.json', async () => {
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: SECRET } } } });
+      const dead = await closedPort();
+      await api('/api/ai/test', { method: 'POST', body: { providers: { ollama: { enabled: true, url: `http://127.0.0.1:${dead}` } } } });
+      const id = await makeModel('AI Meta', [['m.stl', makeStl('ai-meta')]]);
+      const logs = await api('/api/system/logs');
+      assert(logs.status === 200 && !JSON.stringify(logs.data).includes(SECRET), 'An API key is in the system logs');
+      assert(!server.logs().includes(SECRET), 'An API key was written to the server log');
+      const backup = await asUploader('/api/system/backup');
+      assert(backup.status === 403, `A non-admin should not download the backup, got ${backup.status}`);
+      const meta = await api(`/api/store/models/${id}/meta`);
+      assert(meta.status === 200, `Could not read meta.json (${meta.status}): ${JSON.stringify(meta.data)}`);
+      const metaText = JSON.stringify(meta.data);
+      assert(!metaText.includes(SECRET) && !/ai_|api_key/i.test(metaText), `meta.json holds AI settings: ${metaText}`);
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { remove_key: true } } } });
     });
 
   } catch (e) {

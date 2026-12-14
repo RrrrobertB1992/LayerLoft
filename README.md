@@ -227,7 +227,14 @@ LayerLoft can ask an AI that looks at pictures for tags and a category for a mod
 - Select several models on the Models page and press **Suggest tags** to get suggestions for each of them, one after another.
 - **Settings > AI > Suggest tags for new uploads** (off by default): new uploads get suggestions once they have a picture, ready on their page. They are never added by themselves.
 - Free online providers may use what is sent to them (pictures, names, descriptions) to train their models. Ollama keeps everything on your computer.
-- Providers are set up by an admin through `PUT /api/ai/settings`, for example `{"providers": {"ollama": {"enabled": true, "url": "http://localhost:11434", "model": "llava"}}}`. API keys are saved on the server and are never sent back by any settings answer.
+- An admin sets the providers up in **Settings > AI**: turn each one on or off, drag them (or use the arrows) into the order they are tried in, set the Ollama address and the model each one uses, and paste the API keys. Keys are saved on the server, shown only masked (the last 4 characters at most), and can be replaced or removed; they are never sent back in full and never written to the logs. **Test** tries one provider with what is in the form, and **Try them in order** tries every provider that is on and shows the one message for all of them. A test sends only a made-up name and the LayerLoft logo.
+
+Setting up a provider (all free, none needs a payment method):
+
+- **Ollama**: install it from [ollama.com](https://ollama.com) on the computer that runs LayerLoft (or one it can reach), then get a model that can look at pictures, for example `ollama pull llava` or `ollama pull qwen2.5vl`. The address is usually `http://localhost:11434`.
+- **Google Gemini**: get a free API key in [Google AI Studio](https://aistudio.google.com/apikey). Use a key from a project without billing: a key from a Google Cloud project with billing turned on can be charged.
+- **Groq**: get a free API key at [console.groq.com](https://console.groq.com/keys).
+- **OpenRouter**: get a free API key at [openrouter.ai](https://openrouter.ai/settings/keys). Only free models, whose names end in `:free`, can be used.
 
 ### Folders view
 

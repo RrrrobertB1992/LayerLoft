@@ -1,6 +1,7 @@
 /* ─── AI tag suggestions (issue #60) ─────────────────────────────────────
    The "Suggest tags" button on a model's page and for selected models, the
-   suggestion chips, and the AI section of Settings. The AI itself is called by
+   suggestion chips, and the AI section of Settings (providers, keys, order and
+   tests: issue #61). The AI itself is called by
    the server (/api/ai), so no API key ever reaches the browser. Nothing is given
    to a model until a suggestion is accepted here. */
 
@@ -12,7 +13,8 @@ Object.assign(API, {
   suggestTags(modelId) { return this.request(`/api/ai/models/${modelId}/suggestions`, { method: 'POST' }); },
   acceptAiSuggestion(modelId, data) { return this.request(`/api/ai/models/${modelId}/suggestions/accept`, { method: 'POST', body: JSON.stringify(data) }); },
   ignoreAiSuggestion(modelId, data) { return this.request(`/api/ai/models/${modelId}/suggestions/ignore`, { method: 'POST', body: JSON.stringify(data) }); },
-  clearAiSuggestions(modelId) { return this.request(`/api/ai/models/${modelId}/suggestions`, { method: 'DELETE' }); }
+  clearAiSuggestions(modelId) { return this.request(`/api/ai/models/${modelId}/suggestions`, { method: 'DELETE' }); },
+  testAi(data) { return this.request('/api/ai/test', { method: 'POST', body: JSON.stringify(data) }); }
 });
 
 Object.assign(UI, {
@@ -94,7 +96,7 @@ Object.assign(UI, {
   aiSettingsForm(settings) {
     const on = (settings.providers || []).filter(p => p.enabled).map(p => p.label);
     return `
-      <div style="display:flex;flex-direction:column;gap:16px">
+      <div id="ai-settings" style="display:flex;flex-direction:column;gap:18px">
         <label class="toggle-card">
           <div class="toggle-card-main">
             <div class="toggle-card-icon">${this.aiIcon(18)}</div>
@@ -106,10 +108,107 @@ Object.assign(UI, {
           <input type="checkbox" id="ai-suggest-new-uploads" ${settings.suggest_new_uploads ? 'checked' : ''} onchange="App.handleToggleAiNewUploads(this.checked)">
           <span class="toggle-switch"></span>
         </label>
+        <div id="ai-training-note" style="padding:10px 14px;border:1px solid var(--border);border-left:3px solid var(--accent-cyan);border-radius:8px;font-size:.85rem;color:var(--text-secondary);line-height:1.5">
+          <strong style="color:var(--text-primary)">What is sent, and where.</strong> To suggest tags, LayerLoft sends a model's picture, name and description to the AI provider.
+          Free online providers (Gemini, Groq, OpenRouter) may use what is sent to them to train their AI models.
+          Ollama runs on your own computer and keeps everything on it. Nothing is sent anywhere until you turn a provider on.
+        </div>
+        <div>
+          <div style="font-weight:600;margin-bottom:4px">Providers</div>
+          <div style="font-size:.85rem;color:var(--text-secondary);margin-bottom:10px">Providers that are turned on are tried from the top down: when one fails, the next one is asked. Drag a provider by its handle, or use the arrows, to change the order. Every provider here is free; none needs a payment method.</div>
+          <div id="ai-provider-list" style="display:flex;flex-direction:column;gap:10px">
+            ${(settings.providers || []).map((p, i) => this.aiProviderRow(p, i)).join('')}
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="btn btn-primary btn-sm" id="ai-save-btn" onclick="App.saveAiSettingsForm()">Save AI settings</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="ai-test-all-btn" onclick="App.testAiProviders()">Try them in order</button>
+          <span style="font-size:.75rem;color:var(--text-muted)">Tests use what is in the form, saved or not, and send only a made-up name and the LayerLoft logo.</span>
+        </div>
+        <div id="ai-test-all-result" class="ai-test-result" style="font-size:.85rem;display:none"></div>
         <div id="ai-provider-summary" style="font-size:.85rem;color:var(--text-secondary)">
           ${on.length ? `AI providers turned on, tried in this order: ${this.esc(on.join(', '))}.` : 'No AI provider is turned on, so nothing is sent anywhere and the Suggest tags buttons are hidden.'}
         </div>
       </div>`;
+  },
+
+  /** How to set up each provider, for its row in Settings > AI. */
+  aiProviderHelp(id) {
+    const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-cyan)">${text}</a>`;
+    switch (id) {
+      case 'ollama':
+        return `Runs on your own computer, so nothing leaves it. Install it from ${link('https://ollama.com', 'ollama.com')}, then get a model that can look at pictures, for example <code>ollama pull llava</code> or <code>ollama pull qwen2.5vl</code>.`;
+      case 'gemini':
+        return `Get a free API key in ${link('https://aistudio.google.com/apikey', 'Google AI Studio')}. Use a key from a project without billing: a key from a Google Cloud project with billing turned on can be charged.`;
+      case 'groq':
+        return `Get a free API key at ${link('https://console.groq.com/keys', 'console.groq.com')}.`;
+      case 'openrouter':
+        return `Get a free API key at ${link('https://openrouter.ai/settings/keys', 'openrouter.ai')}. Only free models can be used: their names end in <code>:free</code>.`;
+      default:
+        return '';
+    }
+  },
+
+  /** A saved key, shown only as its hint, with a button to remove it. */
+  aiKeyState(p) {
+    if (!p.has_key) return '<span style="color:var(--text-muted)">No key saved.</span>';
+    return `Saved key: <code class="ai-key-hint">${this.esc(p.key_hint || '••••••••')}</code>
+      <button type="button" class="btn btn-ghost btn-xs ai-remove-key" onclick="App.removeAiKey('${p.id}')" style="color:var(--accent-pink, #ec4899)">Remove key</button>`;
+  },
+
+  /** One provider in Settings > AI. */
+  aiProviderRow(p, index) {
+    const id = this.esc(p.id);
+    const label = this.esc(p.label);
+    const field = 'width:100%;padding:7px 10px;font-size:.85rem';
+    return `
+      <div class="ai-provider-row" data-provider="${id}" style="padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-secondary)">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="ai-drag-handle" draggable="true" title="Drag to change the order" aria-hidden="true" style="cursor:grab;user-select:none;color:var(--text-muted);font-size:1.1rem;line-height:1;padding:2px 4px">⋮⋮</span>
+          <span class="ai-provider-pos" style="font-size:.75rem;color:var(--text-muted);min-width:1.2em">${index + 1}.</span>
+          <strong class="ai-provider-name">${label}</strong>
+          <span style="font-size:.75rem;color:var(--text-muted)">${p.needs_key ? 'online, free tier' : 'on this computer'}</span>
+          <span style="flex:1"></span>
+          <button type="button" class="btn btn-ghost btn-xs ai-move-up" aria-label="Move ${label} up" title="Move up" onclick="App.moveAiProvider('${id}', -1)">↑</button>
+          <button type="button" class="btn btn-ghost btn-xs ai-move-down" aria-label="Move ${label} down" title="Move down" onclick="App.moveAiProvider('${id}', 1)">↓</button>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:.85rem;cursor:pointer">
+            <input type="checkbox" class="ai-provider-enabled" id="ai-${id}-enabled" ${p.enabled ? 'checked' : ''}> On
+          </label>
+        </div>
+        <div class="ai-provider-help" style="font-size:.78rem;color:var(--text-secondary);margin:8px 0 10px;line-height:1.5">${this.aiProviderHelp(p.id)}</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+          ${p.id === 'ollama' ? `
+          <label style="font-size:.78rem;color:var(--text-secondary)">Address
+            <input type="text" class="form-input" id="ai-ollama-url" value="${this.esc(p.url || '')}" placeholder="http://localhost:11434" autocomplete="off" spellcheck="false" style="${field}">
+          </label>` : ''}
+          <label style="font-size:.78rem;color:var(--text-secondary)">Model
+            <input type="text" class="form-input" id="ai-${id}-model" value="${this.esc(p.model && p.model !== p.default_model ? p.model : '')}" placeholder="${this.esc(p.default_model || '')}" autocomplete="off" spellcheck="false" style="${field}">
+          </label>
+          ${p.needs_key ? `
+          <label style="font-size:.78rem;color:var(--text-secondary)">API key
+            <input type="password" class="form-input" id="ai-${id}-key" value="" placeholder="${p.has_key ? 'Type a new key to replace the saved one' : 'Paste your API key'}" autocomplete="new-password" spellcheck="false" style="${field}">
+            <div class="ai-key-state" id="ai-${id}-key-state" style="margin-top:4px;font-size:.75rem;color:var(--text-secondary)">${this.aiKeyState(p)}</div>
+          </label>` : ''}
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap">
+          <button type="button" class="btn btn-secondary btn-xs ai-test-btn" id="ai-test-${id}" onclick="App.testAiProvider('${id}')">Test</button>
+          <span class="ai-test-result" id="ai-test-${id}-result" style="font-size:.8rem"></span>
+        </div>
+      </div>`;
+  },
+
+  /** What a test found, for a provider's row or for "Try them in order". */
+  aiTestResult(r, single) {
+    const ok = 'color:var(--success, #10b981)';
+    const bad = 'color:var(--accent-pink, #ec4899)';
+    if (r.ok) {
+      const tags = (r.tags || []).join(', ');
+      const answered = `${single ? 'Works' : `${this.esc(r.label)} answered`}: ${this.esc(String(r.seconds))} s, suggested ${this.esc(tags)}${r.category ? ` and the category ${this.esc(r.category)}` : ''}.`;
+      const before = !single && r.message ? `<div style="color:var(--text-secondary);margin-top:4px">Tried first: ${this.esc(r.message)}</div>` : '';
+      return `<span class="ai-test-ok" style="${ok}">${answered}</span>${before}`;
+    }
+    const text = single && r.failures && r.failures[0] ? `Did not work: ${r.failures[0].reason}.` : (r.message || 'Did not work.');
+    return `<span class="ai-test-failed" style="${bad}">${this.esc(text)}</span>`;
   }
 });
 
@@ -277,6 +376,139 @@ Object.assign(App, {
         <div class="panel-header"><div class="panel-title">${UI.aiIcon()}AI Tag Suggestions</div></div>
         <div class="panel-body">${UI.aiSettingsForm(settings)}</div>
       </div>`;
+    this.bindAiProviderDrag();
+  },
+
+  /** Drag-to-sort for the provider rows. A row is dragged by its handle, so its fields still work as usual. */
+  bindAiProviderDrag() {
+    const list = document.getElementById('ai-provider-list');
+    if (!list) return;
+    let dragged = null;
+    list.querySelectorAll('.ai-provider-row').forEach(row => {
+      const handle = row.querySelector('.ai-drag-handle');
+      handle.addEventListener('dragstart', e => {
+        dragged = row;
+        row.style.opacity = '0.5';
+        e.dataTransfer.effectAllowed = 'move';
+        try {
+          e.dataTransfer.setData('text/plain', row.dataset.provider);
+          e.dataTransfer.setDragImage(row, 20, 20);
+        } catch (err) { /* some browsers */ }
+      });
+      handle.addEventListener('dragend', () => {
+        row.style.opacity = '';
+        dragged = null;
+        this.numberAiProviders();
+      });
+    });
+    list.addEventListener('dragover', e => {
+      if (!dragged) return;
+      e.preventDefault();
+      const over = e.target.closest && e.target.closest('.ai-provider-row');
+      if (!over || over === dragged) return;
+      const box = over.getBoundingClientRect();
+      const after = e.clientY > box.top + box.height / 2;
+      list.insertBefore(dragged, after ? over.nextSibling : over);
+    });
+    list.addEventListener('drop', e => { if (dragged) e.preventDefault(); });
+  },
+
+  numberAiProviders() {
+    document.querySelectorAll('#ai-provider-list .ai-provider-row').forEach((row, i) => {
+      const pos = row.querySelector('.ai-provider-pos');
+      if (pos) pos.textContent = `${i + 1}.`;
+    });
+  },
+
+  moveAiProvider(id, step) {
+    const list = document.getElementById('ai-provider-list');
+    const row = list && list.querySelector(`.ai-provider-row[data-provider="${id}"]`);
+    if (!row) return;
+    if (step < 0 && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
+    else if (step > 0 && row.nextElementSibling) list.insertBefore(row.nextElementSibling, row);
+    this.numberAiProviders();
+  },
+
+  /** The provider settings in the form: { order, providers }. A key is only sent when one was typed. */
+  aiFormValues() {
+    const rows = [...document.querySelectorAll('#ai-provider-list .ai-provider-row')];
+    const providers = {};
+    for (const row of rows) {
+      const id = row.dataset.provider;
+      const p = {
+        enabled: row.querySelector('.ai-provider-enabled').checked,
+        model: (row.querySelector(`#ai-${id}-model`) || {}).value || ''
+      };
+      const url = row.querySelector('#ai-ollama-url');
+      if (id === 'ollama' && url) p.url = url.value;
+      const key = row.querySelector(`#ai-${id}-key`);
+      if (key && key.value.trim()) p.api_key = key.value.trim();
+      providers[id] = p;
+    }
+    return { order: rows.map(r => r.dataset.provider), providers };
+  },
+
+  async saveAiSettingsForm() {
+    const btn = document.getElementById('ai-save-btn');
+    if (btn) btn.disabled = true;
+    try {
+      await API.saveAiSettings(this.aiFormValues());
+      this.toast('AI settings saved');
+      const content = document.getElementById('settings-content');
+      if (content) await this.renderAiSettingsTab(content);
+      this.loadAiStatus({ force: true });
+    } catch (e) {
+      this.toast(e.message || 'Failed to save the AI settings', 'error');
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  async removeAiKey(id) {
+    try {
+      const settings = await API.saveAiSettings({ providers: { [id]: { remove_key: true } } });
+      const p = (settings.providers || []).find(x => x.id === id);
+      const state = document.getElementById(`ai-${id}-key-state`);
+      if (state && p) state.innerHTML = UI.aiKeyState(p);
+      const input = document.getElementById(`ai-${id}-key`);
+      if (input) { input.value = ''; input.placeholder = 'Paste your API key'; }
+      this.toast(`${p ? p.label : id} key removed`);
+    } catch (e) {
+      this.toast(e.message || 'Failed to remove the key', 'error');
+    }
+  },
+
+  /** Tests one provider with what is in its row, saved or not. */
+  async testAiProvider(id) {
+    const btn = document.getElementById(`ai-test-${id}`);
+    const out = document.getElementById(`ai-test-${id}-result`);
+    if (!out) return;
+    if (btn) btn.disabled = true;
+    out.innerHTML = '<span style="color:var(--text-muted)">Testing…</span>';
+    try {
+      const r = await API.testAi({ ...this.aiFormValues(), only: id });
+      out.innerHTML = UI.aiTestResult(r, true);
+    } catch (e) {
+      out.innerHTML = UI.aiTestResult({ ok: false, message: e.message || 'The test failed' }, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  /** Tries the providers that are on, in the form's order, and shows the one message for all of them. */
+  async testAiProviders() {
+    const btn = document.getElementById('ai-test-all-btn');
+    const out = document.getElementById('ai-test-all-result');
+    if (!out) return;
+    if (btn) btn.disabled = true;
+    out.style.display = '';
+    out.innerHTML = '<span style="color:var(--text-muted)">Trying the providers that are on…</span>';
+    try {
+      out.innerHTML = UI.aiTestResult(await API.testAi(this.aiFormValues()), false);
+    } catch (e) {
+      out.innerHTML = UI.aiTestResult({ ok: false, message: e.message || 'The test failed' }, false);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   },
 
   async handleToggleAiNewUploads(checked) {
