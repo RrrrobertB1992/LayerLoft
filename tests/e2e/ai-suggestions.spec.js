@@ -94,6 +94,8 @@ test('Suggest tags on a model page: accepting a chip adds the tag, ignoring one 
 });
 
 test('Settings > AI: with "Suggest tags for new uploads" on, a new model gets suggestions on its page, not applied', async ({ page }) => {
+  // Making the model, waiting for its picture and then for the AI takes longer than most tests.
+  test.setTimeout(120000);
   await page.goto('/#/dashboard');
   await setAi(page, { on: true });
   try {
@@ -102,7 +104,7 @@ test('Settings > AI: with "Suggest tags for new uploads" on, a new model gets su
     await expect(content.locator('#ai-provider-summary')).toContainText('Ollama');
     const toggle = content.locator('#ai-suggest-new-uploads');
     await expect(toggle).not.toBeChecked();
-    await content.locator('label.toggle-card', { has: toggle }).click();
+    await content.locator('label.toggle-card:has(#ai-suggest-new-uploads)').click();
     await expect(toasts(page)).toContainText('Suggest tags for new uploads turned on');
     expect((await api(page, 'GET', '/api/ai/settings')).body.suggest_new_uploads).toBe(true);
 
