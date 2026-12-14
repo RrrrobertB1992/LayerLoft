@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.5 (December 14, 2026): Settings stays on the tab you're adding to
+
+- **Settings tabs ([#73](https://github.com/RrrrobertB1992/LayerLoft/pull/73)):** adding or deleting a tag or material in **Settings** jumped back to the **Categories** tab, so the change didn't show until you opened the tab again. Adding or removing a printer did the same. Settings now stays on the tab you were on (issue [#71](https://github.com/RrrrobertB1992/LayerLoft/issues/71)).
+- **Enter adds ([#73](https://github.com/RrrrobertB1992/LayerLoft/pull/73)):** pressing Enter in the **Add new ...** box for categories, tags and materials now adds the item, like the **Add** button. Before, Enter did nothing.
+
 ### 4.2.4 (December 14, 2026): Browser tests on every pull request
 
 - **Browser tests ([#69](https://github.com/RrrrobertB1992/LayerLoft/pull/69)):** every pull request now also runs browser tests (`npm run test:e2e`, with Playwright). They start LayerLoft with an empty temporary data folder and click through it in a headless Chromium: making the admin account and logging in, adding STL, 3MF, OBJ with MTL and ZIP models, the 3D viewer and card pictures, tags, categories and custom fields, search, collections and their buttons, the Folders view, every Settings tab, the backup download, a viewer account, and both restore choices. Screenshots and traces of failed tests are kept with the CI run. See `tests/e2e/README.md`.

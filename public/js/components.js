@@ -1509,7 +1509,7 @@ const UI = {
         ${listHtml ? `<div class="settings-list">${listHtml}</div>` : '<div style="color:var(--text-muted);font-size:.875rem;padding:8px 0">None yet</div>'}
         ${App.currentUser?.role === 'admin' ? `
         <div class="add-inline" style="margin-top:14px">
-          <input class="form-input" id="add-${type}-input" placeholder="Add new ${type.slice(0,-1)}...">
+          <input class="form-input" id="add-${type}-input" placeholder="Add new ${type.slice(0,-1)}..." onkeydown="if (event.key === 'Enter') { event.preventDefault(); App.addSettingsItem('${type}'); }">
           ${colorInput}
           <button class="btn btn-primary btn-sm" onclick="App.addSettingsItem('${type}')">Add</button>
         </div>` : ''}

@@ -1,4 +1,5 @@
-// Settings: every tab opens without errors, tags can be added, and the
+// Settings: every tab opens without errors, tags, materials and printers can be
+// added and deleted without leaving their tab, and the
 // Database Backup download is a ZIP with the database in it.
 const AdmZip = require('adm-zip');
 const fs = require('fs');
@@ -21,14 +22,51 @@ test('every Settings tab opens and shows its content', async ({ page }) => {
   expectNoBrowserErrors(page);
 });
 
-test('add a tag in Settings', async ({ page }) => {
+// Adding or deleting stays on the same tab, so the change shows at once (issue #71).
+test('adding and deleting tags, materials and printers stays on their tab', async ({ page }) => {
+  const content = page.locator('#settings-content');
+  const activeTab = page.locator('.settings-nav-btn.active');
+  page.on('dialog', d => d.accept());
+
+  // A tag, added with Enter, then deleted.
   await page.goto('/#/settings?tab=tags');
   await expect(page.locator('#add-tags-input')).toBeVisible();
   await page.locator('#add-tags-input').fill('e2e-settings-tag');
-  await page.locator('.add-inline').getByRole('button', { name: 'Add' }).click();
+  await page.locator('#add-tags-input').press('Enter');
   await expect(toasts(page)).toContainText('tag added');
-  await page.locator('.settings-nav-btn[data-tab="tags"]').click();
-  await expect(page.locator('#settings-content .settings-item-name', { hasText: 'e2e-settings-tag' })).toBeVisible();
+  await expect(activeTab).toHaveAttribute('data-tab', 'tags');
+  const tagRow = content.locator('.settings-item', { hasText: 'e2e-settings-tag' });
+  await expect(tagRow).toBeVisible();
+  await tagRow.locator('button').click();
+  await expect(toasts(page)).toContainText('tag deleted');
+  await expect(activeTab).toHaveAttribute('data-tab', 'tags');
+  await expect(content.locator('#add-tags-input')).toBeVisible();
+  await expect(tagRow).toHaveCount(0);
+
+  // A material, added with the Add button.
+  await page.locator('.settings-nav-btn[data-tab="materials"]').click();
+  await expect(page.locator('#add-materials-input')).toBeVisible();
+  await page.locator('#add-materials-input').fill('E2E-MAT');
+  await content.locator('.add-inline').getByRole('button', { name: 'Add' }).click();
+  await expect(toasts(page)).toContainText('material added');
+  await expect(activeTab).toHaveAttribute('data-tab', 'materials');
+  await expect(content.locator('.settings-item-name', { hasText: 'E2E-MAT' })).toBeVisible();
+
+  // A printer, added and removed. Nothing connects to it until the page is loaded again.
+  await page.locator('.settings-nav-btn[data-tab="printers"]').click();
+  const form = content.locator('form');
+  await expect(form).toBeVisible();
+  await form.locator('input[name="name"]').fill('E2E Printer');
+  await form.locator('input[name="url"]').fill('http://127.0.0.1:9');
+  await form.getByRole('button', { name: 'Add Printer' }).click();
+  await expect(toasts(page)).toContainText('Printer added');
+  await expect(activeTab).toHaveAttribute('data-tab', 'printers');
+  const printerRow = content.locator('.settings-item', { hasText: 'E2E Printer' });
+  await expect(printerRow).toBeVisible();
+  await printerRow.getByRole('button', { name: 'Delete' }).click();
+  await expect(toasts(page)).toContainText('Printer removed');
+  await expect(activeTab).toHaveAttribute('data-tab', 'printers');
+  await expect(printerRow).toHaveCount(0);
   expectNoBrowserErrors(page);
 });
 

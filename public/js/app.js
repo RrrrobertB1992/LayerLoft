@@ -1739,7 +1739,7 @@ const App = {
       printers.push(newPrinter);
       await API.saveSystemSettings({ printers: JSON.stringify(printers) });
       this.toast('Printer added');
-      this.renderSettings();
+      this.renderSettings('printers');
     } catch(err) { this.toast(err.message, 'error'); }
   },
 
@@ -1752,7 +1752,7 @@ const App = {
       printers = printers.filter(p => p.id !== id);
       await API.saveSystemSettings({ printers: JSON.stringify(printers) });
       this.toast('Printer removed');
-      this.renderSettings();
+      this.renderSettings('printers');
     } catch(err) { this.toast(err.message, 'error'); }
   },
 
@@ -3751,7 +3751,7 @@ const App = {
 
       this.toast(`${type.slice(0,-1)} added`);
       await this.loadCache();
-      this.renderSettings();
+      this.renderSettings(type);
     } catch (e) { this.toast(e.message, 'error'); }
   },
 
@@ -3764,7 +3764,7 @@ const App = {
 
       this.toast(`${type.slice(0,-1)} deleted`);
       await this.loadCache();
-      this.renderSettings();
+      this.renderSettings(type);
     } catch (e) { this.toast(e.message, 'error'); }
   },
 
