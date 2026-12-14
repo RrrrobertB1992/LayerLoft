@@ -17,7 +17,9 @@ router.post('/register', authLimiter, async (req, res) => {
     }
     
     const userCount = get('SELECT COUNT(*) as count FROM users').count;
-    let role = 'user';
+    // New accounts are uploaders, like OIDC accounts (oidc_default_role). The very
+    // first account becomes the admin below.
+    let role = 'uploader';
 
     // If there are existing users, require a valid invite token unless open registration is enabled
     if (userCount > 0) {
