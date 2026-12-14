@@ -297,9 +297,11 @@ async function runStaticAndUiChecks() {
   const apiCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/api.js'), 'utf8');
   const compCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
   const appCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
+  // AI tag suggestions (#60) add their own API calls, templates and handlers.
+  const aiCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/ai-tags.js'), 'utf8');
 
   vm.createContext(sandbox);
-  vm.runInContext(`${apiCode}\n${compCode}\n${appCode}\nthis.__API = API; this.__UI = UI; this.__App = App;`, sandbox);
+  vm.runInContext(`${apiCode}\n${compCode}\n${appCode}\n${aiCode}\nthis.__API = API; this.__UI = UI; this.__App = App;`, sandbox);
 
   const { __API: API, __UI: UI, __App: App } = sandbox;
   App.currentUser = { id: 1, username: 'admin', email: 'admin@example.com', role: 'admin' };
@@ -380,7 +382,14 @@ async function runStaticAndUiChecks() {
       ['UI.securitySettingsForm', () => UI.securitySettingsForm({ private_instance: 'false', open_registration: 'false' })],
       ['UI.maintenanceSettingsForm', () => UI.maintenanceSettingsForm()],
       ['UI.loginForm', () => UI.loginForm(true, { oidc_enabled: true, oidc_button_label: 'SSO Login' })],
-      ['UI.pagination', () => UI.pagination(5, 2)]
+      ['UI.pagination', () => UI.pagination(5, 2)],
+      ['UI.aiSuggestSlot', () => UI.aiSuggestSlot(mockModel)],
+      ['UI.aiSuggestPanel (nothing yet)', () => UI.aiSuggestPanel(1, { available: true, status: null, tags: [] })],
+      ['UI.aiSuggestPanel (waiting)', () => UI.aiSuggestPanel(1, { available: true, status: 'waiting', tags: [] })],
+      ['UI.aiSuggestPanel (ready)', () => UI.aiSuggestPanel(1, { available: true, status: 'ready', provider: 'Ollama', tags: [{ name: 'gridfinity', existing: true }, { name: 'bin', existing: false }], category: { name: 'Functional', existing: true } })],
+      ['UI.aiSuggestPanel (failed)', () => UI.aiSuggestPanel(1, { available: true, status: 'failed', error: 'Ollama: not running at localhost:11434.', tags: [] })],
+      ['UI.aiBulkModal', () => UI.aiBulkModal([{ id: 1, name: 'Voron <Stealthburner>' }])],
+      ['UI.aiSettingsForm', () => UI.aiSettingsForm({ suggest_new_uploads: true, providers: [{ id: 'ollama', label: 'Ollama', enabled: true }] })]
     ];
 
     for (const [label, fn] of renders) {
@@ -393,7 +402,8 @@ async function runStaticAndUiChecks() {
     const htmlSources = [
       fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8'),
       compCode,
-      appCode
+      appCode,
+      aiCode
     ].join('\n');
 
     const handlerRegex = /\bApp\.([a-zA-Z0-9_]+)\s*\(/g;
@@ -412,7 +422,7 @@ async function runStaticAndUiChecks() {
     const missing = new Set();
     const re = /\bUI\.([a-zA-Z0-9_]+)\s*\(/g;
     let m;
-    for (const src of [appCode, compCode]) {
+    for (const src of [appCode, compCode, aiCode]) {
       while ((m = re.exec(src)) !== null) {
         if (typeof UI[m[1]] !== 'function') missing.add(`UI.${m[1]}`);
       }
@@ -878,7 +888,7 @@ async function runStaticAndUiChecks() {
   });
 
     await check('Every API.* method called in app.js & components.js exists on API in api.js', () => {
-    const frontendSources = `${compCode}\n${appCode}`;
+    const frontendSources = `${compCode}\n${appCode}\n${aiCode}`;
     const apiCallRegex = /\bAPI\.([a-zA-Z0-9_]+)\s*\(/g;
     const missingApi = new Set();
     let m;
@@ -1594,7 +1604,10 @@ async function runMigrationTests() {
   }
 
   await check('Migrations: numbers are unique, start at 1 and have no gaps', () => {
-    const versions = MIGRATIONS.map(m => m.version).sort((a, b) => a - b);
+    // A number another feature of the same release took on its own branch counts as
+    // used (RESERVED_VERSIONS), so the release has no gap once both are merged.
+    const reserved = (migrationsMod.RESERVED_VERSIONS || []).filter(v => !MIGRATIONS.some(m => m.version === v));
+    const versions = [...MIGRATIONS.map(m => m.version), ...reserved].sort((a, b) => a - b);
     versions.forEach((v, i) => assert(v === i + 1, `Expected migration ${i + 1}, found ${v}`));
     MIGRATIONS.forEach(m => assert(typeof m.name === 'string' && m.name && typeof m.up === 'function', `Migration ${m.version} needs a name and an up() function`));
   });
@@ -1683,6 +1696,25 @@ async function runMigrationTests() {
     assert(thumb(extracted) === 'thumbs/thumb_1765600000000_ab12cd.png', `The picture a slicer saved in a 3MF should be kept, got ${thumb(extracted)}`);
     assert(thumb(ownImage) === '1765600000000-00000000000000bb.png', `An image of the model's own files should be kept, got ${thumb(ownImage)}`);
     assert(count(db, "SELECT COUNT(*) FROM models WHERE name='Legacy Wrench'") === 1, 'The legacy model should be untouched');
+  });
+
+  await check('Migrations: migration 8 adds the AI suggestions table, keeps every model, and a deleted model takes its suggestions along', () => {
+    const db = buildLegacyDb();
+    runMigrations(db, { migrations: MIGRATIONS.filter(m => m.version < 8) });
+    const modelsBefore = db.exec('SELECT id, name, description, category_id FROM models ORDER BY id')[0].values;
+    const result = runMigrations(db);
+    assert(result.applied.includes(8), `Migration 8 should run, ran ${result.applied.join(',')}`);
+    assert(JSON.stringify(db.exec('SELECT id, name, description, category_id FROM models ORDER BY id')[0].values) === JSON.stringify(modelsBefore), 'Models changed during migration 8');
+    for (const col of ['model_id', 'status', 'tags', 'category', 'provider', 'error', 'created_at', 'updated_at']) {
+      assert(tableColumns(db, 'ai_suggestions').includes(col), `ai_suggestions.${col} missing`);
+    }
+    assert(count(db, 'SELECT COUNT(*) FROM ai_suggestions') === 0, 'No suggestions should exist after the migration');
+    db.run('PRAGMA foreign_keys = ON');
+    db.run(`INSERT INTO ai_suggestions (model_id, status, tags) VALUES (1, 'ready', '["wrench"]')`);
+    assert(count(db, "SELECT COUNT(*) FROM ai_suggestions WHERE model_id = 1 AND status = 'ready'") === 1, 'A suggestion row should be stored');
+    assert(count(db, "SELECT COUNT(*) FROM model_tags WHERE model_id = 1") === 1, 'Storing a suggestion must not tag the model');
+    db.run('DELETE FROM models WHERE id = 1');
+    assert(count(db, 'SELECT COUNT(*) FROM ai_suggestions') === 0, 'Deleting a model should delete its suggestions');
   });
 
   await check('Migrations: a failing migration is rolled back, recorded nowhere, and stops later ones', () => {
@@ -5142,6 +5174,330 @@ async function runE2ETests() {
   }
 }
 
+// ─── AI TAG SUGGESTIONS (#60) ───────────────────────────────────────────────
+
+/**
+ * A stand-in for the AI providers, on a free local port: Ollama's /api/chat, Gemini's
+ * generateContent and the OpenAI-style /chat/completions of Groq and OpenRouter.
+ * handler(req, body) returns { status, json } or { hang: true }. Every request is kept.
+ */
+async function startMockAi(handler) {
+  const requests = [];
+  const sockets = new Set();
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', d => { raw += d; });
+    req.on('end', () => {
+      let body = null;
+      try { body = JSON.parse(raw); } catch (e) { body = raw; }
+      const entry = { method: req.method, url: req.url, headers: req.headers, body };
+      requests.push(entry);
+      const out = handler(entry) || { status: 404, json: { error: 'not found' } };
+      if (out.hang) return; // never answers
+      res.writeHead(out.status || 200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out.json));
+    });
+  });
+  server.on('connection', s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  return {
+    url, requests,
+    close: () => new Promise(r => { for (const s of sockets) s.destroy(); server.close(() => r()); })
+  };
+}
+
+/** A port nothing listens on. */
+async function closedPort() {
+  const s = http.createServer();
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const port = s.address().port;
+  await new Promise(r => s.close(r));
+  return port;
+}
+
+const ollamaAnswer = obj => ({ status: 200, json: { model: 'llava', message: { role: 'assistant', content: JSON.stringify(obj) }, done: true } });
+const openAiAnswer = obj => ({ status: 200, json: { choices: [{ message: { role: 'assistant', content: '```json\n' + JSON.stringify(obj) + '\n```' } }] } });
+const geminiAnswer = obj => ({ status: 200, json: { candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] } }] } });
+
+async function runAiTests() {
+  console.log('\n\x1b[1m[AI] Tag suggestions: providers, fallback, settings and the API\x1b[0m');
+  const ai = require('../server/utils/ai');
+
+  await check('AI: only OpenRouter models whose name ends in :free are allowed', () => {
+    assert(ai.isFreeOpenRouterModel('google/gemma-3-27b-it:free'), 'A :free model should be allowed');
+    for (const bad of ['google/gemma-3-27b-it', 'openai/gpt-4o', 'x:free ', ':free', 'a b:free', '', null]) {
+      assert(!ai.isFreeOpenRouterModel(bad), `"${bad}" should not count as a free model`);
+    }
+  });
+
+  await check('AI: answers are read with or without code fences, and tags match existing ones ignoring case', () => {
+    let p = ai.parseAnswer('Sure! ```json\n{"tags": ["Gridfinity", " #storage bin ", "gridfinity", "<b>"], "category": "Organizers"}\n``` done');
+    assert(JSON.stringify(p.tags) === JSON.stringify(['Gridfinity', 'storage bin']), `Unexpected tags ${JSON.stringify(p.tags)}`);
+    assert(p.category === 'Organizers', `Unexpected category ${p.category}`);
+    p = ai.parseAnswer('{"tags": "vase, decor", "category": ["Home"]}');
+    assert(p.tags.join('|') === 'vase|decor' && p.category === 'Home', `Comma list not read: ${JSON.stringify(p)}`);
+    assert(ai.parseAnswer('no json here').tags.length === 0, 'An answer without JSON should give no tags');
+    const m = ai.matchExisting({ tags: ['GRIDFINITY', 'bin', 'Printer Part', 'new one'], category: 'tools' },
+      { existingTags: ['gridfinity', 'printer part'], existingCategories: ['Tools', 'Toys'], modelTags: ['Printer Part'], modelCategory: null });
+    assert(JSON.stringify(m.tags) === JSON.stringify([{ name: 'gridfinity', existing: true }, { name: 'bin', existing: false }, { name: 'new one', existing: false }]), `Unexpected match ${JSON.stringify(m.tags)}`);
+    assert(m.category && m.category.name === 'Tools' && m.category.existing, `Category should match "Tools", got ${JSON.stringify(m.category)}`);
+    assert(ai.matchExisting({ tags: [], category: 'Tools' }, { existingCategories: ['Tools'], modelCategory: 'tools' }).category === null, 'The category the model already has should not be suggested');
+    const prompt = ai.buildPrompt({ name: 'Cable Clip', description: 'Holds cables', existingTags: ['gridfinity'], existingCategories: ['Tools'], hasPicture: true });
+    assert(prompt.includes('Cable Clip') && prompt.includes('gridfinity') && prompt.includes('Tools') && /JSON only/.test(prompt), 'The prompt should hold the name, the existing tags and categories, and ask for JSON only');
+  });
+
+  const deadPort = await closedPort();
+  const mock = await startMockAi(({ url, body }) => {
+    const model = body && body.model;
+    if (url === '/api/chat') {
+      if (model === 'missing') return { status: 404, json: { error: `model "${model}" not found, try pulling it first` } };
+      if (model === 'slow') return { hang: true };
+      return ollamaAnswer({ tags: ['ollama tag'], category: 'Tools' });
+    }
+    if (url.startsWith('/gemini/models/')) {
+      if (url.includes('limit')) return { status: 429, json: { error: { code: 429, message: 'Resource has been exhausted (e.g. check quota).', status: 'RESOURCE_EXHAUSTED' } } };
+      return geminiAnswer({ tags: ['gemini tag'], category: 'Toys' });
+    }
+    if (url === '/groq/chat/completions') {
+      return { status: 401, json: { error: { message: `Invalid API Key ${body && body.model} gsk_SECRET_GROQ_KEY_123` } } };
+    }
+    if (url === '/openrouter/chat/completions') return openAiAnswer({ tags: ['openrouter tag', 'second'], category: 'Home' });
+    return null;
+  });
+  const endpoints = { gemini: `${mock.url}/gemini`, groq: `${mock.url}/groq`, openrouter: `${mock.url}/openrouter` };
+  const request = { prompt: 'Suggest tags', image: { mime: 'image/png', base64: TINY_PNG.toString('base64') } };
+
+  try {
+    await check('AI: providers are tried in order, the next one is used when one fails, and each gets the picture in its own format', async () => {
+      mock.requests.length = 0;
+      const providers = [
+        { id: 'ollama', enabled: true, model: 'llava', url: `http://127.0.0.1:${deadPort}` },
+        { id: 'gemini', enabled: true, model: 'gemini-limit', apiKey: 'AIzaSECRET_GEMINI_KEY_1' },
+        { id: 'groq', enabled: true, model: 'vision', apiKey: 'gsk_SECRET_GROQ_KEY_123' },
+        { id: 'openrouter', enabled: false, model: 'x/y:free', apiKey: 'sk-or-SECRET' }
+      ];
+      let err = null;
+      try { await ai.suggestWith(providers, request, { endpoints }); } catch (e) { err = e; }
+      assert(err && err.code === 'failed', `Expected every provider to fail, got ${err && err.message}`);
+      assert(err.message.includes(`Ollama: not running at 127.0.0.1:${deadPort}.`), `Missing the Ollama reason: ${err.message}`);
+      assert(err.message.includes('Gemini: daily limit or rate limit reached.'), `Missing the Gemini reason: ${err.message}`);
+      assert(err.message.includes('Groq: the API key was refused.'), `Missing the Groq reason: ${err.message}`);
+      assert(!err.message.includes('OpenRouter'), 'A provider that is turned off should not be tried');
+      assert(!/SECRET/.test(err.message), `An API key is in the error message: ${err.message}`);
+
+      providers[3].enabled = true;
+      mock.requests.length = 0;
+      const r = await ai.suggestWith(providers, request, { endpoints });
+      assert(r.provider === 'openrouter' && r.tags.join('|') === 'openrouter tag|second' && r.category === 'Home', `Expected OpenRouter's answer, got ${JSON.stringify(r)}`);
+      assert(r.failures.length === 3, `Expected the 3 earlier failures, got ${JSON.stringify(r.failures)}`);
+      const gem = mock.requests.find(q => q.url.startsWith('/gemini/'));
+      assert(gem.headers['x-goog-api-key'] === 'AIzaSECRET_GEMINI_KEY_1' && !gem.url.includes('SECRET'), 'Gemini should get its key in a header, never in the address');
+      assert(gem.body.contents[0].parts.some(p => p.inline_data && p.inline_data.mime_type === 'image/png'), 'Gemini should get the picture');
+      const or = mock.requests.find(q => q.url === '/openrouter/chat/completions');
+      assert(or.headers.authorization === 'Bearer sk-or-SECRET' && or.body.model === 'x/y:free', 'OpenRouter should get its key and the free model');
+      assert(or.body.messages[0].content.some(c => c.type === 'image_url' && c.image_url.url.startsWith('data:image/png;base64,')), 'OpenRouter should get the picture');
+    });
+
+    await check('AI: a model that is not installed, a non-free OpenRouter model, a missing key and a slow answer each give a clear reason', async () => {
+      mock.requests.length = 0;
+      let err = null;
+      try {
+        await ai.suggestWith([
+          { id: 'ollama', enabled: true, model: 'missing', url: mock.url },
+          { id: 'ollama', label: 'Ollama (slow)', enabled: true, model: 'slow', url: mock.url },
+          { id: 'openrouter', enabled: true, model: 'openai/gpt-4o', apiKey: 'sk-or-SECRET' },
+          { id: 'groq', enabled: true, model: 'vision', apiKey: '' }
+        ], request, { endpoints, timeouts: { ollama: 300 } });
+      } catch (e) { err = e; }
+      assert(err, 'Expected an error');
+      assert(err.message.includes('Ollama: the model "missing" is not installed (run: ollama pull missing).'), err.message);
+      assert(err.message.includes('Ollama (slow): no answer within 1 seconds.'), err.message);
+      assert(err.message.includes('OpenRouter: only free models can be used'), err.message);
+      assert(err.message.includes('Groq: no API key.'), err.message);
+      assert(!mock.requests.some(q => q.url.startsWith('/openrouter') || q.url.startsWith('/groq')), 'Nothing should be sent for a non-free model or without a key');
+      let none = null;
+      try { await ai.suggestWith([{ id: 'ollama', enabled: false, model: 'llava', url: mock.url }], request, { endpoints }); } catch (e) { none = e; }
+      assert(none && none.code === 'none' && /No AI provider is turned on/.test(none.message), `Expected "none turned on", got ${none && none.message}`);
+    });
+  } finally {
+    await mock.close();
+  }
+
+  // ─── Through the server ───
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-ai-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  let answer = { tags: ['GRIDFINITY', 'storage bin'], category: 'organizers' };
+  const ollama = await startMockAi(({ url }) => (url === '/api/chat' ? ollamaAnswer(answer) : null));
+  const server = await startTestServer({ dataDir, libDir, port: 3493 });
+  const SECRET = 'AIzaTEST_SECRET_KEY_9f8e7d';
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const reg = await fetch(`${server.baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'ai_admin', email: 'ai@test.local', password: 'Password123!' }) });
+    assert(reg.status === 201 || reg.status === 200, `Register failed (${reg.status})`);
+    const admin = await loginSession(server.baseUrl, 'ai_admin', 'Password123!');
+    const api = (endpoint, opts) => sessionFetch(server.baseUrl, admin, endpoint, opts);
+    await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+    await fetch(`${server.baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'ai_uploader', email: 'up@test.local', password: 'Password123!' }) });
+    const uploader = await loginSession(server.baseUrl, 'ai_uploader', 'Password123!');
+    const asUploader = (endpoint, opts) => sessionFetch(server.baseUrl, uploader, endpoint, opts);
+
+    const makeModel = async (name, files = []) => {
+      const m = await api('/api/models', { method: 'POST', body: { name, description: 'A test model' } });
+      assert(m.status === 201, `Could not make ${name}: ${JSON.stringify(m.data)}`);
+      if (files.length) {
+        const form = new FormData();
+        for (const [fname, content] of files) form.append('files', new Blob([content]), fname);
+        const up = await api(`/api/models/${m.data.id}/files`, { method: 'POST', body: form });
+        assert(up.status === 201, `Upload to ${name} failed (${up.status}): ${JSON.stringify(up.data)}`);
+      }
+      return m.data.id;
+    };
+    const waitFor = async (fn, what) => {
+      const start = Date.now();
+      while (Date.now() - start < 10000) {
+        const v = await fn();
+        if (v) return v;
+        await new Promise(r => setTimeout(r, 150));
+      }
+      throw new Error(`Timed out waiting for ${what}`);
+    };
+
+    await check('AI: nothing is turned on by default, and the settings answers never hold an API key', async () => {
+      let s = await api('/api/ai/settings');
+      assert(s.status === 200 && s.data.available === false && s.data.suggest_new_uploads === false, `Unexpected defaults ${JSON.stringify(s.data)}`);
+      assert(s.data.providers.every(p => !p.enabled), 'No provider should be on by default (Ollama included)');
+      assert(s.data.order.join(',') === 'ollama,gemini,groq,openrouter', `Unexpected default order ${s.data.order}`);
+      const put = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: SECRET } } } });
+      assert(put.status === 200 && !JSON.stringify(put.data).includes(SECRET), 'Saving a key should not send it back');
+      s = await api('/api/ai/settings');
+      assert(!JSON.stringify(s.data).includes(SECRET) && s.data.providers.find(p => p.id === 'gemini').has_key === true, `The key should show only as has_key: ${JSON.stringify(s.data)}`);
+      const sys = await api('/api/settings/system');
+      assert(sys.status === 200 && !JSON.stringify(sys.data).includes(SECRET) && !Object.keys(sys.data).some(k => k.startsWith('ai_')), `System settings show AI settings: ${JSON.stringify(sys.data)}`);
+      // The general settings route can't write AI settings around the checks.
+      await api('/api/settings/system', { method: 'POST', body: { ai_ollama_enabled: 'true', ai_gemini_api_key: '' } });
+      s = await api('/api/ai/settings');
+      assert(!s.data.providers.find(p => p.id === 'ollama').enabled && s.data.providers.find(p => p.id === 'gemini').has_key, 'POST /api/settings/system should not change AI settings');
+      assert((await asUploader('/api/ai/settings')).status === 403, 'A non-admin should not read the AI settings');
+      assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: true } })).status === 403, 'A non-admin should not change the AI settings');
+    });
+
+    await check('AI: bad settings are refused, a non-free OpenRouter model included, and a key can be removed', async () => {
+      const bad = [
+        [{ providers: { openrouter: { model: 'openai/gpt-4o' } } }, /free models/],
+        [{ providers: { ollama: { url: 'ftp://localhost:11434' } } }, /http/],
+        [{ providers: { groq: { api_key: 'has space' } } }, /API key/],
+        [{ order: ['ollama', 'paidai'] }, /order/],
+        [{ providers: { paidai: { enabled: true } } }, /Unknown/]
+      ];
+      for (const [body, re] of bad) {
+        const r = await api('/api/ai/settings', { method: 'PUT', body });
+        assert(r.status === 400 && re.test(r.data.error), `Expected 400 ${re} for ${JSON.stringify(body)}, got ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const ok = await api('/api/ai/settings', { method: 'PUT', body: { providers: { openrouter: { model: 'meta-llama/llama-4-maverick:free' }, gemini: { remove_key: true } } } });
+      assert(ok.status === 200 && ok.data.providers.find(p => p.id === 'openrouter').model === 'meta-llama/llama-4-maverick:free', 'A :free model should be saved');
+      assert(ok.data.providers.find(p => p.id === 'gemini').has_key === false, 'The Gemini key should be removed');
+    });
+
+    await check('AI: Suggest tags asks the AI only once a provider is on, and saves nothing on the model until a chip is accepted', async () => {
+      await api('/api/tags', { method: 'POST', body: { name: 'gridfinity' } });
+      await api('/api/categories', { method: 'POST', body: { name: 'Organizers', color: '#123456' } });
+      const id = await makeModel('AI Bin <b>', [['part.stl', makeStl('ai-bin')]]);
+      const start = (await api(`/api/models/${id}`)).data;
+      const tagNames = m => m.tags.map(t => t.name).sort().join('|');
+      const off = await api(`/api/ai/models/${id}/suggestions`, { method: 'POST' });
+      assert(off.status === 409 && /No AI provider is turned on/.test(off.data.error), `Expected "none turned on", got ${off.status} ${JSON.stringify(off.data)}`);
+      assert(ollama.requests.length === 0, 'Nothing should be sent while no provider is on');
+
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' } } } });
+      const r = await api(`/api/ai/models/${id}/suggestions`, { method: 'POST' });
+      assert(r.status === 200, `Suggest failed (${r.status}): ${JSON.stringify(r.data)}`);
+      assert(JSON.stringify(r.data.tags) === JSON.stringify([{ name: 'gridfinity', existing: true }, { name: 'storage bin', existing: false }]), `Unexpected tags ${JSON.stringify(r.data.tags)}`);
+      assert(r.data.category && r.data.category.name === 'Organizers' && r.data.category.existing, `Unexpected category ${JSON.stringify(r.data.category)}`);
+      const sent = ollama.requests[ollama.requests.length - 1].body;
+      assert(sent.model === 'llava' && sent.messages[0].content.includes('AI Bin <b>') && sent.messages[0].content.includes('gridfinity'), 'The name and the existing tags should be in the question');
+      let model = await api(`/api/models/${id}`);
+      assert(tagNames(model.data) === tagNames(start) && model.data.category_id === start.category_id, 'Nothing should be saved on the model before a suggestion is accepted');
+      assert(!start.tags.some(t => t.name === 'gridfinity') && start.category_name !== 'Organizers', `The test model should not start with the suggested tag or category: ${JSON.stringify(start.tags)} ${start.category_name}`);
+
+      const acc = await api(`/api/ai/models/${id}/suggestions/accept`, { method: 'POST', body: { tag: 'gridfinity' } });
+      assert(acc.status === 200 && acc.data.tags.map(t => t.name).join() === 'storage bin', `Accepted tag should leave the list: ${JSON.stringify(acc.data)}`);
+      const ign = await api(`/api/ai/models/${id}/suggestions/ignore`, { method: 'POST', body: { tag: 'storage bin' } });
+      assert(ign.status === 200 && ign.data.tags.length === 0 && ign.data.category, `Ignored tag should leave the list: ${JSON.stringify(ign.data)}`);
+      await api(`/api/ai/models/${id}/suggestions/accept`, { method: 'POST', body: { category: 'organizers' } });
+      model = await api(`/api/models/${id}`);
+      assert(tagNames(model.data) === [...start.tags.map(t => t.name), 'gridfinity'].sort().join('|'), `Expected only the accepted tag to be added, got ${JSON.stringify(model.data.tags)}`);
+      assert(model.data.category_name === 'Organizers', `Expected the accepted category, got ${model.data.category_name}`);
+      const tags = await api('/api/tags');
+      assert(!tags.data.some(t => t.name === 'storage bin'), 'An ignored tag should not be made');
+      const after = await api(`/api/ai/models/${id}/suggestions`);
+      assert(after.data.status === null, 'Once every suggestion is accepted or ignored, none are kept');
+    });
+
+    await check('AI: only those who may change a model can ask for, accept or read its suggestions', async () => {
+      const id = await makeModel('AI Admin Only');
+      for (const [method, url, body] of [['GET', `/api/ai/models/${id}/suggestions`], ['POST', `/api/ai/models/${id}/suggestions`], ['POST', `/api/ai/models/${id}/suggestions/accept`, { tag: 'x' }]]) {
+        const r = await asUploader(url, { method, body });
+        assert(r.status === 403, `${method} ${url} as another user should be 403, got ${r.status}`);
+      }
+      const st = await asUploader('/api/ai/status');
+      assert(st.status === 200 && st.data.available === true && Object.keys(st.data).length === 2, `Status should only say whether AI is on: ${JSON.stringify(st.data)}`);
+    });
+
+    await check('AI: when every provider fails, one message says why each failed, and no key is in it or in the logs', async () => {
+      const dead = await closedPort();
+      await api('/api/ai/settings', { method: 'PUT', body: { order: ['ollama', 'gemini', 'groq', 'openrouter'], providers: { ollama: { url: `http://127.0.0.1:${dead}` }, groq: { enabled: true, api_key: SECRET } } } });
+      // Groq would be called over the internet: this checks the message before any call, with no key.
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { groq: { remove_key: true } } } });
+      const id = await makeModel('AI Fail');
+      const r = await api(`/api/ai/models/${id}/suggestions`, { method: 'POST' });
+      assert(r.status === 502, `Expected 502, got ${r.status}`);
+      assert(r.data.error === `No AI provider could suggest tags. Ollama: not running at 127.0.0.1:${dead}. Groq: no API key.`, `Unexpected message: ${r.data.error}`);
+      const view = await api(`/api/ai/models/${id}/suggestions`);
+      assert(view.data.status === 'failed' && view.data.error === r.data.error, 'The model page should show why it failed');
+      assert(!server.logs().includes(SECRET), 'An API key was written to the server log');
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { url: ollama.url }, groq: { enabled: false } } } });
+    });
+
+    await check('AI: "Suggest tags for new uploads" keeps suggestions for new models once they have a picture, and never applies them', async () => {
+      answer = { tags: ['auto tag'], category: 'Organizers' };
+      const before = await makeModel('AI Before Setting', [['a.stl', makeStl('ai-before')], ['cover.png', TINY_PNG]]);
+      assert((await api(`/api/ai/models/${before}/suggestions`)).data.status === null, 'With the setting off, a new model gets no suggestions');
+
+      await api('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: true } });
+      const calls = ollama.requests.length;
+      const withPic = await makeModel('AI With Picture', [['b.stl', makeStl('ai-with-pic')], ['cover.png', TINY_PNG]]);
+      const ready = await waitFor(async () => { const v = await api(`/api/ai/models/${withPic}/suggestions`); return v.data.status === 'ready' && v.data; }, 'suggestions of the model with a picture');
+      assert(ready.tags.map(t => t.name).join() === 'auto tag', `Unexpected suggestions ${JSON.stringify(ready)}`);
+      const sent = ollama.requests[ollama.requests.length - 1].body;
+      assert(ollama.requests.length === calls + 1 && Array.isArray(sent.messages[0].images) && sent.messages[0].images[0] === TINY_PNG.toString('base64'), 'The model\'s picture should be sent');
+      const m = await api(`/api/models/${withPic}`);
+      assert(!m.data.tags.some(t => t.name === 'auto tag') && m.data.category_name !== 'Organizers', 'Suggestions for a new upload must not be applied by themselves');
+
+      // Only a 3D file: it waits for the picture the browser makes.
+      const noPic = await makeModel('AI No Picture', [['c.stl', makeStl('ai-no-pic')]]);
+      await new Promise(r => setTimeout(r, 300));
+      assert((await api(`/api/ai/models/${noPic}/suggestions`)).data.status === 'waiting', 'A new model without a picture should wait for it');
+      const form = new FormData();
+      form.append('thumbnail', new Blob([TINY_PNG], { type: 'image/png' }), 'snap.png');
+      const th = await api(`/api/models/${noPic}/thumbnail`, { method: 'POST', body: form });
+      assert(th.status === 200, `Thumbnail upload failed: ${JSON.stringify(th.data)}`);
+      await waitFor(async () => (await api(`/api/ai/models/${noPic}/suggestions`)).data.status === 'ready', 'suggestions after the picture');
+      await api('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: false, providers: { ollama: { enabled: false } } } });
+    });
+
+  } catch (e) {
+    fail('AI: server tests', e);
+  } finally {
+    await server.stop();
+    await ollama.close();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 (async () => {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
@@ -5149,6 +5505,7 @@ async function runE2ETests() {
   await runMigrationTests();
   await runHashLibraryTests();
   await runStoreOnlyTests();
+  await runAiTests();
   await runE2ETests();
   await runUpdateScriptTests();
   await runSmartCollectionTests();

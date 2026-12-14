@@ -10,6 +10,8 @@ const { authenticate, requireUploader } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny, safeUrl } = require('../middleware/security');
 const { getFileUrl, getThumbUrl, mtlFilesForObj, upAxisOf, clearSnapshotThumbnail, SNAPSHOT_RE, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
+// AI tag suggestions for new uploads (#60): only kept for the model page, never applied.
+const aiSuggestions = require('../utils/aiSuggestions');
 
 // ─── GET /api/models ──────────────────────────────────────────────────────────
 router.get('/', (req, res) => {
@@ -497,6 +499,7 @@ router.post('/', authenticate, requireUploader, (req, res) => {
         run('INSERT OR IGNORE INTO model_tags (model_id,tag_id) VALUES (?,?)', [r.lastId, tagId]); 
       }
     }
+    aiSuggestions.noteNewModel(r.lastId);
     res.status(201).json(get('SELECT * FROM models WHERE id=?', [r.lastId]));
   } catch (e) {
     console.error('Failed to create model:', e);
@@ -692,6 +695,7 @@ async function uploadIntoStore(req, res, model) {
       return res.status(409).json({ error: `These files could not be added: ${result.reason}.` });
     }
     const ids = result.newFileIds || [];
+    aiSuggestions.suggestWhenReady(model.id);
     const rows = ids.length
       ? all(`SELECT id, model_id, filename, original_name, file_type, file_size, metadata, library_path, thumbnail FROM files WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id`, ids)
       : [];
@@ -868,6 +872,7 @@ router.post('/:id/files', authenticate, upload.array('files', 20), async (req, r
     }
     run("UPDATE models SET updated_at=datetime('now') WHERE id=?", [id]);
     if (inStore) require('../utils/store').syncMetaFromDb(id);
+    aiSuggestions.suggestWhenReady(id);
     res.status(201).json(uploaded);
   } catch (e) {
     console.error(e);
@@ -905,9 +910,11 @@ router.post('/:id/thumbnail', authenticate, upload.single('thumbnail'), (req, re
       }
       run("UPDATE models SET thumbnail=? WHERE id=?", [`thumbs/${name}`, id]);
       require('../utils/store').syncMetaFromDb(id);
+      aiSuggestions.suggestWhenReady(id);
       return res.json({ thumbnail: `thumbs/${name}` });
     }
     run("UPDATE models SET thumbnail=? WHERE id=?", [req.file.filename, id]);
+    aiSuggestions.suggestWhenReady(id);
     res.json({ thumbnail: req.file.filename });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to upload thumbnail' }); }
 });

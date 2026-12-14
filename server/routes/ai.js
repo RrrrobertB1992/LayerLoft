@@ -1,0 +1,153 @@
+// AI tag suggestions (issue #60). Mounted at /api/ai.
+//
+// The AI is only called when someone presses "Suggest tags" (or, with "Suggest
+// tags for new uploads" on, when a new model has its picture), and only when an
+// admin has turned a provider on. Suggestions are kept for the model's page; a tag
+// or category is only given to the model when someone accepts it here.
+const express = require('express');
+const router = express.Router();
+
+const { get, run } = require('../database');
+const { authenticate, requireAdmin } = require('../middleware/auth');
+const aiSuggestions = require('../utils/aiSuggestions');
+const logger = require('../utils/logger');
+
+function canEdit(user, model) {
+  return Boolean(user && (user.role === 'admin' || (user.role !== 'viewer' && model.user_id && model.user_id === user.id)));
+}
+
+/** Loads the model of :id and checks that the user may change it. */
+function editableModel(req, res) {
+  const model = get('SELECT * FROM models WHERE id = ?', [Number(req.params.id)]);
+  if (!model) { res.status(404).json({ error: 'Model not found' }); return null; }
+  if (!canEdit(req.user, model)) { res.status(403).json({ error: 'Forbidden' }); return null; }
+  return model;
+}
+
+function cleanName(value, max) {
+  const text = String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return text && text.length <= max ? text : '';
+}
+
+// ─── Whether suggestions are turned on ──────────────────────────────────────
+// For the Suggest tags buttons. Says nothing about keys or providers.
+router.get('/status', authenticate, (req, res) => {
+  try {
+    const s = aiSuggestions.readSettings();
+    res.json({ available: aiSuggestions.isAvailable(s), suggest_new_uploads: s.suggestNewUploads });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to read the AI settings' });
+  }
+});
+
+// ─── Settings (admin only; API keys are never sent back) ─────────────────────
+router.get('/settings', authenticate, requireAdmin, (req, res) => {
+  try {
+    res.json(aiSuggestions.publicSettings());
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to read the AI settings' });
+  }
+});
+
+router.put('/settings', authenticate, requireAdmin, (req, res) => {
+  try {
+    res.json(aiSuggestions.saveSettings(req.body || {}));
+  } catch (e) {
+    if (e.status === 400) return res.status(400).json({ error: e.message });
+    logger.error('AI', `Could not save the AI settings: ${e.message}`);
+    res.status(500).json({ error: 'Failed to save the AI settings' });
+  }
+});
+
+// ─── A model's suggestions ──────────────────────────────────────────────────
+router.get('/models/:id/suggestions', authenticate, (req, res) => {
+  try {
+    const model = editableModel(req, res);
+    if (!model) return;
+    res.json(aiSuggestions.suggestionView(model.id));
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to read the suggestions' });
+  }
+});
+
+// Asks the AI now and waits for its answer.
+router.post('/models/:id/suggestions', authenticate, async (req, res) => {
+  try {
+    const model = editableModel(req, res);
+    if (!model) return;
+    res.json(await aiSuggestions.suggestForModel(model.id));
+  } catch (e) {
+    if (e.status && e.status < 600) return res.status(e.status).json({ error: e.message, failures: e.failures || [] });
+    logger.error('AI', `Tag suggestions failed: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
+    res.status(500).json({ error: 'Failed to get tag suggestions' });
+  }
+});
+
+// Gives the model one suggested tag or the suggested category.
+router.post('/models/:id/suggestions/accept', authenticate, (req, res) => {
+  try {
+    const model = editableModel(req, res);
+    if (!model) return;
+    const body = req.body || {};
+    if (body.tag !== undefined) {
+      const name = cleanName(body.tag, 60);
+      if (!name) return res.status(400).json({ error: 'A tag name is required' });
+      let tag = get('SELECT id, name FROM tags WHERE lower(name) = lower(?)', [name]);
+      if (!tag) {
+        run('INSERT INTO tags (name) VALUES (?)', [name]);
+        tag = get('SELECT id, name FROM tags WHERE name = ?', [name]);
+      }
+      run('INSERT OR IGNORE INTO model_tags (model_id, tag_id) VALUES (?, ?)', [model.id, tag.id]);
+      aiSuggestions.dropFromSuggestions(model.id, { tag: name });
+    } else if (body.category !== undefined) {
+      const name = cleanName(body.category, 80);
+      if (!name) return res.status(400).json({ error: 'A category name is required' });
+      let cat = get('SELECT id, name FROM categories WHERE lower(name) = lower(?)', [name]);
+      if (!cat) {
+        // Only an admin adds categories, as in Settings.
+        if (req.user.role !== 'admin') return res.status(403).json({ error: `Only an admin can add the new category "${name}".` });
+        run('INSERT INTO categories (name) VALUES (?)', [name]);
+        cat = get('SELECT id, name FROM categories WHERE name = ?', [name]);
+      }
+      run('UPDATE models SET category_id = ? WHERE id = ?', [cat.id, model.id]);
+      aiSuggestions.dropFromSuggestions(model.id, { category: name });
+    } else {
+      return res.status(400).json({ error: 'Send a tag or a category to accept' });
+    }
+    run("UPDATE models SET updated_at = datetime('now') WHERE id = ?", [model.id]);
+    // A model in the store keeps its tags and category in meta.json too.
+    if (model.content_hash) require('../utils/store').syncMetaFromDb(model.id);
+    res.json(aiSuggestions.suggestionView(model.id));
+  } catch (e) {
+    logger.error('AI', `Could not accept a suggestion: ${e.message}`);
+    res.status(500).json({ error: 'Failed to accept the suggestion' });
+  }
+});
+
+// Leaves out one suggested tag or the suggested category. Nothing changes on the model.
+router.post('/models/:id/suggestions/ignore', authenticate, (req, res) => {
+  try {
+    const model = editableModel(req, res);
+    if (!model) return;
+    const body = req.body || {};
+    if (body.tag === undefined && body.category === undefined) return res.status(400).json({ error: 'Send a tag or a category to ignore' });
+    aiSuggestions.dropFromSuggestions(model.id, { tag: body.tag, category: body.category });
+    res.json(aiSuggestions.suggestionView(model.id));
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to ignore the suggestion' });
+  }
+});
+
+// Ignores every suggestion of the model.
+router.delete('/models/:id/suggestions', authenticate, (req, res) => {
+  try {
+    const model = editableModel(req, res);
+    if (!model) return;
+    aiSuggestions.clearSuggestions(model.id);
+    res.json(aiSuggestions.suggestionView(model.id));
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to clear the suggestions' });
+  }
+});
+
+module.exports = router;
