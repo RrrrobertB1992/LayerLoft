@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.14 (December 14, 2026): Rule for minor features released together
+
+- **Version rule ([#92](https://github.com/RrrrobertB1992/LayerLoft/pull/92)):** several minor features that are worked on and finished together now raise the minor version once, as one release, instead of once each. A patch that ships in the same release raises only the patch number on top (4.3.0, then 4.3.1). AGENTS.md explains the release branch (`release/X.Y`) they are built on, and CI's version check compares PRs into a release branch with `main`. Nothing changes in LayerLoft itself.
+
 ### 4.2.13 (December 14, 2026): Names shown as plain text
 
 - **Names shown as plain text ([#91](https://github.com/RrrrobertB1992/LayerLoft/pull/91)):** usernames, model, file, category, tag, collection and printer names, log messages and other text people type now always show as plain text. Before, a name with HTML in it (for example an account named `<img src=x onerror=...>`) was built into the page and could run code in the browser of anyone who opened Settings, the sidebar or a model page (issue [#90](https://github.com/RrrrobertB1992/LayerLoft/issues/90)).
