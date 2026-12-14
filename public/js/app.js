@@ -3784,7 +3784,8 @@ const App = {
     try {
       await API.clearSystemLogs();
       this.toast('Logs cleared');
-      this.switchSettingsTab('system');
+      // The logs are on Maintenance & Logs, so stay there and show the empty list (issue #76).
+      this.switchSettingsTab('maintenance');
     } catch (e) { this.toast(e.message, 'error'); }
   },
 
