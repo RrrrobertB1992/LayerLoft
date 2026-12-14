@@ -95,3 +95,21 @@ test('a tag on a model page filters the library, and search finds a model by nam
   await expect(page.locator(`#models-grid .model-card[data-model-id="${tagged}"]`)).toHaveCount(0);
   expectNoBrowserErrors(page);
 });
+
+test('a slow dashboard does not draw over the page opened after it', async ({ page }) => {
+  // Hold the dashboard's numbers back until the Models page is open.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/stats', async route => { await held; await route.continue(); });
+  await page.goto('/#/dashboard');
+  await page.goto('/#/models');
+  await expect(page.locator('#models-grid')).toBeVisible();
+  const statsDone = page.waitForResponse(res => res.url().includes('/api/stats'));
+  release();
+  await statsDone;
+  // Give the dashboard time to finish; the Models page must still be there.
+  await page.waitForTimeout(500);
+  await expect(page.locator('#models-grid')).toBeVisible();
+  await expect(page.locator('.page-title')).not.toHaveText('Dashboard');
+  expectNoBrowserErrors(page);
+});
