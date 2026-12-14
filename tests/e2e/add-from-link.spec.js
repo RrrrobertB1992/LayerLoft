@@ -17,6 +17,9 @@ test.afterAll(async () => {
 test('Add from link adds a Thingiverse thing with its creator, license, source, tags and 3D file', async ({ page }) => {
   await page.goto('/#/dashboard');
   await expect(page.locator('.topbar-actions').getByRole('button', { name: 'New Model' })).toBeVisible();
+  // Let the dashboard finish loading first: it fills the page when its numbers
+  // arrive, and would cover the Settings page if that opened first.
+  await expect(page.locator('.dashboard-panels')).toBeVisible();
 
   // Turned on with a token, as an admin does in Settings, Model Sites.
   const saved = await api(page, 'POST', '/api/model-sites/settings', { thingiverse_enabled: true, thingiverse_token: mock.token });
@@ -31,6 +34,7 @@ test('Add from link adds a Thingiverse thing with its creator, license, source, 
   expect(await page.locator('#settings-content').innerHTML()).not.toContain(mock.token);
 
   await page.goto('/#/dashboard');
+  await expect(page.locator('.dashboard-panels')).toBeVisible();
   await page.locator('.topbar-actions').getByRole('button', { name: 'New Model' }).click();
   const dialog = modal(page);
   await expect(dialog.locator('#modal-title')).toHaveText('New Model');
