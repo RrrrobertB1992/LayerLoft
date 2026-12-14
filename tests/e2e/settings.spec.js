@@ -1,6 +1,7 @@
 // Settings: every tab opens without errors, tags, materials and printers can be
 // added and deleted without leaving their tab, and the
-// Database Backup download is a ZIP with the database in it.
+// Database Backup download is a ZIP with the database in it, and Clear Logs
+// stays on its tab.
 const AdmZip = require('adm-zip');
 const fs = require('fs');
 const { test, expect, expectNoBrowserErrors, toasts } = require('./support/test');
@@ -84,5 +85,18 @@ test('Database Backup downloads a ZIP with the database', async ({ page }) => {
   // Both restore choices are offered, database only picked by default.
   await expect(page.locator('input[name="restore-mode"][value="databaseOnly"]')).toBeChecked();
   await expect(page.locator('input[name="restore-mode"][value="databaseAndStore"]')).not.toBeChecked();
+  expectNoBrowserErrors(page);
+});
+
+// Clear Logs stays on Maintenance & Logs and shows the emptied list (issue #76).
+test('Clear Logs stays on the Maintenance & Logs tab', async ({ page }) => {
+  await page.goto('/#/settings?tab=maintenance');
+  const content = page.locator('#settings-content');
+  await expect(content.locator('#system-logs-list')).toBeVisible();
+  page.once('dialog', d => d.accept());
+  await content.getByRole('button', { name: 'Clear Logs' }).click();
+  await expect(toasts(page)).toContainText('Logs cleared');
+  await expect(page.locator('.settings-nav-btn.active')).toHaveAttribute('data-tab', 'maintenance');
+  await expect(content.locator('#system-logs-list')).toContainText('No logs available');
   expectNoBrowserErrors(page);
 });
