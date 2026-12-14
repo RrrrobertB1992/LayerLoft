@@ -37,3 +37,4 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_REF"
           node scripts/version.js check --base "origin/$BASE_REF"
+

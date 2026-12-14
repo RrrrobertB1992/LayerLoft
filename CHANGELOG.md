@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.4 (December 14, 2026): Browser tests on every pull request
+
+- **Browser tests ([#69](https://github.com/RrrrobertB1992/LayerLoft/pull/69)):** every pull request now also runs browser tests (`npm run test:e2e`, with Playwright). They start LayerLoft with an empty temporary data folder and click through it in a headless Chromium: making the admin account and logging in, adding STL, 3MF, OBJ with MTL and ZIP models, the 3D viewer and card pictures, tags, categories and custom fields, search, collections and their buttons, the Folders view, every Settings tab, the backup download, a viewer account, and both restore choices. Screenshots and traces of failed tests are kept with the CI run. See `tests/e2e/README.md`.
+- **Test rule ([#69](https://github.com/RrrrobertB1992/LayerLoft/pull/69)):** AGENTS.md now asks every pull request that adds or changes a feature on a page to add or update a browser test for it. Every pull request runs the full browser test set, except one that changes only docs (`*.md` files), which skips it.
+
 ### 4.2.3 (December 14, 2026): File types are patches
 
 - **Version rules ([#68](https://github.com/RrrrobertB1992/LayerLoft/pull/68)):** supporting another file type, such as AMF, GLB/glTF or PLY, is now listed in `AGENTS.md` as a patch, because it adds to the uploads, store, viewer and previews that already exist. It was listed as a minor before.
