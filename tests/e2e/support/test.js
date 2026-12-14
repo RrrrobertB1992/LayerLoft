@@ -74,6 +74,14 @@ function modal(page) {
 
 /** Calls LayerLoft's API from the page, as the logged-in user, and returns { status, body }. */
 async function api(page, method, url, body) {
+  if (method === 'GET') {
+    // Reads go through Playwright, with the page's login, so an expected 404 doesn't
+    // show up as an error in the page's console.
+    const res = await page.request.get(url);
+    let json = null;
+    try { json = await res.json(); } catch (e) { /* not JSON */ }
+    return { status: res.status(), body: json };
+  }
   return page.evaluate(async ({ method, url, body }) => {
     const headers = { 'Content-Type': 'application/json' };
     const csrf = localStorage.getItem('pv_csrf_token');
