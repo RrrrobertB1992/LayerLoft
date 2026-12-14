@@ -188,6 +188,15 @@ const MIGRATIONS = [
       addColumnIfMissing(db, 'models', 'creator', 'TEXT');
       addColumnIfMissing(db, 'models', 'license', 'TEXT');
     }
+  },
+  {
+    // Smart collections (#53): a collection that fills itself from saved rules. The
+    // rules are JSON text; a normal collection keeps NULL here and its models as before.
+    version: 7,
+    name: 'smart-collections',
+    up(db) {
+      db.run('ALTER TABLE projects ADD COLUMN smart_rules TEXT');
+    }
   }
 ];
 

@@ -7,6 +7,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 ### 4.3.0 (December 14, 2026): Smart collections, AI tag suggestions and Thingiverse downloads
 
 - **One release ([#92](https://github.com/RrrrobertB1992/LayerLoft/pull/92)):** the three new features below were built at the same time, so they go out together as one minor version.
+- **Smart collections ([#97](https://github.com/RrrrobertB1992/LayerLoft/pull/97)):** a collection can now fill itself from rules, such as "tag contains benchy" or "added in the last 30 days", instead of models being added by hand. Its models are worked out each time it is opened, so new models that match show up by themselves. A search on the Models page can be saved as a smart collection. Your files are never changed, moved or deleted.
 
 ### 4.2.14 (December 14, 2026): Rule for minor features released together
 

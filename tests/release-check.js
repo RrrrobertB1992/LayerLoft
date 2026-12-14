@@ -481,6 +481,70 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('Smart collections (#53): the icon, the rule builder, and no add, remove or picker buttons for a smart collection', () => {
+    const { FIELDS } = require('../server/utils/smartRules');
+    // The browser's rule builder offers exactly the fields and operators the server accepts.
+    const uiFields = UI.smartRuleFields();
+    assert(JSON.stringify(uiFields.map(f => f.id).sort()) === JSON.stringify(Object.keys(FIELDS).sort()), 'The rule builder and the server should have the same fields');
+    for (const f of uiFields) {
+      assert(JSON.stringify(f.ops.map(o => o[0]).sort()) === JSON.stringify(Object.keys(FIELDS[f.id]).sort()), `The rule builder and the server should have the same operators for ${f.id}`);
+      assert(!!f.key === Object.values(FIELDS[f.id]).some(o => o.key), `Only fields that need a name (custom fields) should ask for one: ${f.id}`);
+    }
+
+    const savedUser = App.currentUser;
+    const savedCache = App.cache;
+    const savedDraft = App.smartDraft;
+    try {
+      App.currentUser = { id: 1, username: 'owner', role: 'user' };
+      App.cache = { ...(App.cache || {}), tags: [{ id: 5, name: 'Multi<color>' }], categories: [{ id: 2, name: 'Tools' }], users: [{ id: 1, username: 'owner' }] };
+      const rules = { match: 'any', rules: [
+        { field: 'tag', op: 'is', value: 5 }, { field: 'customField', op: 'contains', key: 'Nozzle "size"', value: '0.4' },
+        { field: 'dateAdded', op: 'inLastDays', value: 7 }, { field: 'printed', op: 'is', value: false }, { field: 'tag', op: 'is', value: 99 }
+      ] };
+      App.smartDraft = rules;
+      const builder = UI.smartRulesBuilder(rules);
+      assert(builder.includes('id="smart-rules-count"') && builder.includes('App.addSmartRule()') && /<option value="any" selected>/.test(builder), 'Expected the builder with its match choice, Add rule and the live count');
+      assert(builder.includes('Multi&lt;color&gt;') && !builder.includes('Multi<color>'), 'Expected tag names in the builder to be escaped');
+      assert(builder.includes('Nozzle &quot;size&quot;'), 'Expected the custom field name in the builder to be escaped');
+      assert(builder.includes('>(deleted)</option>'), 'Expected a rule whose tag is gone to say so');
+      for (const f of uiFields) {
+        for (const [op] of f.ops) {
+          const row = UI.smartRuleRow({ field: f.id, op, value: '', key: '' }, 0);
+          assert(row.includes(`App.changeSmartRule(0, 'field', this.value)`) && row.includes('App.removeSmartRule(0)'), `Expected a working row for ${f.id} ${op}`);
+        }
+      }
+      const summary = UI.smartRulesSummary(rules);
+      assert(summary.startsWith('Any of:') && summary.includes('Tag is Multi<color>') && summary.includes('Has a printed log is no'), `Unexpected rule summary: ${summary}`);
+
+      const create = UI.projectForm(null, { smart: true });
+      assert(/name="kind" value="smart" checked/.test(create) && create.includes('id="smart-rules-builder"'), 'Expected the New Collection form to open on a smart collection with its rules');
+      const plain = UI.projectForm();
+      assert(/name="kind" value="normal" checked/.test(plain) && /id="smart-rules-section" style="display:none"/.test(plain), 'Expected the New Collection form to start as a normal collection');
+
+      const smart = { id: 9, name: 'Recent multicolor', description: '', visibility: 'public', user_id: 1, model_count: 1, sample_thumbnails: [], is_smart: true, smart_rules: rules };
+      assert(UI.projectCard(smart).includes('smart-collection-icon') && !UI.projectCard({ ...smart, is_smart: false }).includes('smart-collection-icon'), 'Expected the smart icon on smart collection cards only');
+      const model = { ...mockModel, id: 3 };
+      const detail = UI.projectDetail({ ...smart, models: [model] });
+      for (const handler of ['openAddModelsToCollectionModal', 'removeFromProject', 'toggleCollectionModelSelection', 'App.addToProject(3)']) {
+        assert(!detail.includes(handler), `Expected no ${handler} on a smart collection's page`);
+      }
+      assert(detail.includes('App.openEditProjectModal(9)') && detail.includes('App.downloadCollectionZip(9)') && detail.includes('smart-rules-summary'), 'Expected Edit, Download ZIP and the rules on a smart collection\'s page');
+      const edit = UI.editProjectModal(smart);
+      assert(edit.includes('name="kind" value="smart"') && edit.includes('id="smart-rules-builder"'), 'Expected the Edit form of a smart collection to show its rules');
+      assert(!UI.editProjectModal({ ...smart, is_smart: false }).includes('smart-rules-builder'), 'Expected no rules in the Edit form of a normal collection');
+      assert(UI.toolbar([], [], [], 'all').includes('App.saveSearchAsSmartCollection()'), 'Expected "Save search as smart collection" on the Models page');
+
+      // What the draft sends: operators without a value send none, custom fields send their name.
+      App.smartDraft = { match: 'all', rules: [{ field: 'tag', op: 'isEmpty', value: 'x' }, { field: 'customField', op: 'isSet', key: 'Nozzle', value: '' }] };
+      const sent = App.smartDraftRules();
+      assert(JSON.stringify(sent) === JSON.stringify({ match: 'all', rules: [{ field: 'tag', op: 'isEmpty' }, { field: 'customField', op: 'isSet', key: 'Nozzle' }] }), `Unexpected rules sent: ${JSON.stringify(sent)}`);
+    } finally {
+      App.currentUser = savedUser;
+      App.cache = savedCache;
+      App.smartDraft = savedDraft;
+    }
+  });
+
   await check('WhatsNew popup only triggers once and Detail Header CSS does not overflow button row (Issues #79 & #80 guard)', () => {
     let openedCount = 0;
     const origOpen = App.openWhatsNew;
@@ -2839,6 +2903,326 @@ async function runHashLibraryTests() {
   }
 }
 
+// ─── SMART COLLECTIONS (#53) ────────────────────────────────────────────────
+
+async function runSmartCollectionTests() {
+  console.log('\n\x1b[1m[Smart collections] Rules, migration 7 and the collection routes\x1b[0m');
+  const initSqlJs = require('sql.js');
+  const SQL = await initSqlJs();
+  const { runMigrations, getSchemaVersion, tableColumns, MIGRATIONS } = require('../server/migrations');
+  const { modelListConditions } = require('../server/utils/modelFilters');
+  const { validateSmartRules, smartCollectionWhere, SmartRulesError } = require('../server/utils/smartRules');
+
+  // A new database as database.js makes it: its CREATE TABLE statements, then every migration.
+  const createTables = fs.readFileSync(path.join(ROOT_DIR, 'server/database.js'), 'utf8')
+    .match(/CREATE TABLE IF NOT EXISTS[\s\S]*?\n\s*\)/g);
+  function freshDb(migrations = MIGRATIONS) {
+    const db = new SQL.Database();
+    for (const stmt of createTables) db.run(stmt);
+    runMigrations(db, { migrations });
+    return db;
+  }
+  const rows = (db, sql, params = []) => {
+    const res = db.exec(sql, params);
+    return res.length ? res[0].values : [];
+  };
+
+  await check('Smart collections: migration 7 adds projects.smart_rules on a new database', () => {
+    assert(createTables && createTables.length >= 8, 'Could not read the CREATE TABLE statements of database.js');
+    const db = freshDb();
+    assert(getSchemaVersion(db) >= 7, `Expected schema version 7 or later, got ${getSchemaVersion(db)}`);
+    assert(tableColumns(db, 'projects').includes('smart_rules'), 'projects.smart_rules missing on a new database');
+    assert(!/smart_rules/.test(createTables.join('\n')), 'smart_rules belongs in a migration, not in the CREATE TABLE of database.js');
+  });
+
+  await check('Smart collections: migration 7 upgrades an older database and keeps every collection and its models', () => {
+    const db = freshDb(MIGRATIONS.filter(m => m.version < 7));
+    assert(!tableColumns(db, 'projects').includes('smart_rules'), 'The older database should not have smart_rules yet');
+    db.run("INSERT INTO users (username, password_hash, role) VALUES ('old', 'x', 'admin')");
+    db.run("INSERT INTO models (name, user_id) VALUES ('Old Model', 1)");
+    db.run("INSERT INTO projects (name, description, user_id, visibility) VALUES ('Old Public', 'kept', 1, 'public'), ('Old Private', '', 1, 'private')");
+    db.run('INSERT INTO project_models (project_id, model_id) VALUES (1, 1), (2, 1)');
+    const before = JSON.stringify(rows(db, 'SELECT id, name, description, user_id, visibility, created_at FROM projects ORDER BY id'));
+    const result = runMigrations(db);
+    assert(result.applied.includes(7), `Migration 7 should run, ran ${result.applied.join(',')}`);
+    assert(JSON.stringify(rows(db, 'SELECT id, name, description, user_id, visibility, created_at FROM projects ORDER BY id')) === before, 'Collections changed during migration 7');
+    assert(rows(db, 'SELECT COUNT(*) FROM project_models')[0][0] === 2, 'Collection models were lost');
+    assert(rows(db, 'SELECT COUNT(*) FROM projects WHERE smart_rules IS NULL')[0][0] === 2, 'Existing collections should stay normal collections (smart_rules NULL)');
+  });
+
+  // A small library to compare the smart rules with the Models page search.
+  const db = freshDb();
+  db.run("INSERT INTO users (username, password_hash, role) VALUES ('admin', 'x', 'admin'), ('alice', 'x', 'uploader'), ('bob', 'x', 'uploader')");
+  db.run("INSERT INTO categories (name) VALUES ('Tools'), ('Toys')");
+  db.run("INSERT INTO tags (name) VALUES ('multicolor'), ('old'), ('gridfinity')");
+  const addModel = (name, { user = 1, cat = null, tags = [], creator = null, license = null, meta = '{}', created = null, parent = null, files = [], printed = false } = {}) => {
+    db.run('INSERT INTO models (name, user_id, category_id, creator, license, custom_meta, parent_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [name, user, cat, creator, license, meta, parent]);
+    const id = rows(db, 'SELECT last_insert_rowid()')[0][0];
+    if (created) db.run('UPDATE models SET created_at = ? WHERE id = ?', [created, id]);
+    tags.forEach(t => db.run('INSERT INTO model_tags (model_id, tag_id) VALUES (?, ?)', [id, t]));
+    files.forEach(([type, size, entry]) => db.run('INSERT INTO files (model_id, filename, original_name, file_type, file_size, is_archive_entry) VALUES (?, ?, ?, ?, ?, ?)', [id, `${name}.${type}`, `${name}.${type}`, type, size, entry ? 1 : 0]));
+    if (printed) db.run('INSERT INTO print_history (model_id) VALUES (?)', [id]);
+    return id;
+  };
+  const MB = 1024 * 1024;
+  const benchy = addModel('Benchy', { cat: 1, tags: [1, 3], creator: 'CreativeTools', license: 'CC-BY 4.0', meta: '{"Nozzle":"0.4 mm","Layer":"0.2"}', files: [['stl', 2 * MB], ['3mf', 60 * MB]], printed: true });
+  const cone = addModel('Cone', { user: 2, cat: 2, tags: [2], creator: 'alice', license: 'CC0', meta: '{"Nozzle":"0.6 mm"}', created: '2020-01-05 10:00:00', files: [['stl', 1 * MB]] });
+  const plain = addModel('Plain Box', { user: 3, meta: 'not json', created: '2021-06-01T08:00:00.000Z', files: [['zip', 10 * MB], ['stl', 70 * MB, true]] });
+  const vase = addModel('Multicolor vase', { tags: [1], license: 'CC-BY-NC', files: [['3mf', 5 * MB]], printed: true });
+  addModel('Benchy v2', { cat: 1, tags: [1], parent: benchy });
+  const all = [benchy, cone, plain, vase];
+  const ids = (where, params) => rows(db, `SELECT m.id FROM models m${where ? ` WHERE ${where}` : ''} ORDER BY m.id`, params).map(r => r[0]);
+  const searchIds = query => { const { conds, params } = modelListConditions(query); return ids(conds.join(' AND '), params); };
+  const admin = { id: 1, role: 'admin' };
+  const smartIds = (rules, viewer = admin) => { const { where, params } = smartCollectionWhere(validateSmartRules(rules), viewer); return ids(where, params); };
+  const same = (a, b, what) => assert(JSON.stringify(a) === JSON.stringify(b), `${what}: expected [${b}], got [${a}]`);
+
+  await check('Smart collections: each rule finds the same models as the matching search or filter on the Models page', () => {
+    const pairs = [
+      [{ tag: '1' }, [{ field: 'tag', op: 'is', value: 1 }]],
+      [{ tag: 'untagged' }, [{ field: 'tag', op: 'isEmpty' }]],
+      [{ category: '1' }, [{ field: 'category', op: 'is', value: 1 }]],
+      [{ category: 'uncategorized' }, [{ field: 'category', op: 'isEmpty' }]],
+      [{ format: '3mf' }, [{ field: 'fileType', op: 'is', value: '3mf' }]],
+      [{ user: '2' }, [{ field: 'uploader', op: 'is', value: 2 }]],
+      [{ printed: 'true' }, [{ field: 'printed', op: 'is', value: true }]],
+      [{ printed: 'false' }, [{ field: 'printed', op: 'is', value: 'false' }]],
+      [{ search: 'tag:multi' }, [{ field: 'tag', op: 'contains', value: 'multi' }]],
+      [{ search: '-tag:old' }, [{ field: 'tag', op: 'notContains', value: 'old' }]],
+      [{ search: 'cat:too' }, [{ field: 'category', op: 'contains', value: 'too' }]],
+      [{ search: 'license:cc-by' }, [{ field: 'license', op: 'contains', value: 'cc-by' }]],
+      [{ search: 'tag:multi format:3mf -tag:old vase' }, [{ field: 'search', op: 'matches', value: 'tag:multi format:3mf -tag:old vase' }]],
+      [{ search: 'benchy' }, [{ field: 'search', op: 'matches', value: 'benchy' }]],
+      [{ tag: '1', format: 'stl', printed: 'true' }, [{ field: 'tag', op: 'is', value: 1 }, { field: 'fileType', op: 'is', value: 'stl' }, { field: 'printed', op: 'is', value: true }]],
+      [{ search: 'creator:alice', user: '2' }, [{ field: 'search', op: 'matches', value: 'creator:alice' }, { field: 'uploader', op: 'is', value: 2 }]]
+    ];
+    for (const [query, rules] of pairs) {
+      const expected = searchIds(query);
+      same(smartIds({ match: 'all', rules }), expected, `Rules ${JSON.stringify(rules)} vs search ${JSON.stringify(query)}`);
+    }
+    // "Any of" is the models either rule finds; versions are left out as on the Models page.
+    same(smartIds({ match: 'any', rules: [{ field: 'tag', op: 'is', value: 2 }, { field: 'fileType', op: 'is', value: 'zip' }] }), [cone, plain], 'Any of two rules');
+    assert(!smartIds({ match: 'all', rules: [{ field: 'tag', op: 'is', value: 1 }] }).includes(benchy + 4), 'An older version of a model should not be in a smart collection');
+  });
+
+  await check('Smart collections: file size, date added, creator, license and custom field rules', () => {
+    same(smartIds({ rules: [{ field: 'fileSize', op: 'greaterThan', value: 50 }] }), [benchy], 'Size over 50 MB (a file inside a ZIP is not counted twice)');
+    same(smartIds({ rules: [{ field: 'fileSize', op: 'lessThan', value: '6' }] }), [cone, vase], 'Size under 6 MB');
+    same(smartIds({ rules: [{ field: 'dateAdded', op: 'inLastDays', value: 7 }] }), [benchy, vase], 'Added in the last 7 days');
+    same(smartIds({ rules: [{ field: 'dateAdded', op: 'before', value: '2021-01-01' }] }), [cone], 'Added before 2021');
+    same(smartIds({ rules: [{ field: 'dateAdded', op: 'after', value: '2021-05-31' }] }), [benchy, plain, vase], 'Added after 31 May 2021 (an ISO date is read too)');
+    same(smartIds({ rules: [{ field: 'creator', op: 'is', value: 'creativetools' }] }), [benchy], 'Creator is (any case)');
+    same(smartIds({ rules: [{ field: 'creator', op: 'isEmpty' }] }), [plain, vase], 'Creator is empty');
+    same(smartIds({ rules: [{ field: 'license', op: 'notContains', value: 'NC' }] }), [benchy, cone, plain], 'License does not contain NC');
+    same(smartIds({ rules: [{ field: 'customField', op: 'contains', key: 'nozzle', value: '0.4' }] }), [benchy], 'Custom field contains (field name in any case)');
+    same(smartIds({ rules: [{ field: 'customField', op: 'is', key: 'Layer', value: '0.2' }] }), [benchy], 'Custom field is');
+    same(smartIds({ rules: [{ field: 'customField', op: 'isSet', key: 'Nozzle' }] }), [benchy, cone], 'Custom field is filled in');
+    same(smartIds({ rules: [{ field: 'customField', op: 'isNotSet', key: 'Nozzle' }] }), [plain, vase], 'Custom field is empty (custom fields that are not JSON count as none)');
+    same(smartIds({ rules: [{ field: 'category', op: 'isNot', value: 1 }] }), [cone, plain, vase], 'Category is not');
+    same(smartIds({ rules: [{ field: 'uploader', op: 'isNot', value: 1 }] }), [cone, plain], 'Uploader is not');
+  });
+
+  await check('Smart collections: wrong rules are refused with a reason, and values never become SQL', () => {
+    const bad = [
+      [null, 'not valid'], ['{nope', 'not valid'], [{ match: 'all', rules: [] }, 'at least one rule'],
+      [{ match: 'some', rules: [{ field: 'tag', op: 'isEmpty' }] }, 'Match must be'],
+      [{ rules: [{ field: 'name; DROP TABLE models', op: 'is', value: 1 }] }, 'unknown field'],
+      [{ rules: [{ field: '__proto__', op: 'is', value: 1 }] }, 'unknown field'],
+      [{ rules: [{ field: 'tag', op: 'constructor' }] }, "operator its field doesn't have"],
+      [{ rules: [{ field: 'tag', op: 'is', value: '1 OR 1=1' }] }, 'choice from the list'],
+      [{ rules: [{ field: 'fileSize', op: 'greaterThan', value: 'big' }] }, 'size in MB'],
+      [{ rules: [{ field: 'dateAdded', op: 'inLastDays', value: 1.5 }] }, 'whole number of days'],
+      [{ rules: [{ field: 'dateAdded', op: 'before', value: "2020-01-01' OR 1=1" }] }, 'date'],
+      [{ rules: [{ field: 'fileType', op: 'is', value: 'st l' }] }, 'file type'],
+      [{ rules: [{ field: 'customField', op: 'isSet' }] }, 'custom field name'],
+      [{ rules: [{ field: 'printed', op: 'is', value: 'maybe' }] }, 'yes or no'],
+      [{ rules: [{ field: 'creator', op: 'contains', value: 'x'.repeat(201) }] }, 'longer than'],
+      [{ rules: Array.from({ length: 21 }, () => ({ field: 'tag', op: 'isEmpty' })) }, 'at most 20']
+    ];
+    for (const [input, reason] of bad) {
+      let err = null;
+      try { validateSmartRules(input); } catch (e) { err = e; }
+      assert(err instanceof SmartRulesError && err.message.includes(reason), `${JSON.stringify(input)} should be refused (${reason}), got ${err ? err.message : 'accepted'}`);
+    }
+    // Text that looks like SQL is only ever a value to look for.
+    same(smartIds({ rules: [{ field: 'tag', op: 'contains', value: "x') OR 1=1 --" }] }), [], 'SQL in a value');
+    same(smartIds({ rules: [{ field: 'customField', op: 'isSet', key: "Nozzle') OR 1=1 --" }] }), [], 'SQL in a custom field name');
+    assert(rows(db, 'SELECT COUNT(*) FROM models')[0][0] === 5, 'The models table should be untouched');
+    const stored = validateSmartRules({ rules: [{ field: 'tag', op: 'isEmpty', value: 'ignored', extra: 'dropped' }] });
+    same(JSON.stringify(stored), JSON.stringify({ match: 'all', rules: [{ field: 'tag', op: 'isEmpty' }] }), 'Rules are stored without values an operator does not take');
+  });
+
+  await check('Smart collections: a model only in private collections is left out unless the viewer may open it', () => {
+    db.run("INSERT INTO projects (name, user_id, visibility) VALUES ('Alice private', 2, 'private'), ('Admin public', 1, 'public')");
+    const alicePrivate = rows(db, "SELECT id FROM projects WHERE name='Alice private'")[0][0];
+    const adminPublic = rows(db, "SELECT id FROM projects WHERE name='Admin public'")[0][0];
+    db.run('INSERT INTO project_models (project_id, model_id) VALUES (?, ?), (?, ?), (?, ?)', [alicePrivate, benchy, alicePrivate, vase, adminPublic, vase]);
+    const rules = { rules: [{ field: 'tag', op: 'is', value: 1 }] };
+    same(smartIds(rules, admin), [benchy, vase], 'An admin sees every model');
+    same(smartIds(rules, { id: 3, role: 'uploader' }), [vase], 'Bob does not see a model only in Alice\'s private collection, but sees one that is in a public collection too');
+    same(smartIds(rules, { id: 2, role: 'uploader' }), [benchy, vase], 'Alice sees the model in her own private collection');
+    same(smartIds({ rules: [{ field: 'uploader', op: 'is', value: 1 }] }, { id: 3, role: 'viewer' }), [vase], 'A viewer is held to the same rule');
+    db.run('DELETE FROM project_models');
+    db.run('DELETE FROM projects');
+  });
+
+  // The routes, on a real server.
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-smart-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  const server = await startTestServer({ dataDir, libDir, port: 3488 });
+  const base = server.baseUrl;
+  const sessions = {};
+  const as = (who, endpoint, opts) => sessionFetch(base, sessions[who], endpoint, opts);
+  try {
+    await check('Smart collections: the server starts on a new database with smart collections', async () => {
+      assert(server.ready, `Server did not start:\n${server.logs()}`);
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: 'smart_admin', email: 'a@test.local', password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register failed: ${reg.status} ${JSON.stringify(reg.data)}`);
+      sessions.admin = await loginSession(base, 'smart_admin', 'Password123!');
+      await as('admin', '/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+      for (const name of ['smart_alice', 'smart_bob']) {
+        const r = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: name, email: `${name}@test.local`, password: 'Password123!' } });
+        assert(r.status === 201 || r.status === 200, `Register ${name} failed: ${r.status} ${JSON.stringify(r.data)}`);
+        sessions[name.replace('smart_', '')] = await loginSession(base, name, 'Password123!');
+      }
+    });
+
+    const made = {};
+    const makeModel = async (who, name, tags, extra = {}) => {
+      const r = await as(who, '/api/models', { method: 'POST', body: { name, tags: tags.map(t => `NEW:${t}`), ...extra } });
+      assert(r.status === 201, `Creating ${name} failed: ${r.status} ${JSON.stringify(r.data)}`);
+      made[name] = r.data.id;
+      return r.data.id;
+    };
+    const modelIdsOf = list => (list || []).map(m => m.id).sort((a, b) => a - b);
+    let smartId;
+    let alicePrivateId;
+
+    await check('Smart collections: a smart collection holds the models its rules find, the same as the search, and stays up to date', async () => {
+      await makeModel('admin', 'Smart Benchy', ['multicolor', 'boat']);
+      await makeModel('admin', 'Smart Cube', ['cubeonly']);
+      await makeModel('alice', 'Alice Secret Vase', ['multicolor']);
+      await makeModel('alice', 'Alice Shared Vase', ['multicolor']);
+      const upload = new FormData();
+      upload.append('files', new Blob([makeStl('smart-benchy')]), 'benchy.stl');
+      const up = await as('admin', `/api/models/${made['Smart Benchy']}/files`, { method: 'POST', body: upload });
+      assert(up.status === 201, `Upload failed: ${up.status} ${JSON.stringify(up.data)}`);
+
+      // Alice keeps one model in her private collection only, and another in a public one too.
+      const priv = await as('alice', '/api/projects', { method: 'POST', body: { name: 'Alice Private', visibility: 'private' } });
+      alicePrivateId = priv.data.id;
+      const pub = await as('alice', '/api/projects', { method: 'POST', body: { name: 'Alice Public' } });
+      await as('alice', `/api/projects/${alicePrivateId}/models/bulk`, { method: 'POST', body: { model_ids: [made['Alice Secret Vase'], made['Alice Shared Vase']] } });
+      await as('alice', `/api/projects/${pub.data.id}/models`, { method: 'POST', body: { model_id: made['Alice Shared Vase'] } });
+
+      const rules = { match: 'all', rules: [{ field: 'tag', op: 'contains', value: 'multicolor' }] };
+      const preview = await as('admin', '/api/projects/smart-preview', { method: 'POST', body: { smart_rules: rules } });
+      assert(preview.status === 200 && preview.data.count === 3, `Expected a live count of 3, got ${preview.status} ${JSON.stringify(preview.data)}`);
+      const created = await as('admin', '/api/projects', { method: 'POST', body: { name: 'Multicolor', smart_rules: rules } });
+      assert(created.status === 201 && created.data.is_smart === true, `Creating the smart collection failed: ${created.status} ${JSON.stringify(created.data)}`);
+      smartId = created.data.id;
+
+      const detail = await as('admin', `/api/projects/${smartId}`);
+      const search = await as('admin', `/api/models?search=${encodeURIComponent('tag:multicolor')}&limit=100`);
+      same(modelIdsOf(detail.data.models), modelIdsOf(search.data.models), 'The smart collection vs the search tag:multicolor');
+      assert(detail.data.is_smart && detail.data.smart_rules.rules[0].value === 'multicolor', 'The collection should come with its rules');
+      const benchyCard = detail.data.models.find(m => m.id === made['Smart Benchy']);
+      assert(benchyCard && benchyCard.stl_file && benchyCard.file_types.includes('stl'), 'Smart collection cards should get the same preview data as normal ones');
+      assert(detail.data.total_files === 1, `Expected the file count of the smart collection's models, got ${detail.data.total_files}`);
+
+      // A new model with the tag is in it straight away.
+      await makeModel('admin', 'Smart New Multicolor', ['multicolor']);
+      const again = await as('admin', `/api/projects/${smartId}`);
+      assert(again.data.models.some(m => m.id === made['Smart New Multicolor']), 'A new matching model should be in the smart collection at once');
+      const list = await as('admin', '/api/projects');
+      const entry = list.data.find(p => p.id === smartId);
+      assert(entry && entry.is_smart && entry.model_count === 4, `Expected the collection list to count 4 models, got ${JSON.stringify(entry)}`);
+      assert(list.data.filter(p => p.id !== smartId).every(p => p.is_smart === false && p.smart_rules === null), 'Normal collections should say they are not smart');
+
+      // The ZIP has the files of the models the rules find.
+      const zip = await as('admin', `/api/projects/${smartId}/download`, { raw: true });
+      assert(zip.status === 200, `ZIP download failed: ${zip.status}`);
+      const names = new AdmZip(zip.data).getEntries().map(e => e.entryName);
+      assert(names.some(n => n.endsWith('benchy.stl')), `The ZIP should hold the Benchy's file, has: ${names.join(', ')}`);
+    });
+
+    await check('Smart collections: viewers never see a model they could not open, in the collection, its count or its ZIP', async () => {
+      const bob = await as('bob', `/api/projects/${smartId}`);
+      assert(bob.status === 200, `Bob should see the public smart collection, got ${bob.status}`);
+      const bobIds = modelIdsOf(bob.data.models);
+      assert(!bobIds.includes(made['Alice Secret Vase']), 'Bob should not see the model that is only in Alice\'s private collection');
+      assert(bobIds.includes(made['Alice Shared Vase']), 'Bob should see the model that is in a public collection too');
+      // The same answer as opening each model.
+      for (const name of ['Smart Benchy', 'Alice Secret Vase', 'Alice Shared Vase', 'Smart New Multicolor']) {
+        const open = await as('bob', `/api/models/${made[name]}`);
+        assert((open.status === 200) === bobIds.includes(made[name]), `${name}: opening it gives ${open.status}, but the smart collection ${bobIds.includes(made[name]) ? 'shows' : 'hides'} it`);
+      }
+      const bobList = await as('bob', '/api/projects');
+      assert(bobList.data.find(p => p.id === smartId).model_count === 3, 'Bob\'s count should leave out the model he cannot open');
+      const preview = await as('bob', '/api/projects/smart-preview', { method: 'POST', body: { smart_rules: { rules: [{ field: 'tag', op: 'contains', value: 'multicolor' }] } } });
+      assert(preview.data.count === 3, `Bob's live count should leave out the model he cannot open, got ${JSON.stringify(preview.data)}`);
+      const alice = await as('alice', `/api/projects/${smartId}`);
+      assert(modelIdsOf(alice.data.models).includes(made['Alice Secret Vase']), 'Alice should see her own model');
+
+      // A private smart collection is the owner's, as a normal one is.
+      const own = await as('alice', '/api/projects', { method: 'POST', body: { name: 'Alice Smart', visibility: 'private', smart_rules: { rules: [{ field: 'tag', op: 'is', value: 1 }] } } });
+      assert(own.status === 201, `Alice could not make a smart collection: ${own.status} ${JSON.stringify(own.data)}`);
+      assert((await as('bob', `/api/projects/${own.data.id}`)).status === 403, 'Bob should not open Alice\'s private smart collection');
+      assert(!(await as('bob', '/api/projects')).data.some(p => p.id === own.data.id), 'Bob\'s list should not have Alice\'s private smart collection');
+      assert((await as('bob', `/api/projects/${own.data.id}/download`)).status === 403, 'Bob should not download Alice\'s private smart collection');
+      assert((await as('bob', `/api/projects/${smartId}`, { method: 'PUT', body: { name: 'Taken' } })).status === 403, 'Bob should not edit the admin\'s smart collection');
+    });
+
+    await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
+      const benchy = made['Smart Benchy'];
+      const tries = [
+        ['POST', `/api/projects/${smartId}/models`, { model_id: made['Smart Cube'] }],
+        ['POST', `/api/projects/${smartId}/models/bulk`, { model_ids: [made['Smart Cube']] }],
+        ['POST', `/api/projects/${smartId}/models/bulk-remove`, { model_ids: [benchy] }],
+        ['DELETE', `/api/projects/${smartId}/models/${benchy}`, null],
+        ['PUT', `/api/models/${made['Smart Cube']}/projects`, { project_ids: [smartId] }]
+      ];
+      for (const [method, endpoint, body] of tries) {
+        const r = await as('admin', endpoint, { method, body });
+        assert(r.status === 400 && /smart collection/i.test(r.data.error || ''), `${method} ${endpoint} should be refused with a reason, got ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const detail = await as('admin', `/api/projects/${smartId}`);
+      assert(!detail.data.models.some(m => m.id === made['Smart Cube']) && detail.data.models.some(m => m.id === benchy), 'The smart collection should still hold only what its rules find');
+      // A normal collection still works as before.
+      const normal = await as('admin', '/api/projects', { method: 'POST', body: { name: 'Normal One' } });
+      assert(normal.data.is_smart === false, 'A collection made without rules is a normal one');
+      assert((await as('admin', `/api/projects/${normal.data.id}/models`, { method: 'POST', body: { model_id: benchy } })).status === 200, 'Adding to a normal collection should still work');
+      assert((await as('admin', `/api/models/${benchy}/projects`, { method: 'PUT', body: { project_ids: [normal.data.id] } })).status === 200, 'Managing a model\'s normal collections should still work');
+    });
+
+    await check('Smart collections: rules can be changed, wrong rules are refused, and a collection keeps its kind', async () => {
+      const wrong = await as('admin', '/api/projects', { method: 'POST', body: { name: 'Broken', smart_rules: { rules: [{ field: 'nope', op: 'is', value: 1 }] } } });
+      assert(wrong.status === 400 && /unknown field/.test(wrong.data.error), `Wrong rules should be refused with a reason, got ${wrong.status} ${JSON.stringify(wrong.data)}`);
+      assert(!(await as('admin', '/api/projects')).data.some(p => p.name === 'Broken'), 'A refused smart collection should not be made');
+      const noRules = await as('admin', '/api/projects/smart-preview', { method: 'POST', body: { smart_rules: { rules: [] } } });
+      assert(noRules.status === 400, `A preview without rules should be refused, got ${noRules.status}`);
+
+      const changed = await as('admin', `/api/projects/${smartId}`, { method: 'PUT', body: { name: 'Cubes', smart_rules: { match: 'any', rules: [{ field: 'tag', op: 'contains', value: 'cubeonly' }] } } });
+      assert(changed.status === 200 && changed.data.smart_rules.match === 'any', `Changing the rules failed: ${changed.status} ${JSON.stringify(changed.data)}`);
+      const detail = await as('admin', `/api/projects/${smartId}`);
+      same(modelIdsOf(detail.data.models), [made['Smart Cube']], 'After the rules changed');
+      const kept = await as('admin', `/api/projects/${smartId}`, { method: 'PUT', body: { name: 'Cubes', description: 'renamed only' } });
+      assert(kept.status === 200 && kept.data.is_smart && kept.data.smart_rules.rules[0].value === 'cubeonly', 'Saving without rules should keep the rules');
+      const toNormal = await as('admin', `/api/projects/${smartId}`, { method: 'PUT', body: { name: 'Cubes', smart_rules: null } });
+      assert(toNormal.status === 400, `A smart collection should not lose its rules, got ${toNormal.status}`);
+      const normal = (await as('admin', '/api/projects')).data.find(p => p.name === 'Normal One');
+      const toSmart = await as('admin', `/api/projects/${normal.id}`, { method: 'PUT', body: { name: 'Normal One', smart_rules: { rules: [{ field: 'tag', op: 'isEmpty' }] } } });
+      assert(toSmart.status === 400, `A normal collection should not become smart, got ${toSmart.status}`);
+    });
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 // ─── 4. EVERYTHING IN THE STORE (library folder off, the default) ───────────
 
 async function runStoreOnlyTests() {
@@ -4767,6 +5151,7 @@ async function runE2ETests() {
   await runStoreOnlyTests();
   await runE2ETests();
   await runUpdateScriptTests();
+  await runSmartCollectionTests();
   const elapsed = ((Date.now() - start) / 1000).toFixed(2);
 
   console.log(`\n\x1b[1mSummary:\x1b[0m \x1b[32m${passed} passed\x1b[0m, \x1b[31m${failed} failed\x1b[0m (${elapsed}s)`);
