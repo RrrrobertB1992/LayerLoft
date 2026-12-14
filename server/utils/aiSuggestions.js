@@ -1,0 +1,364 @@
+/**
+ * AI tag suggestions (issue #60): the AI settings and the suggestions kept for
+ * each model. The calls to the AI providers are in ai.js.
+ *
+ * Settings live in system_settings under keys that start with "ai_". API keys are
+ * only read here, on the server: the settings answers give has_key instead, and
+ * GET /api/settings/system leaves every "ai_" key out.
+ *
+ * Suggestions are kept in the ai_suggestions table (migration 8) until they are
+ * accepted or ignored. They are never applied by themselves: a tag or category is
+ * only given to a model when someone accepts it on the model's page.
+ */
+const fs = require('fs');
+const path = require('path');
+const { get, all, run } = require('../database');
+const { UPLOADS_DIR } = require('../config');
+const logger = require('./logger');
+const ai = require('./ai');
+
+// ─── Settings ───────────────────────────────────────────────────────────────
+
+function setting(key) {
+  const row = get('SELECT value FROM system_settings WHERE key = ?', [key]);
+  return row ? row.value : null;
+}
+
+function setSetting(key, value) {
+  if (value === null || value === undefined) run('DELETE FROM system_settings WHERE key = ?', [key]);
+  else run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, String(value)]);
+}
+
+const isTrue = v => v === 'true' || v === '1';
+
+function providerOrder() {
+  let order = [];
+  try { order = JSON.parse(setting('ai_provider_order') || '[]'); } catch (e) { order = []; }
+  if (!Array.isArray(order)) order = [];
+  order = order.filter((id, i) => ai.PROVIDER_IDS.includes(id) && order.indexOf(id) === i);
+  for (const id of ai.PROVIDER_IDS) if (!order.includes(id)) order.push(id);
+  return order;
+}
+
+/** Every AI setting, API keys included. Server-side only: never send this to a browser. */
+function readSettings() {
+  const providers = providerOrder().map(id => {
+    const info = ai.providerInfo(id);
+    const p = {
+      id,
+      label: info.label,
+      enabled: isTrue(setting(`ai_${id}_enabled`)),
+      model: setting(`ai_${id}_model`) || info.defaultModel
+    };
+    if (id === 'ollama') p.url = setting('ai_ollama_url') || ai.DEFAULT_OLLAMA_URL;
+    if (info.needsKey) p.apiKey = setting(`ai_${id}_api_key`) || '';
+    return p;
+  });
+  return { suggestNewUploads: isTrue(setting('ai_suggest_new_uploads')), providers };
+}
+
+/** The settings for an admin's browser: has_key instead of the key. */
+function publicSettings(s = readSettings()) {
+  return {
+    suggest_new_uploads: s.suggestNewUploads,
+    available: s.providers.some(p => p.enabled),
+    order: s.providers.map(p => p.id),
+    providers: s.providers.map(p => {
+      const out = { id: p.id, label: p.label, enabled: p.enabled, model: p.model, needs_key: ai.providerInfo(p.id).needsKey, default_model: ai.providerInfo(p.id).defaultModel };
+      if (p.id === 'ollama') out.url = p.url;
+      if (out.needs_key) out.has_key = Boolean(p.apiKey);
+      return out;
+    })
+  };
+}
+
+function badRequest(message) {
+  const err = new Error(message);
+  err.status = 400;
+  return err;
+}
+
+const MODEL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@\-]{0,199}$/;
+
+/**
+ * Saves the AI settings an admin sent. Only what is in the patch changes:
+ *   { suggest_new_uploads, order: [ids], providers: { <id>: { enabled, model, url, api_key, remove_key } } }
+ * Everything is checked before anything is saved, so a bad value changes nothing.
+ */
+function saveSettings(patch = {}) {
+  const writes = [];
+  if (patch.suggest_new_uploads !== undefined) {
+    writes.push(['ai_suggest_new_uploads', patch.suggest_new_uploads === true || patch.suggest_new_uploads === 'true' ? 'true' : 'false']);
+  }
+  if (patch.order !== undefined) {
+    if (!Array.isArray(patch.order) || patch.order.some(id => !ai.PROVIDER_IDS.includes(id))) {
+      throw badRequest(`The provider order must list these providers: ${ai.PROVIDER_IDS.join(', ')}.`);
+    }
+    const order = patch.order.filter((id, i) => patch.order.indexOf(id) === i);
+    for (const id of ai.PROVIDER_IDS) if (!order.includes(id)) order.push(id);
+    writes.push(['ai_provider_order', JSON.stringify(order)]);
+  }
+  const providers = patch.providers || {};
+  if (typeof providers !== 'object' || Array.isArray(providers)) throw badRequest('providers must be an object');
+  for (const [id, p] of Object.entries(providers)) {
+    const info = ai.providerInfo(id);
+    if (!info) throw badRequest(`Unknown AI provider: ${id}`);
+    if (!p || typeof p !== 'object') continue;
+    if (p.enabled !== undefined) writes.push([`ai_${id}_enabled`, p.enabled === true || p.enabled === 'true' ? 'true' : 'false']);
+    if (p.model !== undefined) {
+      const model = String(p.model || '').trim();
+      if (model && !MODEL_NAME_RE.test(model)) throw badRequest(`${info.label}: "${model}" is not a model name.`);
+      if (id === 'openrouter' && model && !ai.isFreeOpenRouterModel(model)) {
+        throw badRequest(`OpenRouter: only free models can be used. Pick a model whose name ends in :free (for example ${info.defaultModel}).`);
+      }
+      writes.push([`ai_${id}_model`, model || null]);
+    }
+    if (id === 'ollama' && p.url !== undefined) {
+      const raw = String(p.url || '').trim();
+      if (raw) {
+        let u;
+        try { u = new URL(raw); } catch (e) { throw badRequest('Ollama: the address must look like http://localhost:11434'); }
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') throw badRequest('Ollama: the address must start with http:// or https://');
+        if (u.username || u.password) throw badRequest('Ollama: the address must not hold a user name or password');
+      }
+      writes.push(['ai_ollama_url', raw ? raw.replace(/\/+$/, '') : null]);
+    }
+    if (info.needsKey) {
+      if (p.remove_key === true) writes.push([`ai_${id}_api_key`, null]);
+      else if (p.api_key !== undefined && p.api_key !== null && String(p.api_key).trim() !== '') {
+        const key = String(p.api_key).trim();
+        if (key.length > 300 || /[\s\u0000-\u001f\u007f]/.test(key)) throw badRequest(`${info.label}: that does not look like an API key.`);
+        writes.push([`ai_${id}_api_key`, key]);
+      }
+    }
+  }
+  for (const [key, value] of writes) setSetting(key, value);
+  return publicSettings();
+}
+
+function isAvailable(s = readSettings()) {
+  return s.providers.some(p => p.enabled);
+}
+
+/** Every API key that is saved, to take out of messages before they are shown or logged. */
+function savedKeys(s = readSettings()) {
+  return s.providers.map(p => p.apiKey).filter(Boolean);
+}
+
+// ─── The model's picture ────────────────────────────────────────────────────
+
+const PICTURE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+// Groq takes pictures up to 4 MB once encoded; the others take more.
+const MAX_PICTURE_BYTES = 3 * 1024 * 1024;
+
+/** A path inside base, or null if name would leave it. */
+function inside(base, name) {
+  const p = path.resolve(base, name);
+  return p === base || p.startsWith(base + path.sep) ? p : null;
+}
+
+/** The file of a model's cover picture (its thumbnail, else its first picture file), or null. Only read. */
+function picturePath(model) {
+  const candidates = [];
+  if (model.thumbnail && !/^https?:/i.test(model.thumbnail)) {
+    const name = String(model.thumbnail);
+    if (name === path.basename(name)) candidates.push(path.join(UPLOADS_DIR, name));
+    if (model.library_path) {
+      let base = path.resolve(model.library_path);
+      try { if (fs.statSync(base).isFile()) base = path.dirname(base); } catch (e) { /* missing */ }
+      const p = inside(base, name);
+      if (p) candidates.push(p);
+    }
+  }
+  for (const f of all("SELECT library_path FROM files WHERE model_id = ? AND file_type = 'image' AND (is_archive_entry IS NULL OR is_archive_entry = 0) ORDER BY id", [model.id])) {
+    if (f.library_path) candidates.push(f.library_path);
+  }
+  for (const p of candidates) {
+    if (!PICTURE_TYPES[path.extname(p).toLowerCase()]) continue;
+    try {
+      const st = fs.statSync(p);
+      if (st.isFile() && st.size > 0 && st.size <= MAX_PICTURE_BYTES) return p;
+    } catch (e) { /* not there */ }
+  }
+  return null;
+}
+
+function readPicture(model) {
+  const p = picturePath(model);
+  if (!p) return null;
+  try {
+    return { mime: PICTURE_TYPES[path.extname(p).toLowerCase()], base64: fs.readFileSync(p).toString('base64') };
+  } catch (e) {
+    return null;
+  }
+}
+
+// ─── Suggestions ────────────────────────────────────────────────────────────
+
+const running = new Map(); // model id -> promise of the suggestion being made
+
+function libraryContext(model) {
+  return {
+    existingTags: all('SELECT t.name FROM tags t LEFT JOIN model_tags mt ON mt.tag_id = t.id GROUP BY t.id ORDER BY COUNT(mt.model_id) DESC, t.name').map(r => r.name),
+    existingCategories: all('SELECT name FROM categories ORDER BY name').map(r => r.name),
+    modelTags: all('SELECT t.name FROM tags t JOIN model_tags mt ON mt.tag_id = t.id WHERE mt.model_id = ?', [model.id]).map(r => r.name),
+    modelCategory: model.category_id ? (get('SELECT name FROM categories WHERE id = ?', [model.category_id]) || {}).name || null : null
+  };
+}
+
+function storedRow(modelId) {
+  return get('SELECT * FROM ai_suggestions WHERE model_id = ?', [modelId]);
+}
+
+function parseList(json) {
+  try { const v = JSON.parse(json || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch (e) { return []; }
+}
+
+/** What the model page shows: the stored suggestions, matched with today's tags and categories. */
+function suggestionView(modelId, s = readSettings()) {
+  const row = storedRow(modelId);
+  const view = {
+    available: isAvailable(s),
+    suggest_new_uploads: s.suggestNewUploads,
+    status: row ? row.status : null,
+    running: running.has(Number(modelId)),
+    tags: [],
+    category: null,
+    provider: row ? row.provider : null,
+    error: row ? row.error : null,
+    updated_at: row ? row.updated_at : null
+  };
+  if (row && row.status === 'ready') {
+    const model = get('SELECT * FROM models WHERE id = ?', [modelId]);
+    if (model) {
+      const m = ai.matchExisting({ tags: parseList(row.tags), category: row.category }, libraryContext(model));
+      view.tags = m.tags;
+      view.category = m.category;
+    }
+  }
+  return view;
+}
+
+function saveRow(modelId, { status, tags = [], category = null, provider = null, error = null }) {
+  run(`INSERT INTO ai_suggestions (model_id, status, tags, category, provider, error, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(model_id) DO UPDATE SET status = excluded.status, tags = excluded.tags, category = excluded.category,
+         provider = excluded.provider, error = excluded.error, updated_at = excluded.updated_at`,
+  [modelId, status, JSON.stringify(tags), category, provider, error]);
+}
+
+/**
+ * Asks the AI for a model's tags and category now, and keeps the answer for the
+ * model page. Nothing is given to the model. Throws an AiError (with every
+ * provider's reason) when none could answer.
+ */
+async function suggestForModel(modelId, { auto = false, opts = {} } = {}) {
+  const id = Number(modelId);
+  if (running.has(id)) return running.get(id);
+  const job = (async () => {
+    const s = readSettings();
+    const model = get('SELECT * FROM models WHERE id = ?', [id]);
+    if (!model) { const e = new Error('Model not found'); e.status = 404; throw e; }
+    const ctx = libraryContext(model);
+    const image = readPicture(model);
+    const request = {
+      prompt: ai.buildPrompt({ name: model.name, description: model.description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image) }),
+      image
+    };
+    try {
+      const r = await ai.suggestWith(s.providers, request, opts);
+      const matched = ai.matchExisting({ tags: r.tags, category: r.category }, ctx);
+      saveRow(id, { status: 'ready', tags: matched.tags.map(t => t.name), category: matched.category ? matched.category.name : null, provider: r.label });
+      if (r.failures.length) logger.info('AI', `Model ${id}: ${r.label} suggested tags after: ${ai.redact(ai.failureMessage(r.failures), savedKeys(s))}`);
+      return { ...suggestionView(id, s), running: false, used_picture: Boolean(image) };
+    } catch (err) {
+      const message = ai.redact(err.message, savedKeys(s));
+      const row = storedRow(id);
+      // A failed try keeps suggestions that are still waiting to be picked.
+      if (!(row && row.status === 'ready' && !auto)) saveRow(id, { status: 'failed', error: message });
+      logger.warn('AI', `Model ${id}: no tag suggestions. ${message}`);
+      const e = new ai.AiError(message, { code: err.code, failures: err.failures });
+      e.status = err.code === 'none' ? 409 : 502;
+      throw e;
+    }
+  })();
+  running.set(id, job);
+  try { return await job; } finally { running.delete(id); }
+}
+
+/** Removes one tag or the category from a model's stored suggestions. */
+function dropFromSuggestions(modelId, { tag, category }) {
+  const row = storedRow(modelId);
+  if (!row) return;
+  let tags = parseList(row.tags);
+  let cat = row.category;
+  if (tag) tags = tags.filter(t => t.toLowerCase() !== String(tag).toLowerCase());
+  if (category && cat && cat.toLowerCase() === String(category).toLowerCase()) cat = null;
+  if (!tags.length && !cat) run('DELETE FROM ai_suggestions WHERE model_id = ?', [modelId]);
+  else run("UPDATE ai_suggestions SET tags = ?, category = ?, updated_at = datetime('now') WHERE model_id = ?", [JSON.stringify(tags), cat, modelId]);
+}
+
+function clearSuggestions(modelId) {
+  run('DELETE FROM ai_suggestions WHERE model_id = ?', [modelId]);
+}
+
+// ─── New uploads ────────────────────────────────────────────────────────────
+
+/**
+ * Called when a model is made by an upload. With "Suggest tags for new uploads" on
+ * and a provider turned on, the model waits for suggestions. They are made once it
+ * has a picture (see suggestWhenReady), and only kept for its page.
+ */
+function noteNewModel(modelId) {
+  try {
+    const s = readSettings();
+    if (!s.suggestNewUploads || !isAvailable(s)) return false;
+    run("INSERT OR IGNORE INTO ai_suggestions (model_id, status) VALUES (?, 'waiting')", [modelId]);
+    return true;
+  } catch (e) {
+    logger.warn('AI', `Could not note model ${modelId} for tag suggestions: ${e.message}`);
+    return false;
+  }
+}
+
+const RENDERED_TYPES = ['stl', '3mf', 'obj', 'step', 'amf', 'glb', 'gltf', 'ply'];
+
+/**
+ * Starts the suggestions of a new model that waits for them, once it has a picture.
+ * A model with a 3D file but no picture yet waits for the picture the browser
+ * makes of it; a model with nothing to draw goes ahead with its name and description.
+ */
+function suggestWhenReady(modelId) {
+  try {
+    const id = Number(modelId);
+    const row = storedRow(id);
+    if (!row || row.status !== 'waiting' || running.has(id)) return false;
+    const model = get('SELECT * FROM models WHERE id = ?', [id]);
+    if (!model) return false;
+    if (!picturePath(model)) {
+      const types = all('SELECT DISTINCT file_type FROM files WHERE model_id = ?', [id]).map(r => r.file_type);
+      if (!types.length || types.some(t => RENDERED_TYPES.includes(t))) return false;
+    }
+    suggestForModel(id, { auto: true }).catch(() => { /* kept as failed, and logged */ });
+    return true;
+  } catch (e) {
+    logger.warn('AI', `Could not start tag suggestions for model ${modelId}: ${e.message}`);
+    return false;
+  }
+}
+
+module.exports = {
+  readSettings,
+  publicSettings,
+  saveSettings,
+  isAvailable,
+  savedKeys,
+  picturePath,
+  suggestionView,
+  suggestForModel,
+  dropFromSuggestions,
+  clearSuggestions,
+  noteNewModel,
+  suggestWhenReady,
+  _running: running
+};

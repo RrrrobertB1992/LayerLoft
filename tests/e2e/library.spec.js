@@ -54,7 +54,8 @@ test('make a category in Settings, then edit a model into it without losing its 
   await page.locator('#add-categories-input').fill('E2E Category');
   await page.locator('.add-inline').getByRole('button', { name: 'Add' }).click();
   await expect(toasts(page)).toContainText('categorie added');
-  await expect(page.locator('#settings-content .settings-item-name').filter({ hasText: 'E2E Category' })).toBeVisible();
+  // Exactly this name: escaping.spec.js adds a category whose name starts with "E2E category".
+  await expect(page.locator('#settings-content .settings-item-name').filter({ hasText: /^\s*E2E Category\s*$/ })).toBeVisible();
 
   const id = await createModel(page, { name: 'E2E Edit Me', files: ['cube.stl'], variant: 'edit', customFields: { Infill: '15%' } });
   await page.locator('.detail-actions').getByRole('button', { name: 'Edit' }).click();
@@ -93,5 +94,25 @@ test('a tag on a model page filters the library, and search finds a model by nam
   await page.locator('#search-input').fill('Untagged');
   await expect(page.locator(`#models-grid .model-card[data-model-id="${other}"]`)).toBeVisible();
   await expect(page.locator(`#models-grid .model-card[data-model-id="${tagged}"]`)).toHaveCount(0);
+  expectNoBrowserErrors(page);
+});
+
+test('a slow dashboard does not draw over the page opened after it', async ({ page }) => {
+  // Hold the dashboard's numbers back until the Models page is open.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/stats', async route => { await held; await route.continue(); });
+  const statsAsked = page.waitForRequest(req => req.url().includes('/api/stats'));
+  await page.goto('/#/dashboard');
+  await statsAsked;
+  await page.goto('/#/models');
+  await expect(page.locator('#models-grid')).toBeVisible();
+  const statsDone = page.waitForResponse(res => res.url().includes('/api/stats'));
+  release();
+  await statsDone;
+  // Give the dashboard time to finish; the Models page must still be there.
+  await page.waitForTimeout(500);
+  await expect(page.locator('#models-grid')).toBeVisible();
+  await expect(page.locator('.page-title')).not.toHaveText('Dashboard');
   expectNoBrowserErrors(page);
 });

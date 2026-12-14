@@ -42,6 +42,7 @@ const taxonomyRoutes = require('./routes/taxonomy');
 const settingsRoutes = require('./routes/settings');
 const mcpRoutes = require('./routes/mcp');
 const storeRoutes = require('./routes/store');
+const aiRoutes = require('./routes/ai');
 
 const app = express();
 
@@ -186,6 +187,7 @@ app.use('/api', taxonomyRoutes);
 app.use('/api', settingsRoutes);
 app.use('/api/mcp', mcpRoutes);
 app.use('/api/store', storeRoutes);
+app.use('/api/ai', aiRoutes);
 
 // ─── SPA Fallback & Global Error Handler ───────────────────────────────────
 

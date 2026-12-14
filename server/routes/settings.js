@@ -228,7 +228,8 @@ router.post('/system/restore', authenticate, restoreUpload.single('backup'), asy
 // ─── SYSTEM SETTINGS ────────────────────────────────────────────────────────
 router.get('/settings/system', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  const settings = all('SELECT * FROM system_settings WHERE key NOT LIKE "smtp_%"');
+  // SMTP has its own route; the AI settings (with their API keys) have /api/ai/settings.
+  const settings = all("SELECT * FROM system_settings WHERE key NOT LIKE 'smtp_%' AND substr(key, 1, 3) <> 'ai_'");
   const config = {};
   settings.forEach(s => {
     if (s.key === 'oidc_client_secret') {
@@ -257,6 +258,8 @@ router.post('/settings/system', authenticate, (req, res) => {
       if (key === 'oidc_client_secret' && (value === '••••••••' || value === '')) {
         continue;
       }
+      // The AI settings are checked and saved by /api/ai/settings only.
+      if (key.startsWith('ai_')) continue;
       run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, String(value)]);
     }
     
