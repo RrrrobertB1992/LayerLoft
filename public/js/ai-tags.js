@@ -115,11 +115,24 @@ Object.assign(UI, {
 
 Object.assign(App, {
   aiStatus: null,
+  aiStatusUserId: null,
 
-  /** Whether an AI provider is turned on, for the Suggest tags buttons. */
-  async loadAiStatus() {
-    if (!this.currentUser || this.currentUser.role === 'viewer') { this.aiStatus = null; return null; }
-    try { this.aiStatus = await API.getAiStatus(); } catch (e) { this.aiStatus = null; }
+  /**
+   * Whether an AI provider is turned on, for the Suggest tags buttons. Asked once
+   * per page load (and again with force, after the AI settings change here), since
+   * the cache is loaded again after many changes. A model page's suggestions also
+   * say whether AI is on, and keep this up to date.
+   */
+  async loadAiStatus({ force = false } = {}) {
+    if (!this.currentUser || this.currentUser.role === 'viewer') { this.aiStatus = null; this.aiStatusUserId = null; return null; }
+    if (!force && this.aiStatus && this.aiStatusUserId === this.currentUser.id) return this.aiStatus;
+    try {
+      this.aiStatus = await API.getAiStatus();
+      this.aiStatusUserId = this.currentUser.id;
+    } catch (e) {
+      this.aiStatus = null;
+      this.aiStatusUserId = null;
+    }
     return this.aiStatus;
   },
 
@@ -133,6 +146,10 @@ Object.assign(App, {
     try { view = await API.getAiSuggestions(modelId); } catch (e) { return; }
     const again = document.getElementById('ai-suggest-slot');
     if (!again || Number(again.dataset.modelId) !== Number(modelId)) return;
+    if (view && this.currentUser) {
+      this.aiStatus = { available: Boolean(view.available), suggest_new_uploads: Boolean(view.suggest_new_uploads) };
+      this.aiStatusUserId = this.currentUser.id;
+    }
     if (!view || !view.available) { again.innerHTML = ''; return; }
     // A Suggest tags press since the poll started shows its own state.
     if (this.aiBusyModelId === Number(modelId)) return;
@@ -266,7 +283,7 @@ Object.assign(App, {
     try {
       await API.saveAiSettings({ suggest_new_uploads: Boolean(checked) });
       this.toast(`Suggest tags for new uploads ${checked ? 'turned on' : 'turned off'}`);
-      this.loadAiStatus();
+      this.loadAiStatus({ force: true });
     } catch (e) {
       this.toast(e.message || 'Failed to save the setting', 'error');
     }
