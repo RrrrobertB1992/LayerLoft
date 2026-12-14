@@ -29,12 +29,18 @@ jobs:
         run: npm test
 
       # Every pull request raises LayerLoft's version (see "Version numbers" in
-      # AGENTS.md). Compares with the branch the pull request merges into.
+      # AGENTS.md). Compares with the branch the pull request merges into, except
+      # for a release branch (release/*): minor features released together keep
+      # the release's one version, so their PRs are compared with main instead.
       - name: Check the version number was raised
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
-          node scripts/version.js check --base "origin/$BASE_REF"
+          case "$BASE_REF" in
+            release/*) COMPARE_REF=main ;;
+            *) COMPARE_REF="$BASE_REF" ;;
+          esac
+          git fetch --no-tags --depth=1 origin "$COMPARE_REF"
+          node scripts/version.js check --base "origin/$COMPARE_REF"
 
