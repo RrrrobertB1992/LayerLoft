@@ -147,8 +147,13 @@ const UI = {
 
   folderCard(folder) {
     const isSelected = App.selectedBrowsePaths?.includes(folder.path);
-    return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${folder.path}" onclick="App.browseTo('${folder.path}')" style="cursor:pointer" draggable="true" ondragstart="App.handleDragStart(event, '${folder.path}')" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, '${folder.path}')">
-      <div class="model-card-checkbox" onclick="event.stopPropagation(); App.toggleBrowseSelection('${folder.path}')"></div>
+    // Moving, selecting and dropping are admin-only on the server (#81).
+    const canBrowseManage = App.currentUser?.role === 'admin';
+    const dragAttrs = canBrowseManage
+      ? `draggable="true" ondragstart="App.handleDragStart(event, '${folder.path}')" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, '${folder.path}')"`
+      : '';
+    return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${folder.path}" onclick="App.browseTo('${folder.path}')" style="cursor:pointer" ${dragAttrs}>
+      ${canBrowseManage ? `<div class="model-card-checkbox" onclick="event.stopPropagation(); App.toggleBrowseSelection('${folder.path}')"></div>` : ''}
       <div class="model-card-thumb">
         ${folder.thumbnails && folder.thumbnails.length > 0 
           ? (folder.thumbnails.length === 1
@@ -204,7 +209,7 @@ const UI = {
     const canBrowseManage = App.currentUser?.role === 'admin';
     const browseCheckboxHtml = canBrowseManage ? `<div class="model-card-checkbox" onclick="event.stopPropagation(); App.toggleBrowseSelection('${itemPath}')"></div>` : '';
 
-    return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${itemPath}" draggable="true" ondragstart="App.handleDragStart(event, '${itemPath}')" ${clickHandler}>
+    return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${itemPath}" ${canBrowseManage ? `draggable="true" ondragstart="App.handleDragStart(event, '${itemPath}')"` : ''} ${clickHandler}>
       ${browseCheckboxHtml}
       <div class="model-card-thumb">${thumb}<div class="model-card-badges"><span class="badge badge-${file.ext || file.type}">${file.ext || file.type}</span></div></div>
       <div class="model-card-body">

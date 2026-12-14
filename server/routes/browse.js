@@ -117,16 +117,18 @@ router.post('/bulk-tag', authenticate, (req, res) => {
 
     if (modelIds.size > 0) {
       const finalTagIds = [];
+      // Numbers are tag ids; text is a tag name (made if new), with or
+      // without a NEW: prefix, as in /api/models/bulk-update (#80).
       for (const t of tags) {
-        if (typeof t === 'string' && t.startsWith('NEW:')) {
-          const tagName = t.substring(4).trim();
+        if (typeof t === 'number') {
+          if (Number.isInteger(t) && get('SELECT id FROM tags WHERE id = ?', [t])) finalTagIds.push(t);
+        } else if (typeof t === 'string') {
+          const tagName = (t.startsWith('NEW:') ? t.substring(4) : t).trim();
           if (tagName) {
             run('INSERT OR IGNORE INTO tags (name) VALUES (?)', [tagName]);
             const row = get('SELECT id FROM tags WHERE name = ?', [tagName]);
             if (row) finalTagIds.push(row.id);
           }
-        } else {
-          finalTagIds.push(Number(t));
         }
       }
 
