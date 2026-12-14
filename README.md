@@ -163,9 +163,23 @@ Every way of adding a model puts it in the store:
 - **New Model** with files, or **Upload** on a model's page. If the main file is already in the store under another model, LayerLoft opens that model instead, adds the files it didn't have yet, keeps the tags you typed, and removes the empty new model.
 - **Send from a slicer** (`/api/upload-slicer`). The file becomes a model named after the file. Sending the same file again finds the model it is already in. A file that isn't a model or G-code (a `.txt`, a picture) is refused.
 - **Import Folder** for a folder or USB drive, described below.
-- Files you download from sites such as Printables or Thingiverse: upload the downloaded files or ZIP with **New Model**. LayerLoft can't download from a link yet.
+- **Add from link** in the New Model dialog, for a Thingiverse link, described below. For Printables, MakerWorld and other sites, upload the downloaded files or ZIP with **New Model**.
 
 Files are copied into a staging folder and only take their place in the store once every file is complete. If a copy fails (a full disk, a file that changed while it was read), the model is left exactly as it was and the upload reports the error. Temporary upload files are removed either way.
+
+### Add from link (Thingiverse)
+
+Paste a Thingiverse link (`https://www.thingiverse.com/thing:12345`, with or without `https://`, `www.` or a tab such as `/files` after it) in the **Add from link** box at the top of the New Model dialog. LayerLoft gets the thing's name, description, printing instructions, creator, license, tags, pictures and files through Thingiverse's official API, and adds them like an upload: the files go into the store, the thing's main picture becomes the model's picture, the tags are added, and **Source** links to the thing's page. A category picked in the dialog is used; otherwise the sorting rules choose one.
+
+- It is off until an admin turns it on. Create a free app at [thingiverse.com/apps/create](https://www.thingiverse.com/apps/create) (you accept Thingiverse's API terms there), copy its **App Token**, and in **Settings, Model Sites** tick **Turn on Add from link for Thingiverse**, paste the token and save. Nothing is sent to Thingiverse until it is on and a token is saved.
+- The token is kept on the server in `data/model-sites.json`, readable only by the user LayerLoft runs as. It is never shown again, sent to the browser or written to the log, and it is not in the database or its backups: save it again after moving to a new server. **Remove token** deletes it.
+- Admins, uploaders and users can add from a link, like uploads; viewers can't.
+- Only the file types an upload takes are added. Others (such as `.skp`) are skipped, and LayerLoft says which ones. Each file may be up to 500 MB, and all of a thing's files together up to 2 GB.
+- Private, unpublished and removed things, and files that Thingiverse only gives to signed-in people, can't be added, and LayerLoft says so. A thing that is already in the library opens that model instead of adding it twice.
+- Models added this way keep their creator's name, license and a link to their page. Follow each model's license.
+- Printables and MakerWorld links aren't supported yet.
+
+For tests, `THINGIVERSE_API_URL` points LayerLoft at a stand-in for Thingiverse's API (the tests use `tests/e2e/support/thingiverse-mock.js`). Leave it unset to use `https://api.thingiverse.com`.
 
 ### The old library folder
 

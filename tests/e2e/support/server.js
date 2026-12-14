@@ -14,6 +14,9 @@ process.env.STORE_PATH = path.join(dataDir, 'store');
 process.env.LIBRARY_PATH = path.join(dataDir, 'no-old-library');
 process.env.PORT = process.env.E2E_PORT || '3123';
 process.env.NODE_ENV = 'test';
+// Add from link talks to a stand-in for Thingiverse's API on the next port
+// (support/thingiverse-mock.js, started by add-from-link.spec.js), never to Thingiverse.
+process.env.THINGIVERSE_API_URL = `http://127.0.0.1:${Number(process.env.PORT) + 1}`;
 
 process.on('exit', () => {
   try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch (e) { /* already gone */ }
