@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.7 (December 14, 2026): Users & Roles list refreshes after a delete or role change
+
+- **Users & Roles ([#75](https://github.com/RrrrobertB1992/LayerLoft/pull/75)):** after **Delete** on an account in **Settings > Users & Roles**, the account stayed in the list until you opened the tab again. It now leaves the list at once. When a role change fails, the dropdown goes back to the role the account still has, instead of showing a role it doesn't have (issue [#74](https://github.com/RrrrobertB1992/LayerLoft/issues/74)). The **Uploader** filter on the Models page also stops listing a deleted account.
+
 ### 4.2.6 (December 14, 2026): Settings stays on the tab you're adding to
 
 - **Settings tabs ([#73](https://github.com/RrrrobertB1992/LayerLoft/pull/73)):** adding or deleting a tag or material in **Settings** jumped back to the **Categories** tab, so the change didn't show until you opened the tab again. Adding or removing a printer did the same. Settings now stays on the tab you were on (issue [#71](https://github.com/RrrrobertB1992/LayerLoft/issues/71)).
