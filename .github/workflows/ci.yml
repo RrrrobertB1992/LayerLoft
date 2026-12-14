@@ -38,39 +38,3 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_REF"
           node scripts/version.js check --base "origin/$BASE_REF"
 
-  e2e:
-    # Browser tests (tests/e2e): LayerLoft runs with an empty temporary data folder
-    # and a headless Chromium clicks through the main pages.
-    name: Browser tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install the test browser
-        run: npx playwright install --with-deps --only-shell chromium
-
-      - name: Run browser tests
-        run: npm run test:e2e
-
-      # Screenshots, traces and the HTML report of failed tests. Open a trace with
-      # `npx playwright show-trace <file>` or at trace.playwright.dev.
-      - name: Keep screenshots and traces of failed tests
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: browser-test-results
-          path: |
-            test-results/
-            playwright-report/
-          retention-days: 14

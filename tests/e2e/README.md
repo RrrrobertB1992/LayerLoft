@@ -3,7 +3,9 @@
 These tests start LayerLoft and click through its pages in a headless Chromium,
 the way a person would: logging in, adding models, the 3D viewer, collections,
 the Folders view, Settings, roles, and restoring a backup. They run in GitHub
-Actions on every pull request (the "Browser tests" job in `.github/workflows/ci.yml`).
+Actions on every pull request (`.github/workflows/browser-tests.yml`), except one
+that changes only docs (`*.md` files). A PR that adds or changes a feature on a page
+adds or updates a test for it here.
 
 ## Running them on your computer
 
