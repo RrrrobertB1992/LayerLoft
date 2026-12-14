@@ -12,6 +12,9 @@ const UI = {
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   },
   esc(str) { return this.escapeHtml(str); },
+  /** A JavaScript string for an inline handler, safe inside a double-quoted HTML attribute:
+   *  an onclick that passes ${UI.jsArg(name)}. Escapes quotes, backslashes and HTML. */
+  jsArg(value) { return this.escapeHtml(JSON.stringify(value === null || value === undefined ? '' : String(value))); },
   /** The support link from Settings ('' when none is set, which hides the Support buttons). */
   supportUrl() { return (typeof App !== 'undefined' && App.supportUrl) ? App.supportUrl() : ''; },
   _origEscapeHtml(str) {
@@ -73,8 +76,8 @@ const UI = {
       f3d: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><path d="M3.27 6.96L12 12.01l8.73-5.05"></path><path d="M12 22.08V12"></path></svg>',
       obj: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>'
     };
-    const icon = icons[type] || `<span style="font-size:.65rem">${type.toUpperCase().substring(0,3)}</span>`;
-    return `<div class="file-icon ${type}">${icon}</div>`;
+    const icon = icons[type] || `<span style="font-size:.65rem">${this.esc(String(type).toUpperCase().substring(0,3))}</span>`;
+    return `<div class="file-icon ${this.esc(type)}">${icon}</div>`;
   },
 
   // dashboard stats 
@@ -101,7 +104,7 @@ const UI = {
         crumbs += ` <span style="color:var(--text-muted);margin:0 6px">›</span> <span style="color:var(--text-primary);font-weight:600">${label(parts[i])}</span>`;
       } else {
         const pathCopy = accumulated;
-        crumbs += ` <span style="color:var(--text-muted);margin:0 6px">›</span> <a href="#" onclick="event.preventDefault();App.browseTo('${pathCopy}')" style="color:var(--accent-cyan);text-decoration:none">${label(parts[i])}</a>`;
+        crumbs += ` <span style="color:var(--text-muted);margin:0 6px">›</span> <a href="#" onclick="event.preventDefault();App.browseTo(${this.jsArg(pathCopy)})" style="color:var(--accent-cyan);text-decoration:none">${label(parts[i])}</a>`;
       }
     }
     
@@ -121,8 +124,8 @@ const UI = {
         ? `<span style="display:inline-block;width:14px;font-size:10px;transition:transform .2s;transform:rotate(${isOpen ? '90' : '0'}deg);cursor:pointer" onclick="event.stopPropagation();const childDiv = this.parentElement.nextElementSibling; if(childDiv && childDiv.classList.contains('tree-children')) { childDiv.classList.toggle('collapsed'); childDiv.style.display = childDiv.style.display === 'none' ? 'block' : 'none'; } this.style.transform=this.style.transform.includes('90')?'rotate(0deg)':'rotate(90deg)'">▶</span>`
         : `<span style="display:inline-block;width:14px"></span>`;
       
-      let html = `<div class="tree-node" style="padding:4px 8px 4px ${8 + indent}px;cursor:pointer;border-radius:4px;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${isActive ? 'background:var(--accent-cyan);background:rgba(0,212,255,0.15);color:var(--accent-cyan);font-weight:600' : 'color:var(--text-secondary)'}" onclick="App.browseTo('${node.path}')" title="${node.name}" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, '${node.path}')">
-        ${arrow} <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;color:#f59e0b"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${node.name}
+      let html = `<div class="tree-node" style="padding:4px 8px 4px ${8 + indent}px;cursor:pointer;border-radius:4px;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${isActive ? 'background:var(--accent-cyan);background:rgba(0,212,255,0.15);color:var(--accent-cyan);font-weight:600' : 'color:var(--text-secondary)'}" onclick="App.browseTo(${UI.jsArg(node.path)})" title="${UI.esc(node.name)}" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, ${UI.jsArg(node.path)})">
+        ${arrow} <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;color:#f59e0b"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${UI.esc(node.name)}
       </div>`;
       
       if (hasChildren) {
@@ -150,16 +153,16 @@ const UI = {
     // Moving, selecting and dropping are admin-only on the server (#81).
     const canBrowseManage = App.currentUser?.role === 'admin';
     const dragAttrs = canBrowseManage
-      ? `draggable="true" ondragstart="App.handleDragStart(event, '${folder.path}')" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, '${folder.path}')"`
+      ? `draggable="true" ondragstart="App.handleDragStart(event, ${this.jsArg(folder.path)})" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, ${this.jsArg(folder.path)})"`
       : '';
-    return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${folder.path}" onclick="App.browseTo('${folder.path}')" style="cursor:pointer" ${dragAttrs}>
-      ${canBrowseManage ? `<div class="model-card-checkbox" onclick="event.stopPropagation(); App.toggleBrowseSelection('${folder.path}')"></div>` : ''}
+    return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${this.esc(folder.path)}" onclick="App.browseTo(${this.jsArg(folder.path)})" style="cursor:pointer" ${dragAttrs}>
+      ${canBrowseManage ? `<div class="model-card-checkbox" onclick="event.stopPropagation(); App.toggleBrowseSelection(${this.jsArg(folder.path)})"></div>` : ''}
       <div class="model-card-thumb">
         ${folder.thumbnails && folder.thumbnails.length > 0 
           ? (folder.thumbnails.length === 1
-            ? `<img src="${folder.thumbnails[0]}" style="width:100%;height:100%;object-fit:cover" loading="lazy">`
+            ? `<img src="${this.esc(folder.thumbnails[0])}" style="width:100%;height:100%;object-fit:cover" loading="lazy">`
             : `<div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:${folder.thumbnails.length > 2 ? '1fr 1fr' : '1fr'};width:100%;height:100%;gap:1px;background:var(--bg-card)">
-                ${folder.thumbnails.map((t, i) => `<img src="${t}" style="width:100%;height:100%;object-fit:cover;${folder.thumbnails.length === 3 && i === 2 ? 'grid-column:span 2' : ''}" loading="lazy">`).join('')}
+                ${folder.thumbnails.map((t, i) => `<img src="${this.esc(t)}" style="width:100%;height:100%;object-fit:cover;${folder.thumbnails.length === 3 && i === 2 ? 'grid-column:span 2' : ''}" loading="lazy">`).join('')}
               </div>`)
           : `<div class="model-card-placeholder" style="background:linear-gradient(135deg, hsl(220,50%,22%), hsl(240,40%,16%));display:flex;align-items:center;justify-content:center;color:var(--text-muted);opacity:.5"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>`
         }
@@ -176,18 +179,18 @@ const UI = {
     const isGcode = file.type === 'gcode';
     let thumb;
     if (file.thumbnailUrl) {
-      thumb = `<img src="${file.thumbnailUrl}" alt="${file.name}">`;
+      thumb = `<img src="${this.esc(file.thumbnailUrl)}" alt="${this.esc(file.name)}">`;
     } else if (is3D) {
-      thumb = `<div class="model-card-placeholder stl-thumb-target" data-stl-url="${file.url}?t=${Date.now()}" data-file-type="${file.type}" style="background:${this.gradient(file.name)};display:flex;align-items:center;justify-content:center"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.4"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
+      thumb = `<div class="model-card-placeholder stl-thumb-target" data-stl-url="${this.esc(file.url)}?t=${Date.now()}" data-file-type="${this.esc(file.type)}" style="background:${this.gradient(String(file.name))};display:flex;align-items:center;justify-content:center"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.4"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
     } else if (file.type === 'image') {
-      thumb = `<img src="${file.url}" alt="${file.name}">`;
+      thumb = `<img src="${this.esc(file.url)}" alt="${this.esc(file.name)}">`;
     } else if (isGcode) {
       thumb = `<div class="model-card-placeholder" style="background:linear-gradient(135deg, #78350f, #b45309);color:#fbbf24;display:flex;align-items:center;justify-content:center"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.6"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></div>`;
     } else {
-      thumb = `<div class="model-card-placeholder" style="background:${this.gradient(file.name)};display:flex;align-items:center;justify-content:center"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.4"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
+      thumb = `<div class="model-card-placeholder" style="background:${this.gradient(String(file.name))};display:flex;align-items:center;justify-content:center"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.4"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
     }
     
-    const folderLabel = file.folderPath ? `<div style="font-size:0.65rem;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;display:flex;align-items:center;gap:3px" title="${file.folderPath}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#f59e0b"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${file.folderPath}</div>` : '';
+    const folderLabel = file.folderPath ? `<div style="font-size:0.65rem;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;display:flex;align-items:center;gap:3px" title="${this.esc(file.folderPath)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#f59e0b"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${this.esc(file.folderPath)}</div>` : '';
     const itemPath = `${file.folderPath ? file.folderPath+'/' : ''}${file.name}`;
     const isSelected = App.selectedBrowsePaths?.includes(itemPath);
     
@@ -195,25 +198,25 @@ const UI = {
     let metaChips = '';
     if (file.metadata) {
       const chips = [];
-      if (file.metadata.printTime) chips.push(`<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>${file.metadata.printTime}`);
-      if (file.metadata.filamentType) chips.push(`<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>${file.metadata.filamentType}`);
-      if (file.metadata.tempNozzle) chips.push(`<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>${file.metadata.tempNozzle}°C`);
+      if (file.metadata.printTime) chips.push(`<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>${this.esc(file.metadata.printTime)}`);
+      if (file.metadata.filamentType) chips.push(`<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>${this.esc(file.metadata.filamentType)}`);
+      if (file.metadata.tempNozzle) chips.push(`<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>${this.esc(file.metadata.tempNozzle)}°C`);
       if (chips.length) {
         metaChips = `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${chips.map(c => `<span style="font-size:0.65rem;background:var(--bg-input);padding:1px 5px;border-radius:4px;color:var(--text-secondary);border:1px solid var(--border)">${c}</span>`).join('')}</div>`;
       }
     }
 
     const clickData = encodeURIComponent(JSON.stringify(file));
-    const clickHandler = `onclick="App.openBrowseFileModal('${clickData}')" style="cursor:pointer"`;
+    const clickHandler = `onclick="App.openBrowseFileModal(${this.jsArg(clickData)})" style="cursor:pointer"`;
 
     const canBrowseManage = App.currentUser?.role === 'admin';
-    const browseCheckboxHtml = canBrowseManage ? `<div class="model-card-checkbox" onclick="event.stopPropagation(); App.toggleBrowseSelection('${itemPath}')"></div>` : '';
+    const browseCheckboxHtml = canBrowseManage ? `<div class="model-card-checkbox" onclick="event.stopPropagation(); App.toggleBrowseSelection(${this.jsArg(itemPath)})"></div>` : '';
 
-    return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${itemPath}" ${canBrowseManage ? `draggable="true" ondragstart="App.handleDragStart(event, '${itemPath}')"` : ''} ${clickHandler}>
+    return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${this.esc(itemPath)}" ${canBrowseManage ? `draggable="true" ondragstart="App.handleDragStart(event, ${this.jsArg(itemPath)})"` : ''} ${clickHandler}>
       ${browseCheckboxHtml}
-      <div class="model-card-thumb">${thumb}<div class="model-card-badges"><span class="badge badge-${file.ext || file.type}">${file.ext || file.type}</span></div></div>
+      <div class="model-card-thumb">${thumb}<div class="model-card-badges"><span class="badge badge-${this.esc(file.ext || file.type)}">${this.esc(file.ext || file.type)}</span></div></div>
       <div class="model-card-body">
-        <div class="model-card-name" title="${file.name}">${file.name}</div>
+        <div class="model-card-name" title="${this.esc(file.name)}">${this.esc(file.name)}</div>
         ${folderLabel}
         <div class="model-card-meta" style="font-size:.75rem;color:var(--text-muted)">${this.formatSize(file.size)}</div>
         ${metaChips}
@@ -228,26 +231,26 @@ const UI = {
     let thumb;
     if (m.thumbnail) {
       const thumbUrl = m.thumbnail.startsWith('/') ? m.thumbnail : `/uploads/${m.thumbnail}`;
-      thumb = `<img src="${thumbUrl}" alt="${m.name}">`;
+      thumb = `<img src="${this.esc(thumbUrl)}" alt="${this.esc(m.name)}">`;
     } else if (m.stl_file) {
       const stlUrl = m.stl_file.startsWith('/') ? m.stl_file : `/uploads/${m.stl_file}`;
-      const fileTypeAttr = m.stl_file_type ? ` data-file-type="${m.stl_file_type}"` : '';
+      const fileTypeAttr = m.stl_file_type ? ` data-file-type="${this.esc(m.stl_file_type)}"` : '';
       // An OBJ's .mtl files, for its colors in the preview.
       const mtlAttr = Array.isArray(m.mtl_files) && m.mtl_files.length ? ` data-mtl-files="${this.esc(JSON.stringify(m.mtl_files))}"` : '';
       // The up axis set for the file with the viewer's Upright button, if any.
       const upAttr = m.up_axis === 'y' || m.up_axis === 'z' ? ` data-up-axis="${m.up_axis}"` : '';
-      thumb = `<div class="model-card-placeholder stl-thumb-target" data-stl-url="${stlUrl}?t=${Date.now()}"${fileTypeAttr}${mtlAttr}${upAttr} style="background:${this.gradient(m.name)};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
+      thumb = `<div class="model-card-placeholder stl-thumb-target" data-stl-url="${this.esc(stlUrl)}?t=${Date.now()}"${fileTypeAttr}${mtlAttr}${upAttr} style="background:${this.gradient(String(m.name))};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
     } else {
-      thumb = `<div class="model-card-placeholder" style="background:${this.gradient(m.name)};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
+      thumb = `<div class="model-card-placeholder" style="background:${this.gradient(String(m.name))};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
     }
     const types = (m.file_types || []).filter(t => t !== 'image').map(t =>
-      `<span class="badge badge-${t}" style="cursor:pointer" onclick="event.stopPropagation();App.setFormatFilter('${t.toLowerCase()}')" title="Filter by ${t.toUpperCase()}">${t}</span>`
+      `<span class="badge badge-${this.esc(t)}" style="cursor:pointer" onclick="event.stopPropagation();App.setFormatFilter(${this.jsArg(String(t).toLowerCase())})" title="Filter by ${this.esc(String(t).toUpperCase())}">${this.esc(t)}</span>`
     ).join('');
     const printed = m.has_printed
       ? '<span class="badge badge-printed model-card-printed-status">✓ Printed</span>'
       : '<span class="badge badge-not-printed model-card-printed-status">Not printed</span>';
     const cat = m.category_name
-      ? `<span class="badge badge-category" style="background:${m.category_color}20;color:${m.category_color};border:1px solid ${m.category_color}33;cursor:pointer" onclick="event.stopPropagation();App.navigate('/models?category=${m.category_id}')" title="Filter by category: ${this.escapeHtml(m.category_name)}">${m.category_name}</span>`
+      ? `<span class="badge badge-category" style="background:${this.esc(m.category_color)}20;color:${this.esc(m.category_color)};border:1px solid ${this.esc(m.category_color)}33;cursor:pointer" onclick="event.stopPropagation();App.navigate('/models?category=${m.category_id}')" title="Filter by category: ${this.escapeHtml(m.category_name)}">${this.esc(m.category_name)}</span>`
       : '';
     const canManage = App.currentUser && App.currentUser.role !== 'viewer';
     const canEdit = App.currentUser?.role === 'admin' || (canManage && m.user_id === App.currentUser?.id);
@@ -285,7 +288,7 @@ const UI = {
       <div class="model-card-thumb">${thumb}<div class="model-card-badges">${types} ${versionBadge}</div>${quickActions}</div>
       <div class="model-card-body">
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
-          <div class="model-card-name" style="flex:1" title="${this.escapeHtml(m.name)}">${m.name}</div>
+          <div class="model-card-name" style="flex:1" title="${this.escapeHtml(m.name)}">${this.esc(m.name)}</div>
           ${plusBtn}
         </div>
         <div class="model-card-meta">${cat} ${printed}</div>
@@ -413,7 +416,7 @@ const UI = {
           <button type="button" class="btn btn-secondary btn-sm" onclick="App.closeModal()">Close</button>
         </div>`;
     }
-    const options = categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    const options = categories.map(c => `<option value="${c.id}">${this.esc(c.name)}</option>`).join('');
     return `
       <form onsubmit="App.handleBulkMove(event)">
         <div style="margin-bottom:16px;color:var(--text-secondary);font-size:0.9rem">
@@ -442,7 +445,7 @@ const UI = {
           <button type="button" class="btn btn-secondary btn-sm" onclick="App.closeModal()">Close</button>
         </div>`;
     }
-    const options = categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    const options = categories.map(c => `<option value="${c.id}">${this.esc(c.name)}</option>`).join('');
     return `
       <form onsubmit="App.handleBulkBrowseCategorySubmit(event)">
         <div style="margin-bottom:16px;color:var(--text-secondary);font-size:0.9rem">
@@ -463,7 +466,7 @@ const UI = {
   },
 
   bulkCollectionForm(projects = []) {
-    const options = projects.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+    const options = projects.map(p => `<option value="${p.id}">${this.esc(p.name)}</option>`).join('');
     return `
       <form onsubmit="App.handleBulkAddToCollectionSubmit(event)">
         <div class="form-group">
@@ -547,8 +550,8 @@ const UI = {
   bulkBrowseTagForm(tags = []) {
     const tagCheckboxes = tags.map(t =>
       `<label class="tag-pill-checkbox">
-        <input type="checkbox" name="tags" value="${t.name}">
-        <span class="tag-pill">${t.name}</span>
+        <input type="checkbox" name="tags" value="${this.esc(t.name)}">
+        <span class="tag-pill">${this.esc(t.name)}</span>
       </label>`
     ).join('');
 
@@ -573,8 +576,8 @@ const UI = {
   bulkTagForm(tags = []) {
     const tagCheckboxes = tags.map(t =>
       `<label class="tag-pill-checkbox">
-        <input type="checkbox" name="tags" value="${t.name}">
-        <span class="tag-pill">${t.name}</span>
+        <input type="checkbox" name="tags" value="${this.esc(t.name)}">
+        <span class="tag-pill">${this.esc(t.name)}</span>
       </label>`
     ).join('');
 
@@ -658,12 +661,12 @@ const UI = {
   modelDetail(model, hasPrinters = false) {
     const canEdit = App.currentUser?.role === 'admin' || (App.currentUser?.role !== 'viewer' && model.user_id === App.currentUser?.id);
     const cat = model.category_name
-      ? `<span class="badge badge-category" style="background:${model.category_color}20;color:${model.category_color};border:1px solid ${model.category_color}33;cursor:pointer" onclick="App.navigate('/models?category=${model.category_id}')" title="Filter by category: ${this.escapeHtml(model.category_name)}">${model.category_name}</span>`
+      ? `<span class="badge badge-category" style="background:${this.esc(model.category_color)}20;color:${this.esc(model.category_color)};border:1px solid ${this.esc(model.category_color)}33;cursor:pointer" onclick="App.navigate('/models?category=${model.category_id}')" title="Filter by category: ${this.escapeHtml(model.category_name)}">${this.esc(model.category_name)}</span>`
       : '';
     const collectionBadges = (model.projects || []).map(p =>
       `<span class="badge badge-collection" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px" onclick="App.navigate('/collections/${p.id}')" title="View Collection: ${this.escapeHtml(p.name)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${this.escapeHtml(p.name)}</span>`
     ).join(' ');
-    const tags = (model.tags || []).map(t => `<span class="badge badge-tag" style="cursor:pointer" onclick="App.navigate('/models?tag=${t.id}')" title="Filter by tag: ${this.escapeHtml(t.name)}">${t.name}</span>`).join('');
+    const tags = (model.tags || []).map(t => `<span class="badge badge-tag" style="cursor:pointer" onclick="App.navigate('/models?tag=${t.id}')" title="Filter by tag: ${this.escapeHtml(t.name)}">${this.esc(t.name)}</span>`).join('');
     const printed = model.has_printed
       ? '<span class="badge badge-printed">✓ Printed</span>'
       : '<span class="badge badge-not-printed">Not printed</span>';
@@ -692,7 +695,7 @@ const UI = {
           <div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>3D Studio</div>
         </div>
         <div class="panel-body no-pad">
-          <div class="viewer-container viewer-fill" id="stl-viewer-${model.id}" data-stl-url="${stlFile.url || '/uploads/'+stlFile.filename}" data-fallback-thumbnail="${model.thumbnail_url || ''}">
+          <div class="viewer-container viewer-fill" id="stl-viewer-${model.id}" data-stl-url="${this.esc(stlFile.url || '/uploads/'+stlFile.filename)}" data-fallback-thumbnail="${this.esc(model.thumbnail_url || '')}">
             <div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted)">Loading 3D preview...</div>
           </div>
           <div style="padding:12px 16px;font-size:.7rem;color:var(--text-muted);border-top:1px solid var(--border);background:var(--bg-tertiary)">
@@ -707,7 +710,7 @@ const UI = {
           <div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>Model Preview</div>
         </div>
         <div class="panel-body no-pad" style="height:400px;background:var(--bg-dark);display:flex;align-items:center;justify-content:center">
-          <img src="${model.thumbnail_url}" style="max-width:100%;max-height:100%;object-fit:contain">
+          <img src="${this.esc(model.thumbnail_url)}" style="max-width:100%;max-height:100%;object-fit:contain">
         </div>
       </div>`;
     } else {
@@ -739,23 +742,23 @@ const UI = {
               const meta = typeof f.metadata === 'string' ? JSON.parse(f.metadata) : f.metadata || {};
               return `
               <div style="padding:16px; border-bottom:1px solid var(--border)">
-                <div style="font-weight:600; margin-bottom:10px; word-break:break-all; font-size: 0.9rem;">${f.original_name || f.filename}</div>
+                <div style="font-weight:600; margin-bottom:10px; word-break:break-all; font-size: 0.9rem;">${this.esc(f.original_name || f.filename)}</div>
                 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; font-size:0.85rem;">
                   <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                     <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Est. Time</div>
-                    <div style="font-weight:600">${meta.printTime || 'Unknown'}</div>
+                    <div style="font-weight:600">${this.esc(meta.printTime || 'Unknown')}</div>
                   </div>
                   <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                     <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Weight</div>
-                    <div style="font-weight:600">${meta.weight ? meta.weight + 'g' : 'Unknown'}</div>
+                    <div style="font-weight:600">${this.esc(meta.weight ? meta.weight + 'g' : 'Unknown')}</div>
                   </div>
                   <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                     <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Material</div>
-                    <div style="font-weight:600">${meta.filamentType || 'Unknown'}</div>
+                    <div style="font-weight:600">${this.esc(meta.filamentType || 'Unknown')}</div>
                   </div>
                   <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                     <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Layer Height</div>
-                    <div style="font-weight:600">${meta.layerHeight ? meta.layerHeight + 'mm' : 'Unknown'}</div>
+                    <div style="font-weight:600">${this.esc(meta.layerHeight ? meta.layerHeight + 'mm' : 'Unknown')}</div>
                   </div>
                   
                   ${(meta.infill || meta.infillPattern || meta.tempNozzle || meta.tempBed || meta.supports !== undefined || meta.slicer || meta.printerModel || meta.wallLoops || meta.topBottomLayers || meta.filamentCost || meta.maxVolumetricSpeed) ? `
@@ -764,22 +767,22 @@ const UI = {
                       ${meta.infill || meta.infillPattern ? `
                       <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                         <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Infill</div>
-                        <div style="font-weight:600">${meta.infill ? meta.infill + (!String(meta.infill).endsWith('%') ? '%' : '') : ''} ${meta.infillPattern ? '(' + meta.infillPattern + ')' : ''}</div>
+                        <div style="font-weight:600">${this.esc(meta.infill ? meta.infill + (!String(meta.infill).endsWith('%') ? '%' : '') : '')} ${this.esc(meta.infillPattern ? '(' + meta.infillPattern + ')' : '')}</div>
                       </div>` : ''}
                       ${meta.wallLoops || meta.topBottomLayers ? `
                       <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                         <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Walls & Layers</div>
-                        <div style="font-weight:600">${meta.wallLoops ? meta.wallLoops + ' Walls' : ''} ${meta.topBottomLayers ? (meta.wallLoops ? ' / ' : '') + meta.topBottomLayers + ' Top/Bot' : ''}</div>
+                        <div style="font-weight:600">${this.esc(meta.wallLoops ? meta.wallLoops + ' Walls' : '')} ${this.esc(meta.topBottomLayers ? (meta.wallLoops ? ' / ' : '') + meta.topBottomLayers + ' Top/Bot' : '')}</div>
                       </div>` : ''}
                       ${meta.tempNozzle ? `
                       <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                         <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Nozzle Temp</div>
-                        <div style="font-weight:600">${meta.tempNozzle}</div>
+                        <div style="font-weight:600">${this.esc(meta.tempNozzle)}</div>
                       </div>` : ''}
                       ${meta.tempBed ? `
                       <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                         <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Bed Temp</div>
-                        <div style="font-weight:600">${meta.tempBed}</div>
+                        <div style="font-weight:600">${this.esc(meta.tempBed)}</div>
                       </div>` : ''}
                       ${meta.supports !== undefined ? `
                       <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
@@ -789,22 +792,22 @@ const UI = {
                       ${meta.maxVolumetricSpeed ? `
                       <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                         <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Max Vol. Speed</div>
-                        <div style="font-weight:600">${meta.maxVolumetricSpeed} mm³/s</div>
+                        <div style="font-weight:600">${this.esc(meta.maxVolumetricSpeed)} mm³/s</div>
                       </div>` : ''}
                       ${meta.filamentCost ? `
                       <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                         <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Print Cost</div>
-                        <div style="font-weight:600">${meta.filamentCost}</div>
+                        <div style="font-weight:600">${this.esc(meta.filamentCost)}</div>
                       </div>` : ''}
                       ${meta.slicer ? `
                       <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                         <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Slicer</div>
-                        <div style="font-weight:600">${meta.slicer}</div>
+                        <div style="font-weight:600">${this.esc(meta.slicer)}</div>
                       </div>` : ''}
                       ${meta.printerModel ? `
                       <div style="background:var(--bg-input); padding:8px; border-radius:var(--radius-sm)">
                         <div style="color:var(--text-muted); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.05em">Printer</div>
-                        <div style="font-weight:600">${meta.printerModel}</div>
+                        <div style="font-weight:600">${this.esc(meta.printerModel)}</div>
                       </div>` : ''}
                     </div>
                   </div>
@@ -814,7 +817,7 @@ const UI = {
                   ` : ''}
                 </div>
                 <div style="margin-top:12px; display:flex; gap:8px">
-                  <button class="btn btn-ghost btn-sm" style="color:var(--accent-cyan);border:1px solid rgba(0,212,255,0.4);" onclick="App.previewStl(${model.id}, '${f.url || '/uploads/'+f.filename}', 'gcode')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Preview G-Code</button>
+                  <button class="btn btn-ghost btn-sm" style="color:var(--accent-cyan);border:1px solid rgba(0,212,255,0.4);" onclick="App.previewStl(${model.id}, ${this.jsArg(f.url || '/uploads/'+f.filename)}, 'gcode')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Preview G-Code</button>
                   ${hasPrinters ? `<button class="btn btn-primary btn-sm" style="flex:1" onclick="App.sendToPrinter(${f.id})">Send to Printer</button>` : ''}
                   <a href="/api/files/${f.id}/download/${encodeURIComponent(f.filename)}" class="btn btn-secondary btn-sm" download>Download</a>
                 </div>
@@ -901,7 +904,7 @@ const UI = {
             ${this.fileTypeIcon(f.file_type)}
             <div style="min-width:0;flex:1">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span class="file-name" style="font-weight:600;font-size:0.85rem;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%" title="${f.original_name}">${f.original_name}</span>
+                <span class="file-name" style="font-weight:600;font-size:0.85rem;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%" title="${this.esc(f.original_name)}">${this.esc(f.original_name)}</span>
                 ${isPreview ? `<span class="badge badge-primary badge-xs" style="font-size:0.65rem;padding:2px 6px;background:rgba(0,212,255,0.15);color:var(--accent-cyan);border:1px solid rgba(0,212,255,0.3);display:inline-flex;align-items:center;gap:3px"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>${isImage ? 'Cover Image' : 'Primary 3D'}</span>` : ''}
               </div>
               <div class="file-meta" style="font-size:0.72rem;color:var(--text-muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:2px">
@@ -911,16 +914,16 @@ const UI = {
                 <span>·</span>
                 <span style="display:inline-flex;align-items:center;gap:3px">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;opacity:0.8"><circle cx="12" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/></svg>
-                  ${f.uploader_name || 'System'}
+                  ${this.esc(f.uploader_name || 'System')}
                 </span>
               </div>
             </div>
           </div>
           <!-- Quick Actions: 3D Preview Eye, Download, Delete -->
           <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
-            ${(is3D || isGcode) ? `<button class="file-action-btn preview" onclick="event.stopPropagation();App.previewStl(${model.id},'${f.url || '/uploads/'+f.filename}', '${f.file_type}')" title="Preview 3D / G-Code"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>` : ''}
+            ${(is3D || isGcode) ? `<button class="file-action-btn preview" onclick="event.stopPropagation();App.previewStl(${model.id},${this.jsArg(f.url || '/uploads/'+f.filename)}, ${this.jsArg(f.file_type)})" title="Preview 3D / G-Code"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>` : ''}
             <a href="/api/files/${f.id}/download" class="file-action-btn" title="Download file"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></a>
-            ${canEdit ? `<button class="file-action-btn delete" onclick="event.stopPropagation();App.confirmDeleteFile(${f.id},'${(f.original_name || f.filename).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}',${model.id})" title="Delete file"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>` : ''}
+            ${canEdit ? `<button class="file-action-btn delete" onclick="event.stopPropagation();App.confirmDeleteFile(${f.id},${this.jsArg(f.original_name || f.filename)},${model.id})" title="Delete file"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>` : ''}
           </div>
         </div>
 
@@ -938,7 +941,7 @@ const UI = {
       <div class="file-item">
         <div class="file-type-icon" style="background:rgba(255,165,0,0.2);color:#ffa500;width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.7rem">DOC</div>
         <div class="file-info">
-          <div class="file-name">${f.original_name}</div>
+          <div class="file-name">${this.esc(f.original_name)}</div>
           <div class="file-meta" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:2px">
             <span>${this.formatSize(f.file_size)}</span>
             <span>·</span>
@@ -946,13 +949,13 @@ const UI = {
             <span>·</span>
             <span style="display:inline-flex;align-items:center;gap:3px">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              ${f.uploader_name || 'System'}
+              ${this.esc(f.uploader_name || 'System')}
             </span>
           </div>
         </div>
         <div class="file-actions" style="display:flex;gap:4px;align-items:center">
           <a href="/api/files/${f.id}/download" target="_blank" class="btn btn-ghost" style="padding:6px;color:var(--accent-cyan)" title="View Document"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></a>
-          ${canEdit ? `<button class="btn btn-ghost" style="padding:6px;color:var(--error)" onclick="event.stopPropagation();App.confirmDeleteFile(${f.id},'${(f.original_name || f.filename).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}',${model.id})" title="Delete"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg></button>` : ''}
+          ${canEdit ? `<button class="btn btn-ghost" style="padding:6px;color:var(--error)" onclick="event.stopPropagation();App.confirmDeleteFile(${f.id},${this.jsArg(f.original_name || f.filename)},${model.id})" title="Delete"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg></button>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -961,9 +964,9 @@ const UI = {
       <div class="print-item">
         <div class="print-status ${p.successful ? 'success' : 'failed'}"></div>
         <div class="print-info">
-          <div class="print-material">${p.material_name || 'Unknown material'} ${p.successful ? '' : '<span style="color:var(--error);font-size:.75rem"> — Failed</span>'}</div>
+          <div class="print-material">${this.esc(p.material_name || 'Unknown material')} ${p.successful ? '' : '<span style="color:var(--error);font-size:.75rem"> — Failed</span>'}</div>
           <div class="print-date">${this.formatDate(p.printed_at)}</div>
-          ${p.notes ? `<div class="print-notes">${p.notes}</div>` : ''}
+          ${p.notes ? `<div class="print-notes">${this.esc(p.notes)}</div>` : ''}
         </div>
         ${canEdit ? `<button class="btn btn-ghost" style="padding:6px;color:var(--error)" onclick="App.deletePrint(${p.id},${model.id})" title="Delete"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>` : ''}
       </div>
@@ -973,8 +976,8 @@ const UI = {
       <div class="breadcrumbs">
         <a href="#/models">Library</a>
         <span>/</span>
-        ${model.category_id ? `<a href="#/models?category=${model.category_id}">${model.category_name}</a><span>/</span>` : ''}
-        <span class="current">${model.name}</span>
+        ${model.category_id ? `<a href="#/models?category=${model.category_id}">${this.esc(model.category_name)}</a><span>/</span>` : ''}
+        <span class="current">${this.esc(model.name)}</span>
       </div>
     `;
 
@@ -1152,12 +1155,12 @@ const UI = {
     const isEdit = !!model;
     const selTags = model?.tags?.map(t => t.id) || [];
     const catOptions = categories.map(c =>
-      `<option value="${c.id}" ${model?.category_id == c.id ? 'selected' : ''}>${c.name}</option>`
+      `<option value="${c.id}" ${model?.category_id == c.id ? 'selected' : ''}>${this.esc(c.name)}</option>`
     ).join('');
     const tagCheckboxes = tags.map(t =>
       `<label class="tag-pill-checkbox">
         <input type="checkbox" name="tags" value="${t.id}" ${selTags.includes(t.id) ? 'checked' : ''}>
-        <span class="tag-pill">${t.name}</span>
+        <span class="tag-pill">${this.esc(t.name)}</span>
       </label>`
     ).join('');
 
@@ -1165,7 +1168,7 @@ const UI = {
       <form id="model-form" onsubmit="App.handleModelSubmit(event,${model?.id || 'null'})">
         <div class="form-group">
           <label class="form-label">Name *</label>
-          <input class="form-input" name="name" required value="${model?.name || ''}" placeholder="e.g. Phone Stand v2" id="model-name-input">
+          <input class="form-input" name="name" required value="${this.esc(model?.name || '')}" placeholder="e.g. Phone Stand v2" id="model-name-input">
         </div>
         <div class="form-group">
           <label class="form-label">Category</label>
@@ -1175,7 +1178,7 @@ const UI = {
         </div>
         <div class="form-group">
           <label class="form-label">Source URL (optional)</label>
-          <input class="form-input" type="url" name="source_url" value="${model?.source_url || ''}" placeholder="e.g. https://www.printables.com/...">
+          <input class="form-input" type="url" name="source_url" value="${this.esc(model?.source_url || '')}" placeholder="e.g. https://www.printables.com/...">
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
           <div class="form-group">
@@ -1201,12 +1204,12 @@ const UI = {
               <button type="button" class="btn btn-ghost btn-xs" id="desc-tab-preview" onclick="App.toggleDescTab('preview')" style="padding:2px 8px;font-size:0.75rem">Preview</button>
             </div>
           </div>
-          <textarea class="form-textarea" id="model-description-input" name="description" placeholder="Describe this model using Markdown formatting, lists, links, images..." rows="4">${model?.description || ''}</textarea>
+          <textarea class="form-textarea" id="model-description-input" name="description" placeholder="Describe this model using Markdown formatting, lists, links, images..." rows="4">${this.esc(model?.description || '')}</textarea>
           <div id="model-description-preview" class="glass-panel" style="display:none;padding:12px;min-height:90px;max-height:220px;overflow-y:auto;background:var(--bg-input)"></div>
         </div>
         <div class="form-group">
           <label class="form-label">Print Tips</label>
-          <textarea class="form-textarea" name="print_tips" placeholder="Recommended settings, supports needed, etc...">${model?.print_tips || ''}</textarea>
+          <textarea class="form-textarea" name="print_tips" placeholder="Recommended settings, supports needed, etc...">${this.esc(model?.print_tips || '')}</textarea>
         </div>
         <div class="form-group">
           <label class="form-label">Tags</label>
@@ -1258,7 +1261,7 @@ const UI = {
   // ── Log Print Form ──
   printForm(modelId, materials = []) {
     const matOptions = materials.map(m =>
-      `<option value="${m.id}">${m.name}${m.is_preset ? '' : ' (custom)'}</option>`
+      `<option value="${m.id}">${this.esc(m.name)}${m.is_preset ? '' : ' (custom)'}</option>`
     ).join('');
 
     return `
@@ -1317,7 +1320,7 @@ const UI = {
     return `
       <form id="delete-file-form" onsubmit="App.handleDeleteFile(event, ${fileId}, ${modelId})">
         <div style="margin-bottom: 20px; color: var(--text-secondary)">
-          Are you sure you want to delete <strong>"${filename}"</strong> from LayerLoft?
+          Are you sure you want to delete <strong>"${this.esc(filename)}"</strong> from LayerLoft?
         </div>
         <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
           <label class="form-checkbox" style="color: #ef4444; font-weight: 600; margin: 0">
@@ -1336,9 +1339,9 @@ const UI = {
 
   // ── Toolbar ──
   toolbar(categories = [], tags = [], users = [], activeFormat = 'all') {
-    const catOpts = categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
-    const tagOpts = tags.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
-    const userOpts = users.map(u => `<option value="${u.id}">${u.username}</option>`).join('');
+    const catOpts = categories.map(c => `<option value="${c.id}">${this.esc(c.name)}</option>`).join('');
+    const tagOpts = tags.map(t => `<option value="${t.id}">${this.esc(t.name)}</option>`).join('');
+    const userOpts = users.map(u => `<option value="${u.id}">${this.esc(u.username)}</option>`).join('');
     const formats = [
       { id: 'all', label: 'All' },
       { id: 'stl', label: 'STL' },
@@ -1467,16 +1470,16 @@ const UI = {
   // ── Settings panels ──
   settingsPanel(title, items, type) {
     const listHtml = items.map(item => {
-      const color = item.color ? `<span class="color-dot" style="background:${item.color}"></span>` : '';
+      const color = item.color ? `<span class="color-dot" style="background:${this.esc(item.color)}"></span>` : '';
       const preset = item.is_preset ? '<span class="badge" style="font-size:0.65rem;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.06);color:var(--text-muted);font-weight:600;margin-left:6px;border:1px solid rgba(255,255,255,0.08);letter-spacing:0.04em">PRESET</span>' : '';
       const count = item.model_count != null ? `<span style="font-size:.75rem;color:var(--text-muted)">${item.model_count || item.usage_count || 0}</span>` : '';
       const canDelete = type === 'materials' ? !item.is_preset : true;
       const isAdmin = App.currentUser?.role === 'admin';
       return `<div class="settings-item">
-        <span class="settings-item-name">${color} ${item.name}${preset}</span>
+        <span class="settings-item-name">${color} ${this.esc(item.name)}${preset}</span>
         <div class="settings-item-actions">
           ${count}
-          ${canDelete && isAdmin ? `<button class="btn btn-ghost btn-xs" style="color:var(--error);padding:4px" onclick="App.deleteSettingsItem('${type}',${item.id},'${item.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg></button>` : ''}
+          ${canDelete && isAdmin ? `<button class="btn btn-ghost btn-xs" style="color:var(--error);padding:4px" onclick="App.deleteSettingsItem(${this.jsArg(type)},${item.id},${this.jsArg(item.name)})"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg></button>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -1500,7 +1503,7 @@ const UI = {
             ${items.map(m => {
               const def = localStorage.getItem('gv_default_material') || 'PLA';
               const isSel = (String(m.id) === String(def) || m.name.toLowerCase() === def.toLowerCase());
-              return `<option value="${m.id}" ${isSel ? 'selected' : ''}>${m.name}</option>`;
+              return `<option value="${m.id}" ${isSel ? 'selected' : ''}>${this.esc(m.name)}</option>`;
             }).join('')}
           </select>
           <span style="font-size:0.75rem;color:var(--text-muted)">Pre-selected when logging new prints</span>
@@ -1527,8 +1530,8 @@ const UI = {
     if (!models.length) return '<div style="color:var(--text-muted);padding:8px 0;font-size:.875rem">No models yet</div>';
     return models.map(m => `
       <div class="activity-item" style="cursor:pointer" onclick="App.navigate('/models/${m.id}')">
-        <div class="activity-dot" style="background:${m.category_color || 'var(--text-muted)'}"></div>
-        <div style="flex:1;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${this.escapeHtml(m.name)}">${m.name}</div>
+        <div class="activity-dot" style="background:${this.esc(m.category_color || 'var(--text-muted)')}"></div>
+        <div style="flex:1;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${this.escapeHtml(m.name)}">${this.esc(m.name)}</div>
         <span style="font-size:.75rem;color:var(--text-muted)">${this.formatDateShort(m.created_at)}</span>
       </div>`).join('');
   },
@@ -1538,7 +1541,7 @@ const UI = {
     return prints.map(p => `
       <div class="activity-item" style="cursor:pointer" onclick="App.navigate('/models/${p.model_id}')">
         <div class="print-status ${p.successful ? 'success' : 'failed'}"></div>
-        <div style="flex:1"><span style="font-weight:500">${p.model_name}</span> <span style="color:var(--text-muted);font-size:.8rem">— ${p.material_name || 'Unknown'}</span></div>
+        <div style="flex:1"><span style="font-weight:500">${this.esc(p.model_name)}</span> <span style="color:var(--text-muted);font-size:.8rem">— ${this.esc(p.material_name || 'Unknown')}</span></div>
         <span style="font-size:.75rem;color:var(--text-muted)">${this.formatDateShort(p.printed_at)}</span>
       </div>`).join('');
   },
@@ -1548,7 +1551,7 @@ const UI = {
     const max = Math.max(...usage.map(u => u.count));
     return usage.map(u => `
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-        <span style="width:50px;font-size:.8rem;font-weight:600;text-align:right">${u.name}</span>
+        <span style="width:50px;font-size:.8rem;font-weight:600;text-align:right">${this.esc(u.name)}</span>
         <div style="flex:1;height:24px;background:var(--bg-input);border-radius:6px;overflow:hidden">
           <div style="height:100%;width:${(u.count/max)*100}%;background:var(--accent-gradient);border-radius:6px;transition:width .5s ease"></div>
         </div>
@@ -1601,7 +1604,7 @@ const UI = {
   registerForm(token = '') {
     return `
       <form onsubmit="App.handleRegister(event)" class="form-grid">
-        <input type="hidden" name="token" value="${token}">
+        <input type="hidden" name="token" value="${this.esc(token)}">
         <div class="form-group">
           <label>Username</label>
           <input type="text" name="username" required placeholder="Choose username" class="form-input">
@@ -1639,7 +1642,7 @@ const UI = {
   resetPasswordForm(token) {
     return `
       <form onsubmit="App.handleResetPassword(event)" class="form-grid">
-        <input type="hidden" name="token" value="${token}">
+        <input type="hidden" name="token" value="${this.esc(token)}">
         <div class="form-group">
           <label>New Password</label>
           <input type="password" name="password" required placeholder="Enter new password" class="form-input">
@@ -1669,7 +1672,7 @@ const UI = {
             </div>
           </div>
         </div>
-        <button class="btn btn-danger btn-xs" onclick="App.deletePrinter('${p.id}')" style="display:inline-flex; align-items:center; gap:4px">
+        <button class="btn btn-danger btn-xs" onclick="App.deletePrinter(${this.jsArg(p.id)})" style="display:inline-flex; align-items:center; gap:4px">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
           Delete
         </button>
@@ -1712,7 +1715,7 @@ const UI = {
   },
 
   sendToPrinterForm(fileId, printers = []) {
-    const options = printers.map(p => `<option value="${p.id}">${p.name} (${p.url})</option>`).join('');
+    const options = printers.map(p => `<option value="${p.id}">${this.esc(p.name)} (${this.esc(p.url)})</option>`).join('');
     return `
       <form onsubmit="App.handleSendToPrinter(event, ${fileId})">
         <div class="form-group">
@@ -1761,7 +1764,7 @@ const UI = {
             <div style="display: flex; flex-direction: column; justify-content: space-between;">
               <div>
                 <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Accent Color</label>
-                <input type="hidden" name="default_accent" id="setting-default-accent" value="${currentAccent}">
+                <input type="hidden" name="default_accent" id="setting-default-accent" value="${this.esc(currentAccent)}">
                 <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 6px 2px 8px 2px; min-height: 44px;">
                   <button type="button" class="accent-color-btn" data-accent="blue" style="background:#3b82f6; box-shadow: ${(currentAccent === 'blue' || currentAccent === 'cyan') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.setAccent('blue')" title="Studio Blue (Default)"></button>
                   <button type="button" class="accent-color-btn" data-accent="emerald" style="background:#10b981; box-shadow: ${(currentAccent === 'emerald' || currentAccent === 'green') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.setAccent('emerald')" title="Emerald Green"></button>
@@ -1786,7 +1789,7 @@ const UI = {
 
           <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Default Library View Mode</label>
           <p style="font-size:.8rem;color:var(--text-muted);margin:0 0 8px">Each person can still switch with the Grid and Folders buttons on the Models page.</p>
-          <input type="hidden" name="library_view_mode" id="setting-library-view-mode" value="${currentViewMode}">
+          <input type="hidden" name="library_view_mode" id="setting-library-view-mode" value="${this.esc(currentViewMode)}">
           
           <div class="view-mode-selector-grid" style="margin-bottom: 16px;">
             <div class="view-mode-card ${currentViewMode === 'grid' ? 'active' : ''}" data-mode="grid" onclick="App.selectViewMode('grid')">
@@ -2124,7 +2127,7 @@ const UI = {
       + section('Models with no folder', 'The whole store folder of these models is gone. Restore it from a backup of the store folder.', c.modelsMissingFolder, r.modelsMissingFolder || [],
         m => `<li>${modelLink(m.modelId, m.name)}</li>`)
       + section('In the store but not in the library', 'Usually models that were removed from LayerLoft but kept on disk, or ones the database lost. Add them back to show them in the library again.', c.notInLibrary, notIn,
-        n => `<li>${this.escapeHtml(n.name)}${n.category ? ` (${this.escapeHtml(n.category)})` : ''}, ${n.files} file${n.files === 1 ? '' : 's'} <button type="button" class="btn btn-ghost btn-xs" onclick="App.addBackToLibrary('${n.hash}')">Add back</button></li>`)
+        n => `<li>${this.escapeHtml(n.name)}${n.category ? ` (${this.escapeHtml(n.category)})` : ''}, ${n.files} file${n.files === 1 ? '' : 's'} <button type="button" class="btn btn-ghost btn-xs" onclick="App.addBackToLibrary(${this.jsArg(n.hash)})">Add back</button></li>`)
       + (notIn.length > 1 ? `<button type="button" class="btn btn-secondary btn-xs" style="margin-top:6px" onclick="App.addBackToLibrary()">Add all ${notIn.length} back</button>` : '')
       + section('Files added by hand', 'These files are inside a model\'s store folder, but the library doesn\'t list them, so LayerLoft ignores them. Add files with Upload on the model\'s page instead.', c.strayFiles, r.strayFiles || [],
         f => `<li>${modelLink(f.modelId, f.modelName)}: ${code(f.path)}</li>`)
@@ -2164,7 +2167,7 @@ const UI = {
 
           <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Import Folder Grouping</label>
           <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 8px;">How <strong>Import Folder</strong> turns the files in the folder you import into models.</span>
-          <input type="hidden" name="scan_grouping_mode" id="setting-scan-grouping-mode" value="${currentScanMode}">
+          <input type="hidden" name="scan_grouping_mode" id="setting-scan-grouping-mode" value="${this.esc(currentScanMode)}">
           
           <div class="view-mode-selector-grid" style="margin-bottom: 16px;">
             <div class="scan-mode-card ${currentScanMode === 'folder' ? 'active' : ''}" data-mode="folder" onclick="App.selectScanMode('folder')">
@@ -2352,7 +2355,7 @@ const UI = {
               <div style="grid-column: 1 / -1">
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Issuer Discovery URL</label>
                 <div style="display: flex; gap: 8px;">
-                  <input type="url" name="oidc_issuer_url" value="${config.oidc_issuer_url || ''}" placeholder="https://auth.example.com/application/o/layerloft/" class="form-input" style="flex: 1">
+                  <input type="url" name="oidc_issuer_url" value="${this.esc(config.oidc_issuer_url || '')}" placeholder="https://auth.example.com/application/o/layerloft/" class="form-input" style="flex: 1">
                   <button type="button" class="btn btn-secondary btn-sm" onclick="App.testOidcDiscovery()" style="white-space: nowrap">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/></svg>
                     Test Discovery
@@ -2364,7 +2367,7 @@ const UI = {
 
               <div>
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Client ID</label>
-                <input type="text" name="oidc_client_id" value="${config.oidc_client_id || ''}" placeholder="layerloft-client" class="form-input" style="width: 100%">
+                <input type="text" name="oidc_client_id" value="${this.esc(config.oidc_client_id || '')}" placeholder="layerloft-client" class="form-input" style="width: 100%">
               </div>
 
               <div>
@@ -2374,12 +2377,12 @@ const UI = {
 
               <div>
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">SSO Button Label</label>
-                <input type="text" name="oidc_button_label" value="${config.oidc_button_label || 'Single Sign-On'}" placeholder="Login with Authentik" class="form-input" style="width: 100%">
+                <input type="text" name="oidc_button_label" value="${this.esc(config.oidc_button_label || 'Single Sign-On')}" placeholder="Login with Authentik" class="form-input" style="width: 100%">
               </div>
 
               <div>
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Admin Group Claim (Optional)</label>
-                <input type="text" name="oidc_admin_group" value="${config.oidc_admin_group || ''}" placeholder="layerloft-admins" class="form-input" style="width: 100%">
+                <input type="text" name="oidc_admin_group" value="${this.esc(config.oidc_admin_group || '')}" placeholder="layerloft-admins" class="form-input" style="width: 100%">
               </div>
             </div>
           </div>
@@ -2624,12 +2627,12 @@ const UI = {
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 22px 24px; display: flex; flex-direction: column; gap: 16px;">
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">SMTP Host</label>
-              <input type="text" name="smtp_host" value="${config.smtp_host || ''}" placeholder="smtp.gmail.com" class="form-input" style="width: 100%">
+              <input type="text" name="smtp_host" value="${this.esc(config.smtp_host || '')}" placeholder="smtp.gmail.com" class="form-input" style="width: 100%">
             </div>
 
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">SMTP Port</label>
-              <input type="number" name="smtp_port" value="${config.smtp_port || 587}" class="form-input" style="width: 100%">
+              <input type="number" name="smtp_port" value="${this.esc(config.smtp_port || 587)}" class="form-input" style="width: 100%">
             </div>
 
             <div>
@@ -2642,17 +2645,17 @@ const UI = {
 
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">SMTP Username</label>
-              <input type="text" name="smtp_user" value="${config.smtp_user || ''}" placeholder="user@example.com" class="form-input" style="width: 100%">
+              <input type="text" name="smtp_user" value="${this.esc(config.smtp_user || '')}" placeholder="user@example.com" class="form-input" style="width: 100%">
             </div>
 
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">SMTP Password</label>
-              <input type="password" name="smtp_pass" value="${config.smtp_pass || ''}" placeholder="••••••••" class="form-input" style="width: 100%">
+              <input type="password" name="smtp_pass" value="${this.esc(config.smtp_pass || '')}" placeholder="••••••••" class="form-input" style="width: 100%">
             </div>
 
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">Sender Email (From)</label>
-              <input type="text" name="smtp_from" value="${config.smtp_from || ''}" placeholder="LayerLoft &lt;noreply@example.com&gt;" class="form-input" style="width: 100%">
+              <input type="text" name="smtp_from" value="${this.esc(config.smtp_from || '')}" placeholder="LayerLoft &lt;noreply@example.com&gt;" class="form-input" style="width: 100%">
               <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">Display name and sender email address visible to recipients.</span>
             </div>
           </div>
@@ -2677,11 +2680,11 @@ const UI = {
         <form onsubmit="App.handleUpdateProfile(event)" class="form-grid">
           <div class="form-group">
             <label>Username</label>
-            <input type="text" name="username" value="${user.username}" required class="form-input">
+            <input type="text" name="username" value="${this.esc(user.username)}" required class="form-input">
           </div>
           <div class="form-group">
             <label>Email</label>
-            <input type="email" name="email" value="${user.email || ''}" required class="form-input">
+            <input type="email" name="email" value="${this.esc(user.email || '')}" required class="form-input">
           </div>
           <div class="form-group">
             <label>New Password (leave blank to keep current)</label>
@@ -2805,7 +2808,7 @@ const UI = {
     const canEdit = this.canEditCollection(project);
     const count = (project.models || []).length;
     const selected = (App.selectedCollectionModelIds || []).filter(id => (project.models || []).some(m => m.id === id));
-    const types = (project.file_types || []).filter(t => t !== 'image').map(t => `<span class="badge badge-${t}">${this.esc(t)}</span>`).join(' ');
+    const types = (project.file_types || []).filter(t => t !== 'image').map(t => `<span class="badge badge-${this.esc(t)}">${this.esc(t)}</span>`).join(' ');
     const lock = project.visibility === 'private' ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px;color:var(--accent-purple)"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : '';
     const editButtons = canEdit ? `
           <button class="btn btn-primary btn-sm" onclick="App.openAddModelsToCollectionModal(${project.id})">+ Add Models</button>
@@ -2901,11 +2904,11 @@ const UI = {
       <form onsubmit="App.handleProjectSubmit(event, ${project?.id || 'null'})" class="form-grid">
         <div class="form-group">
           <label>Collection Name</label>
-          <input type="text" name="name" value="${project?.name || ''}" required class="form-input" placeholder="e.g. Iron Man Helm">
+          <input type="text" name="name" value="${this.esc(project?.name || '')}" required class="form-input" placeholder="e.g. Iron Man Helm">
         </div>
         <div class="form-group">
           <label>Description</label>
-          <textarea name="description" class="form-textarea" placeholder="What is this collection about?">${project?.description || ''}</textarea>
+          <textarea name="description" class="form-textarea" placeholder="What is this collection about?">${this.esc(project?.description || '')}</textarea>
         </div>
         <div class="form-group">
           <label>Visibility</label>
@@ -2929,7 +2932,7 @@ const UI = {
         </p>
         <div class="form-group">
           <label>Recipient Email</label>
-          <input type="email" name="test_email" value="${defaultEmail}" required placeholder="e.g. you@example.com" class="form-input">
+          <input type="email" name="test_email" value="${this.esc(defaultEmail)}" required placeholder="e.g. you@example.com" class="form-input">
         </div>
         <div style="margin-top:20px; display:flex; justify-content:flex-end; gap:10px;">
           <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
@@ -2968,7 +2971,7 @@ const UI = {
     return `
       <div style="max-width:1000px;margin:0 auto;padding:20px">
         <div class="detail-header">
-          <div><h1 class="page-title">${model.name}</h1><p class="page-subtitle">Public Shared Model</p></div>
+          <div><h1 class="page-title">${this.esc(model.name)}</h1><p class="page-subtitle">Public Shared Model</p></div>
         </div>
         <div class="detail-layout">
           <div>
@@ -2976,12 +2979,12 @@ const UI = {
               <div class="glass-panel" style="margin-bottom:24px">
                 <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>3D Studio Preview</div></div>
                 <div class="panel-body no-pad">
-                  <div class="viewer-container" id="public-viewer" data-stl-url="${stlFile.url}"></div>
+                  <div class="viewer-container" id="public-viewer" data-stl-url="${this.esc(stlFile.url)}"></div>
                 </div>
               </div>` : ''}
             <div class="glass-panel">
               <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>Description</div></div>
-              <div class="panel-body">${model.description || 'No description'}</div>
+              <div class="panel-body">${this.esc(model.description || 'No description')}</div>
             </div>
           </div>
           <div>
@@ -2993,11 +2996,11 @@ const UI = {
                     <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0">
                       ${this.fileTypeIcon(f.file_type)}
                       <div style="min-width:0;flex:1">
-                        <div class="file-name" title="${f.original_name}">${f.original_name}</div>
+                        <div class="file-name" title="${this.esc(f.original_name)}">${this.esc(f.original_name)}</div>
                         <div class="file-meta">${this.formatSize(f.file_size)}</div>
                       </div>
                     </div>
-                    <a href="${f.url}" download class="file-action-btn" title="Download"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></a>
+                    <a href="${this.esc(f.url)}" download class="file-action-btn" title="Download"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></a>
                   </div>`).join('')}
               </div>
             </div>
@@ -3041,8 +3044,8 @@ const UI = {
             ${versionInfo.hasUpdate ? `
               <div style="background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.2);padding:16px;border-radius:8px;margin-bottom:20px">
                 <div style="display:flex;justify-content:space-between;align-items:center">
-                  <div style="color:#f59e0b;font-weight:600;display:flex;align-items:center;gap:6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>Update available: v${versionInfo.latestVersion}</div>
-                  <a href="${versionInfo.url}" target="_blank" class="btn btn-primary btn-xs">View on GitHub</a>
+                  <div style="color:#f59e0b;font-weight:600;display:flex;align-items:center;gap:6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>Update available: v${this.esc(versionInfo.latestVersion)}</div>
+                  <a href="${this.esc(this.safeUrl(versionInfo.url))}" target="_blank" class="btn btn-primary btn-xs">View on GitHub</a>
                 </div>
               </div>
             ` : '<div style="color:var(--success);font-size:.85rem;margin-bottom:20px">✓ You are running the latest version</div>'}

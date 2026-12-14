@@ -489,7 +489,7 @@ const Viewer = {
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;opacity:0.8"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
               <select id="${containerId}-part-select" style="background:transparent;border:none;color:#ffffff;font-size:0.75rem;font-weight:600;cursor:pointer;outline:none;padding-right:2px">
                 <option value="all" ${activePartVal === 'all' ? 'selected' : ''} style="background:#181829;color:#fff">✦ All Parts on Build Plate (${modelFiles.length})</option>
-                ${modelFiles.map(f => `<option value="${f.id}" ${String(f.id) === activePartVal ? 'selected' : ''} style="background:#181829;color:#fff">${f.original_name || f.filename}</option>`).join('')}
+                ${modelFiles.map(f => `<option value="${f.id}" ${String(f.id) === activePartVal ? 'selected' : ''} style="background:#181829;color:#fff">${UI.esc(f.original_name || f.filename)}</option>`).join('')}
               </select>
             </div>
           ` : ''}
@@ -1119,7 +1119,7 @@ const Viewer = {
                 <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:4px;background:rgba(255,255,255,0.04)">
                   <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1">
                     <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${hexColor};flex-shrink:0"></span>
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${partName}">${partName}</span>
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${UI.esc(partName)}">${UI.esc(partName)}</span>
                   </div>
                   <button type="button" class="part-eye-btn" data-part-idx="${idx}" style="background:none;border:none;color:var(--accent-cyan);cursor:pointer;padding:2px;display:flex;align-items:center">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -1166,8 +1166,8 @@ const Viewer = {
           if (footerEl && singleFile) {
             footerEl.innerHTML = `
               <span style="display:flex;align-items:center;gap:6px">
-                <span class="badge badge-${singleFile.file_type}">${singleFile.file_type.toUpperCase()}</span>
-                <span style="color:var(--text-secondary);font-weight:500">${singleFile.original_name || singleFile.filename}</span>
+                <span class="badge badge-${UI.esc(singleFile.file_type)}">${UI.esc(String(singleFile.file_type).toUpperCase())}</span>
+                <span style="color:var(--text-secondary);font-weight:500">${UI.esc(singleFile.original_name || singleFile.filename)}</span>
               </span>
               <span style="opacity:0.6;font-size:0.7rem;display:inline-flex;align-items:center;gap:4px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="3" width="12" height="18" rx="6"/><line x1="12" y1="7" x2="12" y2="11"/></svg>Drag to rotate · Scroll to zoom · Right-click to pan</span>
             `;

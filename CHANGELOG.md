@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.2.13 (December 14, 2026): Names shown as plain text
+
+- **Names shown as plain text ([#91](https://github.com/RrrrobertB1992/LayerLoft/pull/91)):** usernames, model, file, category, tag, collection and printer names, log messages and other text people type now always show as plain text. Before, a name with HTML in it (for example an account named `<img src=x onerror=...>`) was built into the page and could run code in the browser of anyone who opened Settings, the sidebar or a model page (issue [#90](https://github.com/RrrrobertB1992/LayerLoft/issues/90)).
+
 ### 4.2.12 (December 14, 2026): Folders view: tagging, admin-only buttons and sidebar categories
 
 - **Tag Items ([#85](https://github.com/RrrrobertB1992/LayerLoft/pull/85)):** in the **Folders** view, **Tag Items** said it worked but added no tags, whether you ticked an existing tag or typed a new one. It now adds them, makes new tags as needed, and the new tags show in the tag filters straight away (issue [#80](https://github.com/RrrrobertB1992/LayerLoft/issues/80)).
