@@ -54,7 +54,8 @@ test('make a category in Settings, then edit a model into it without losing its 
   await page.locator('#add-categories-input').fill('E2E Category');
   await page.locator('.add-inline').getByRole('button', { name: 'Add' }).click();
   await expect(toasts(page)).toContainText('categorie added');
-  await expect(page.locator('#settings-content .settings-item-name').filter({ hasText: 'E2E Category' })).toBeVisible();
+  // Exactly this name: escaping.spec.js adds a category whose name starts with "E2E category".
+  await expect(page.locator('#settings-content .settings-item-name').filter({ hasText: /^\s*E2E Category\s*$/ })).toBeVisible();
 
   const id = await createModel(page, { name: 'E2E Edit Me', files: ['cube.stl'], variant: 'edit', customFields: { Infill: '15%' } });
   await page.locator('.detail-actions').getByRole('button', { name: 'Edit' }).click();
