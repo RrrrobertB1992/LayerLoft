@@ -7,6 +7,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 ### 4.3.0 (December 14, 2026): Smart collections, AI tag suggestions and Thingiverse downloads
 
 - **One release ([#92](https://github.com/RrrrobertB1992/LayerLoft/pull/92)):** the three new features below were built at the same time, so they go out together as one minor version.
+- **Browser tests ([#95](https://github.com/RrrrobertB1992/LayerLoft/pull/95)):** the browser tests' own test server now allows many more requests in 15 minutes. With the new features' tests the whole set came close to the normal limit of 1000, and a test then failed with "Too many requests". LayerLoft itself keeps the same limit.
 
 ### 4.2.14 (December 14, 2026): Rule for minor features released together
 
