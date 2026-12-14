@@ -3561,7 +3561,7 @@ async function runModelSiteTests() {
       null, 'junk', { id: 4, sizes: 'nope' }
     ];
     const tags = [{ name: 'Clip' }, { tag: 'clip' }, 'desk', { name: '' }, 42, null];
-    const files = [{ name: '../../etc/clip.stl', size: 100, download_url: 'https://api.thingiverse.com/files/1/download' }, { name: 'x.stl', download_url: 'javascript:alert(1)' }, null];
+    const files = [{ name: '../../etc/clip.stl', size: 100, download_url: 'https://api.thingiverse.com/files/1/download', direct_url: 'https://cdn.thingiverse.com/x/clip.stl' }, { name: 'x.stl', download_url: 'javascript:alert(1)' }, null];
     const m = modelSites.mapThing('77', thing, { files, images, tags });
     assert(m.name === 'Clip One', `name: ${m.name}`);
     assert(m.description === 'Hello & welcome\n\n- One\n- Two\nhere (https://example.com/x)bad <b>', `description: ${JSON.stringify(m.description)}`);
@@ -3572,7 +3572,7 @@ async function runModelSiteTests() {
     assert(JSON.stringify(m.tags) === JSON.stringify(['Clip', 'desk']), `tags: ${JSON.stringify(m.tags)}`);
     assert(m.pictures.length === 2 && m.pictures[0].name === 'main.png' && m.pictures[0].isDefault && m.pictures[1].url === 'https://cdn.example.com/side_large.jpg',
       `pictures: ${JSON.stringify(m.pictures)}`);
-    assert(m.files.length === 2 && m.files[0].name === 'clip.stl' && m.files[0].url && m.files[1].url === null, `files: ${JSON.stringify(m.files)}`);
+    assert(m.files.length === 2 && m.files[0].name === 'clip.stl' && m.files[0].url === 'https://api.thingiverse.com/files/1/download' && m.files[0].fallbackUrl === 'https://cdn.thingiverse.com/x/clip.stl' && m.files[1].url === null, `files: ${JSON.stringify(m.files)}`);
 
     // A thing with almost nothing in it still maps, with the thing's number as its name.
     const bare = modelSites.mapThing('5', { creator: { first_name: 'Jo', last_name: 'Maker' }, tags: 'none' }, { files: { hits: [{ name: 'a.stl', direct_url: 'https://x.example.com/a.stl' }] }, images: null, tags: null });
@@ -3677,7 +3677,7 @@ async function runModelSiteTests() {
       const r = await api('/api/model-sites/import', { method: 'POST', body: { url: 'thingiverse.com/thing:4242/files' } });
       assert(r.status === 201, `Import failed: ${r.status} ${JSON.stringify(r.data)}\n${server.logs().slice(-2000)}`);
       clipId = r.data.model_id;
-      assert(r.data.name === 'Cable Clip' && r.data.files === 2 && r.data.pictures === 2, `Answer: ${JSON.stringify(r.data)}`);
+      assert(r.data.name === 'Cable Clip' && r.data.files === 3 && r.data.pictures === 2, `Answer: ${JSON.stringify(r.data)}`);
       const skippedNames = r.data.skipped.map(s => s.name).sort();
       assert(JSON.stringify(skippedNames) === JSON.stringify(['cable_clip.skp', 'setup.exe.stl']), `Skipped: ${JSON.stringify(r.data.skipped)}`);
       assert(r.data.skipped.every(s => typeof s.reason === 'string' && s.reason), 'A skipped file has no reason');
@@ -3694,11 +3694,12 @@ async function runModelSiteTests() {
       const tagNames = (d.tags || []).map(t => t.name);
       assert(tagNames.includes('cable') && tagNames.includes('organizer'), `Tags: ${JSON.stringify(tagNames)}`);
       const names = (d.files || []).map(f => f.original_name).sort();
-      assert(JSON.stringify(names) === JSON.stringify(['cable_clip.stl', 'images/main.png', 'images/side.png', 'notes.txt']), `Files: ${JSON.stringify(names)}`);
+      assert(JSON.stringify(names) === JSON.stringify(['cable_clip.stl', 'images/main.png', 'images/side.png', 'notes.txt', 'spare_part.stl']), `Files: ${JSON.stringify(names)}`);
       assert(d.thumbnail === 'files/images/main.png', `The main picture is not the model's picture: ${d.thumbnail}`);
       assert(d.content_hash === sha256(Buffer.from(mock.stl)), `The STL is not the model's main file: ${d.content_hash}`);
       const hashDir = path.join(dataDir, 'store', d.content_hash.slice(0, 2), d.content_hash);
       assert(fs.readFileSync(path.join(hashDir, 'files', 'cable_clip.stl'), 'utf8') === mock.stl, 'The STL in the store is not the downloaded file');
+      assert(fs.readFileSync(path.join(hashDir, 'files', 'spare_part.stl'), 'utf8') === mock.spareStl, 'The file whose API download is gone was not taken from its direct address');
       const meta = JSON.parse(fs.readFileSync(path.join(hashDir, 'meta.json'), 'utf8'));
       assert(meta.source && meta.source.kind === 'modelSite' && meta.source.site === 'thingiverse' && meta.source.thingId === '4242', `meta.json source: ${JSON.stringify(meta.source)}`);
       assert(meta.creator === 'maker_jo' && meta.sourceUrl === 'https://www.thingiverse.com/thing:4242' && meta.thumbnail === 'files/images/main.png', `meta.json: ${JSON.stringify(meta)}`);

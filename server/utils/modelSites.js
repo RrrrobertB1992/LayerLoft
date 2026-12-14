@@ -335,9 +335,11 @@ function mapThing(thingId, thing, { files = [], images = [], tags = [] } = {}) {
   for (const f of asArray(files)) {
     if (!f || typeof f !== 'object') continue;
     const name = safeFileName(f.name);
-    const url = httpUrl(f.download_url) || httpUrl(f.direct_url);
-    const size = Number.isFinite(Number(f.size)) && Number(f.size) >= 0 ? Number(f.size) : null;
-    fileList.push({ name, url, size });
+    // download_url goes through the API (with the token); direct_url, when given, is
+    // the file host's own address, tried if the first one fails.
+    const urls = [...new Set([httpUrl(f.download_url), httpUrl(f.direct_url)].filter(Boolean))];
+    const size = f.size != null && f.size !== '' && Number.isFinite(Number(f.size)) && Number(f.size) >= 0 ? Number(f.size) : null;
+    fileList.push({ name, url: urls[0] || null, fallbackUrl: urls[1] || null, size });
   }
 
   return {
@@ -620,11 +622,21 @@ async function importFromLink({ link, userId, categoryId = null }) {
     let totalBytes = 0;
     for (const f of wanted) {
       const dest = tempPath(path.extname(f.name).toLowerCase());
+      const left = LIMITS.maxTotalBytes - totalBytes;
+      const opts = { token, apiBase, maxBytes: Math.min(LIMITS.maxFileBytes, left) };
       let bytes;
       try {
-        bytes = await downloadFile(f.url, dest, { token, apiBase, maxBytes: Math.min(LIMITS.maxFileBytes, LIMITS.maxTotalBytes - totalBytes) });
+        try {
+          bytes = await downloadFile(f.url, dest, opts);
+        } catch (e) {
+          if (e.tooLarge || !f.fallbackUrl) throw e;
+          bytes = await downloadFile(f.fallbackUrl, dest, opts);
+        }
       } catch (e) {
-        if (e.tooLarge) { skipped.push({ name: f.name, reason: e.message }); continue; }
+        if (e.tooLarge) {
+          skipped.push({ name: f.name, reason: left < LIMITS.maxFileBytes ? `the files together would be larger than ${formatMb(LIMITS.maxTotalBytes)}` : e.message });
+          continue;
+        }
         throw new ModelSiteError(502, `LayerLoft could not download ${f.name}: ${e.message}. Nothing was added.`);
       }
       totalBytes += bytes;

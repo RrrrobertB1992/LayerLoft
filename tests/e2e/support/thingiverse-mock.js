@@ -21,6 +21,7 @@ function cubeStl(name) {
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 const CLIP_STL = cubeStl('thingiverse_cable_clip');
+const SPARE_STL = cubeStl('thingiverse_spare_part');
 const TOKEN = 'mock-thingiverse-app-token-1234';
 
 /**
@@ -28,8 +29,9 @@ const TOKEN = 'mock-thingiverse-app-token-1234';
  * requests lists every request: { method, path, authorization }.
  *
  * Things:
- *   4242  Cable Clip: an STL (through a redirect), a .txt, a .skp and an .exe.stl that
- *         are skipped, two pictures (the second is the main one) and two tags
+ *   4242  Cable Clip: an STL (through a redirect), a second STL whose API download is
+ *         gone but has a direct_url, a .txt, a .skp and an .exe.stl that are skipped,
+ *         two pictures (the second is the main one) and two tags
  *   4040  not found        5050  private          6060  files only for signed-in people
  *   7070  only .skp files  8080  a download that is sent on to a plain-http address
  * /cdn/huge.stl is a file of bigBytes bytes, sent without its size, for the size limit.
@@ -58,7 +60,9 @@ function startThingiverseMock({ port = 0, token = TOKEN, bigBytes = 0 } = {}) {
       file(101, 'cable_clip.stl', '/cdn/cable_clip.stl', CLIP_STL.length),
       file(102, 'notes.txt', '/cdn/notes.txt', 20),
       file(103, 'cable_clip.skp', '/cdn/cable_clip.skp', 10),
-      file(104, 'setup.exe.stl', '/cdn/cable_clip.stl', 10)
+      file(104, 'setup.exe.stl', '/cdn/cable_clip.stl', 10),
+      // Its API download is gone; LayerLoft falls back to the file host's address.
+      { ...file(105, 'spare_part.stl', null, SPARE_STL.length), _direct: '/cdn/spare_part.stl' }
     ],
     7070: [file(701, 'design.skp', '/cdn/cable_clip.skp', 10)],
     8080: [file(801, 'plain.stl', 'http://127.0.0.1:9/plain.stl', 10)]
@@ -76,6 +80,7 @@ function startThingiverseMock({ port = 0, token = TOKEN, bigBytes = 0 } = {}) {
 
     // The "file host": no token needed, like Thingiverse's CDN.
     if (url.pathname === '/cdn/cable_clip.stl') { res.writeHead(200, { 'Content-Type': 'model/stl' }); return res.end(CLIP_STL); }
+    if (url.pathname === '/cdn/spare_part.stl') { res.writeHead(200); return res.end(SPARE_STL); }
     if (url.pathname === '/cdn/notes.txt') { res.writeHead(200); return res.end('Print it in PETG.\n'); }
     if (url.pathname === '/cdn/cable_clip.skp') { res.writeHead(200); return res.end('not a model'); }
     if (/^\/cdn\/(side|side_small|main)\.png$/.test(url.pathname)) { res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(PNG); }
@@ -90,7 +95,7 @@ function startThingiverseMock({ port = 0, token = TOKEN, bigBytes = 0 } = {}) {
     let m = /^\/files\/(\d+)\/download$/.exec(url.pathname);
     if (m) {
       const f = Object.values(files).flat().find(x => String(x.id) === m[1]);
-      if (!f) return json(404, { error: 'Not Found' });
+      if (!f || !f._path) return json(404, { error: 'Not Found' });
       res.writeHead(302, { Location: f._path });
       return res.end();
     }
@@ -102,7 +107,11 @@ function startThingiverseMock({ port = 0, token = TOKEN, bigBytes = 0 } = {}) {
     if (id === '6060' && part === 'files') return json(403, { error: 'Forbidden' });
     if (!['4242', '6060', '7070', '8080'].includes(id)) return json(404, { error: 'Not Found' });
     if (!part) return json(200, thing(id, id === '4242' ? {} : { name: `Thing ${id}` }));
-    if (part === 'files') return json(200, (files[id] || []).map(({ _path, ...f }) => ({ ...f, download_url: `${base}/files/${f.id}/download` })));
+    if (part === 'files') {
+      return json(200, (files[id] || []).map(({ _path, _direct, ...f }) => ({
+        ...f, download_url: `${base}/files/${f.id}/download`, ...(_direct ? { direct_url: base + _direct } : {})
+      })));
+    }
     if (part === 'images') return json(200, id === '4242' ? images(id) : []);
     return json(200, id === '4242' ? tags : []);
   });
@@ -116,6 +125,7 @@ function startThingiverseMock({ port = 0, token = TOKEN, bigBytes = 0 } = {}) {
         token,
         requests,
         stl: CLIP_STL,
+        spareStl: SPARE_STL,
         close: () => new Promise(r => server.close(() => r()))
       });
     });
