@@ -1,0 +1,37 @@
+# Browser tests
+
+These tests start LayerLoft and click through its pages in a headless Chromium,
+the way a person would: logging in, adding models, the 3D viewer, collections,
+the Folders view, Settings, roles, and restoring a backup. They run in GitHub
+Actions on every pull request (the "Browser tests" job in `.github/workflows/ci.yml`).
+
+## Running them on your computer
+
+```bash
+npm ci
+npx playwright install chromium   # once: downloads the test browser
+npm run test:e2e
+```
+
+The tests start their own LayerLoft on port 3123 (set `E2E_PORT` to change it),
+with an empty data folder in your system's temporary folder that is deleted
+afterwards. They never touch your real LayerLoft data or a LayerLoft that is
+already running.
+
+Useful options: `npm run test:e2e -- --headed` shows the browser,
+`npm run test:e2e -- library.spec.js` runs one file, and
+`npx playwright show-trace test-results/<test>/trace.zip` replays a failed test.
+
+## How they are laid out
+
+- `support/server.js` starts LayerLoft with a temporary `DATA_DIR`.
+- `support/fixtures.js` makes the sample models (a 20 mm cube as STL, 3MF,
+  OBJ with MTL, and ZIP) in a temporary folder. They are written by the tests
+  themselves, so no model files from elsewhere are kept in the repository.
+- `support/test.js` has the shared steps, and records browser console errors so
+  each test can check a page loaded cleanly.
+- `auth.setup.js` makes the admin account and logs in once; the other tests
+  reuse that login (LayerLoft allows 5 logins per 15 minutes from one address).
+- `restore.spec.js` runs last, because restoring a backup rolls the database back.
+
+All tests share one LayerLoft, so they run one at a time.

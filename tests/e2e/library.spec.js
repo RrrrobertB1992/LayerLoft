@@ -1,0 +1,97 @@
+// Adding models, their cards and pictures, the 3D viewer, tags, categories,
+// custom fields and search.
+const { test, expect, expectNoBrowserErrors, toasts, modal, createModel, expectViewerLoaded } = require('./support/test');
+
+/** Waits for a model card's picture (from the server or drawn in the browser) to load. */
+async function expectCardPicture(page, modelId) {
+  const card = page.locator(`#models-grid .model-card[data-model-id="${modelId}"]`);
+  await expect(card).toBeVisible();
+  const img = card.locator('.model-card-thumb img');
+  await expect(img).toHaveCount(1, { timeout: 20000 });
+  await expect.poll(() => img.evaluate(el => el.complete && el.naturalWidth), { timeout: 20000 }).toBeGreaterThan(0);
+}
+
+test('upload an STL with a tag and a custom field, see it in the viewer and as a card', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  const id = await createModel(page, {
+    name: 'E2E Cube STL',
+    files: ['cube.stl'],
+    variant: 'library',
+    customFields: { Nozzle: '0.4 mm' },
+    newTags: ['e2e-tag']
+  });
+  await expect(toasts(page)).toContainText('Model created with 1 file');
+  await expectViewerLoaded(page, id);
+  await expect(page.locator('.custom-field-badge')).toHaveText('Nozzle: 0.4 mm');
+  await expect(page.locator('.badge-tag')).toHaveText('e2e-tag');
+
+  await page.goto('/#/models');
+  await expectCardPicture(page, id);
+  await expect(page.locator(`.model-card[data-model-id="${id}"] .model-card-name`)).toHaveText('E2E Cube STL');
+  expectNoBrowserErrors(page);
+});
+
+test('3MF, OBJ with its MTL, and ZIP models open in the 3D viewer and get card pictures', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  const ids = {};
+  ids['3mf'] = await createModel(page, { name: 'E2E Cube 3MF', files: ['cube.3mf'], variant: 'viewer' });
+  await expectViewerLoaded(page, ids['3mf']);
+
+  ids.obj = await createModel(page, { name: 'E2E Cube OBJ', files: ['cube.obj', 'cube.mtl'], variant: 'viewer' });
+  await expectViewerLoaded(page, ids.obj);
+  await expect(page.getByText('cube.mtl').first()).toBeVisible();
+
+  ids.zip = await createModel(page, { name: 'E2E Cube ZIP', files: ['cube-pack.zip'], variant: 'viewer' });
+  await expectViewerLoaded(page, ids.zip);
+
+  await page.goto('/#/models');
+  for (const id of Object.values(ids)) await expectCardPicture(page, id);
+  expectNoBrowserErrors(page);
+});
+
+test('make a category in Settings, then edit a model into it without losing its custom field', async ({ page }) => {
+  await page.goto('/#/settings?tab=categories');
+  await page.locator('#add-categories-input').fill('E2E Category');
+  await page.locator('.add-inline').getByRole('button', { name: 'Add' }).click();
+  await expect(toasts(page)).toContainText('categorie added');
+  await expect(page.locator('#settings-content .settings-item-name').filter({ hasText: 'E2E Category' })).toBeVisible();
+
+  const id = await createModel(page, { name: 'E2E Edit Me', files: ['cube.stl'], variant: 'edit', customFields: { Infill: '15%' } });
+  await page.locator('.detail-actions').getByRole('button', { name: 'Edit' }).click();
+  const dialog = modal(page);
+  await expect(dialog.locator('#modal-title')).toHaveText('Edit Model');
+  await expect(dialog.locator('input[name="meta_keys[]"]')).toHaveValue('Infill');
+  await dialog.locator('#model-name-input').fill('E2E Edited');
+  await dialog.locator('select[name="category_id"]').selectOption({ label: 'E2E Category' });
+  await dialog.locator('#model-submit-btn').click();
+  await expect(toasts(page)).toContainText('Model updated');
+
+  await expect(page.locator('.detail-title')).toHaveText('E2E Edited');
+  await expect(page.locator('.detail-meta .badge-category')).toHaveText('E2E Category');
+  await expect(page.locator('.custom-field-badge')).toHaveText('Infill: 15%');
+
+  // The same after a reload, so it was saved and not only shown.
+  await page.reload();
+  await expect(page.locator('.detail-title')).toHaveText('E2E Edited');
+  await expect(page.locator('.custom-field-badge')).toHaveText('Infill: 15%');
+  expect(page.url()).toContain(`#/models/${id}`);
+  expectNoBrowserErrors(page);
+});
+
+test('a tag on a model page filters the library, and search finds a model by name', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  const tagged = await createModel(page, { name: 'E2E Tagged Model', files: ['cube.stl'], variant: 'tagged', newTags: ['e2e-filter'] });
+  const other = await createModel(page, { name: 'E2E Untagged Model', files: ['cube.stl'], variant: 'untagged' });
+
+  await page.goto(`/#/models/${tagged}`);
+  await page.locator('.badge-tag', { hasText: 'e2e-filter' }).click();
+  await expect(page).toHaveURL(/#\/models\?tag=\d+/);
+  await expect(page.locator(`#models-grid .model-card[data-model-id="${tagged}"]`)).toBeVisible();
+  await expect(page.locator(`#models-grid .model-card[data-model-id="${other}"]`)).toHaveCount(0);
+
+  await page.goto('/#/models');
+  await page.locator('#search-input').fill('Untagged');
+  await expect(page.locator(`#models-grid .model-card[data-model-id="${other}"]`)).toBeVisible();
+  await expect(page.locator(`#models-grid .model-card[data-model-id="${tagged}"]`)).toHaveCount(0);
+  expectNoBrowserErrors(page);
+});

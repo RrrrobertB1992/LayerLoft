@@ -64,9 +64,9 @@ Because every PR changes the version line, two open PRs conflict there, and in t
 
 ## Quality gates
 
-- GitHub Actions runs the tests (`npm test`, on Node 22) on every pull request. Run only the checks you need locally, and let CI run the full set.
+- GitHub Actions runs the tests (`npm test` and the browser tests, on Node 22) on every pull request. Run only the checks you need locally, and let CI run the full set.
 - A PR is not ready until CI passes. If a check fails, fix the cause. Never disable, skip or weaken a test to get green.
-- Add or update tests for new behavior. The tests live in `tests/release-check.js`. Update the README and docs when behavior changes.
+- Add or update tests for new behavior. The tests live in `tests/release-check.js`, and the browser tests in `tests/e2e/` (`npm run test:e2e`, see `tests/e2e/README.md`), which CI also runs on every pull request. Update the README and docs when behavior changes.
 - The project has no linter or formatter. Do not add one without asking, and match the style of the surrounding code.
 - Commit lockfiles. Keep CI and local Node versions matching.
 

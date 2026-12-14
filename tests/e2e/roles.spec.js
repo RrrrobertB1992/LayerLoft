@@ -1,0 +1,77 @@
+// Accounts and roles: an invited account registers, the admin makes it a viewer
+// in Settings > Users & Roles, and the viewer can look but not change anything.
+const { test, expect, expectNoBrowserErrors, preparePage, toasts, modal, api, createModel, BASE_URL } = require('./support/test');
+
+const VIEWER = { username: 'e2e-viewer', email: 'viewer@example.test', password: 'ViewerPass456' };
+
+test('an invited account made a viewer can look at models but not change them', async ({ page, browser }) => {
+  // The admin adds a model and a collection, and invites the new account.
+  await page.goto('/#/dashboard');
+  const modelId = await createModel(page, { name: 'E2E Viewer Can See', files: ['cube.stl'], variant: 'viewer' });
+  const collection = await api(page, 'POST', '/api/projects', { name: 'E2E Viewer Collection', description: '', visibility: 'public' });
+  expect(collection.status).toBeLessThan(300);
+  const invite = await api(page, 'POST', '/api/auth/invite', { email: VIEWER.email });
+  expect(invite.status).toBe(200);
+  expect(invite.body.token).toBeTruthy();
+
+  // The invited person registers with the invite link, in a browser of their own.
+  const guestContext = await browser.newContext({ baseURL: BASE_URL, acceptDownloads: true });
+  const guest = await preparePage(await guestContext.newPage());
+  await guest.goto(`/#/register?token=${invite.body.token}`);
+  const dialog = modal(guest);
+  await expect(dialog.locator('#modal-title')).toHaveText('Register');
+  await dialog.locator('input[name="username"]').fill(VIEWER.username);
+  await dialog.locator('input[name="email"]').fill(VIEWER.email);
+  await dialog.locator('input[name="password"]').fill(VIEWER.password);
+  await dialog.getByRole('button', { name: 'Register' }).click();
+  await expect(toasts(guest)).toContainText('Registration successful');
+
+  // The admin makes the new account a viewer.
+  await page.goto('/#/settings?tab=users');
+  const row = page.locator('#settings-content tr').filter({ has: page.locator('td', { hasText: new RegExp(`^${VIEWER.username}$`) }) });
+  await expect(row).toHaveCount(1);
+  await row.locator('select').selectOption('viewer');
+  await expect(toasts(page)).toContainText('User role updated successfully');
+
+  // The viewer logs in.
+  await expect(dialog.locator('#modal-title')).toHaveText('Login');
+  await dialog.locator('input[name="username"]').fill(VIEWER.username);
+  await dialog.locator('input[name="password"]').fill(VIEWER.password);
+  await dialog.getByRole('button', { name: 'Login' }).click();
+  await expect(toasts(guest)).toContainText(`Welcome back, ${VIEWER.username}`);
+  await expect(guest.locator('#sidebar-user-role')).toHaveText('Viewer');
+  await expect(guest.locator('#nav-settings')).toBeHidden();
+
+  // Models: the card is there, without the select box or the collection button.
+  await guest.goto('/#/models');
+  const card = guest.locator(`#models-grid .model-card[data-model-id="${modelId}"]`);
+  await expect(card).toBeVisible();
+  await expect(card.locator('.model-card-checkbox')).toHaveCount(0);
+  await expect(card.locator('button[title="Add to collection"]')).toHaveCount(0);
+
+  // The model page opens, with the 3D viewer, and no Edit or Delete buttons.
+  await guest.goto(`/#/models/${modelId}`);
+  await expect(guest.locator('.detail-title')).toHaveText('E2E Viewer Can See');
+  await expect(guest.locator(`#stl-viewer-${modelId} canvas`)).toBeVisible({ timeout: 20000 });
+  await expect(guest.locator('.detail-actions').getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await expect(guest.locator('.detail-actions').getByRole('button', { name: 'Delete' })).toHaveCount(0);
+
+  // Collections: can see them, can't make one.
+  await guest.goto('/#/collections');
+  await expect(guest.locator('#collections-grid .collection-card', { hasText: 'E2E Viewer Collection' })).toBeVisible();
+  await expect(guest.getByRole('button', { name: '+ New Collection' })).toHaveCount(0);
+
+  // Settings is for admins only.
+  await guest.goto('/#/settings');
+  await expect(toasts(guest)).toContainText('Admin access required');
+
+  // And the server turns away changes, whatever the page shows.
+  expect((await api(guest, 'POST', '/api/projects', { name: 'Not allowed' })).status).toBe(403);
+  expect((await api(guest, 'PUT', `/api/models/${modelId}`, { name: 'Renamed' })).status).toBe(403);
+  expect((await api(guest, 'DELETE', `/api/models/${modelId}`)).status).toBe(403);
+  expect((await api(page, 'GET', `/api/models/${modelId}`)).body.name).toBe('E2E Viewer Can See');
+
+  expectNoBrowserErrors(page);
+  expectNoBrowserErrors(guest);
+  await guestContext.close();
+});
