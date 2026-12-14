@@ -1774,3 +1774,102 @@ input[type="checkbox"]:checked + .toggle-switch::after {
   line-height: 1.35;
   margin-top: 1px;
 }
+
+/* ─── Smart collections (#53) ─────────────────────────────────────────────── */
+.smart-collection-icon {
+  flex-shrink: 0;
+  color: #f59e0b;
+  vertical-align: middle;
+}
+
+.collection-kind-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.collection-kind-choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.smart-rules-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+
+.smart-rules-match {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.smart-rules-match select {
+  width: auto;
+  padding: 4px 8px;
+}
+
+#smart-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.smart-rule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.smart-rule-row .form-input {
+  width: auto;
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 0.85rem;
+}
+
+.smart-rules-empty {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.smart-rules-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.smart-rules-count {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.smart-rules-count.error {
+  color: var(--accent-red, #ef4444);
+  font-weight: 500;
+}
+
+.smart-rules-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}

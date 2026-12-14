@@ -258,6 +258,8 @@ const API = {
   bulkAddModelsToProject(projectId, modelIds) { return this.request(`/api/projects/${projectId}/models/bulk`, { method: 'POST', body: JSON.stringify({ model_ids: modelIds }) }); },
   bulkRemoveModelsFromProject(projectId, modelIds) { return this.request(`/api/projects/${projectId}/models/bulk-remove`, { method: 'POST', body: JSON.stringify({ model_ids: modelIds }) }); },
   removeModelFromProject(projectId, modelId) { return this.request(`/api/projects/${projectId}/models/${modelId}`, { method: 'DELETE' }); },
+  // How many models a smart collection's rules find now (#53).
+  previewSmartCollection(smartRules) { return this.request('/api/projects/smart-preview', { method: 'POST', body: JSON.stringify({ smart_rules: smartRules }) }); },
 
   // Sharing
   createShare(modelId, expiresDays) { return this.request('/api/shares', { method: 'POST', body: JSON.stringify({ model_id: modelId, expires_days: expiresDays }) }); },

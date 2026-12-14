@@ -226,6 +226,7 @@ const UI = {
 
   // ── Model Card ──
   // opts.collectionId: the card is on that collection's page, which its owner can change.
+  // opts.smartCollection: the card is on a smart collection's page (#53), which has no collection buttons.
   modelCard(m, opts = {}) {
     const inCollection = opts.collectionId ? Number(opts.collectionId) : null;
     let thumb;
@@ -254,7 +255,8 @@ const UI = {
       : '';
     const canManage = App.currentUser && App.currentUser.role !== 'viewer';
     const canEdit = App.currentUser?.role === 'admin' || (canManage && m.user_id === App.currentUser?.id);
-    const plusBtn = canEdit ? `<button class="btn btn-ghost btn-xs btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to project" style="margin-top:-4px;margin-right:-8px;padding:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>` : '';
+    const collectionButtons = !opts.smartCollection;
+    const plusBtn = canEdit && collectionButtons ? `<button class="btn btn-ghost btn-xs btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to project" style="margin-top:-4px;margin-right:-8px;padding:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>` : '';
 
     const isSelected = inCollection ? App.selectedCollectionModelIds?.includes(m.id) : App.selectedModelIds?.includes(m.id);
     const checkboxHtml = inCollection
@@ -266,7 +268,7 @@ const UI = {
         <button type="button" class="card-hover-btn" onclick="App.quickPreviewModel(${m.id}, event)" title="Quick 3D Preview" aria-label="Quick 3D Preview">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
-        ${canManage ? `<button type="button" class="card-hover-btn btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to collection" aria-label="Add to collection">
+        ${canManage && collectionButtons ? `<button type="button" class="card-hover-btn btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to collection" aria-label="Add to collection">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
         </button>` : ''}
         ${inCollection ? `<button type="button" class="card-hover-btn" onclick="event.stopPropagation();App.removeFromProject(${inCollection}, ${m.id})" title="Remove from this collection (the model stays in your library)" aria-label="Remove from this collection">
@@ -1422,6 +1424,7 @@ const UI = {
             ${formatPills}
           </div>
           <div id="library-summary-stats" style="font-size:0.8rem;color:var(--text-muted);font-weight:500;margin-left:auto"></div>
+          <button type="button" class="btn btn-secondary btn-sm btn-collection-action" id="save-smart-search-btn" style="display:none" onclick="App.saveSearchAsSmartCollection()" title="Make a smart collection that always holds the models this search finds">${this.smartIcon(13)} Save search as smart collection</button>
         </div>
       </div>`;
   },
@@ -2772,7 +2775,7 @@ const UI = {
         ${checkbox}
         <div class="collection-thumb-wrapper">${thumb}</div>
         <div class="collection-card-body">
-          <div class="collection-card-title">${lock}<span style="overflow:hidden;text-overflow:ellipsis">${this.esc(p.name)}</span></div>
+          <div class="collection-card-title">${lock}<span style="overflow:hidden;text-overflow:ellipsis">${this.esc(p.name)}</span>${p.is_smart ? this.smartIcon(14) : ''}</div>
           ${p.description ? `<div class="collection-card-desc">${this.esc(p.description)}</div>` : ''}
           <div class="model-card-meta">${this.countOf(p.model_count || 0, 'model')}</div>
         </div>
@@ -2788,10 +2791,12 @@ const UI = {
       || (m.description || '').toLowerCase().includes(q)
       || (m.category_name || '').toLowerCase().includes(q));
     if (!models.length) {
-      return `<div class="empty-state" style="grid-column: 1/-1">${(project.models || []).length ? 'No models in this collection match your search' : 'No models in this collection yet'}</div>`;
+      const empty = project.is_smart ? 'No models match the rules of this smart collection yet' : 'No models in this collection yet';
+      return `<div class="empty-state" style="grid-column: 1/-1">${(project.models || []).length ? 'No models in this collection match your search' : empty}</div>`;
     }
-    const canEdit = this.canEditCollection(project);
-    return models.map(m => this.modelCard(m, { collectionId: canEdit ? project.id : null })).join('');
+    // A smart collection's models come from its rules: no remove or collection buttons (#53).
+    const canEdit = this.canEditCollection(project) && !project.is_smart;
+    return models.map(m => this.modelCard(m, { collectionId: canEdit ? project.id : null, smartCollection: !!project.is_smart })).join('');
   },
 
   collectionModelsBulkBar(projectId, count) {
@@ -2812,8 +2817,11 @@ const UI = {
     const selected = (App.selectedCollectionModelIds || []).filter(id => (project.models || []).some(m => m.id === id));
     const types = (project.file_types || []).filter(t => t !== 'image').map(t => `<span class="badge badge-${this.esc(t)}">${this.esc(t)}</span>`).join(' ');
     const lock = project.visibility === 'private' ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px;color:var(--accent-purple)"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : '';
+    const smartLine = project.is_smart
+      ? `<p class="smart-rules-summary">${this.smartIcon(14)} ${this.esc(project.smart_rules_error || this.smartRulesSummary(project.smart_rules))}</p>`
+      : '';
     const editButtons = canEdit ? `
-          <button class="btn btn-primary btn-sm" onclick="App.openAddModelsToCollectionModal(${project.id})">+ Add Models</button>
+          ${project.is_smart ? '' : `<button class="btn btn-primary btn-sm" onclick="App.openAddModelsToCollectionModal(${project.id})">+ Add Models</button>`}
           <button class="btn btn-secondary btn-sm" onclick="App.openEditProjectModal(${project.id})">Edit</button>
           <button class="btn btn-danger btn-sm" onclick="App.deleteProject(${project.id})" style="display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Delete</button>` : '';
     return `
@@ -2822,8 +2830,9 @@ const UI = {
           <div class="breadcrumbs" style="margin-bottom:8px">
             <a href="#/collections"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg> Back to Collections</a>
           </div>
-          <h1 class="page-title">${lock}${this.esc(project.name)}</h1>
+          <h1 class="page-title">${lock}${this.esc(project.name)}${project.is_smart ? ` ${this.smartIcon(18)}` : ''}</h1>
           <p class="page-subtitle">${project.description ? this.esc(project.description) : 'No description'}</p>
+          ${smartLine}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           ${count ? `<button class="btn btn-secondary btn-sm" onclick="App.downloadCollectionZip(${project.id})" title="Download every model's files as one .zip">Download ZIP</button>` : ''}
@@ -2848,7 +2857,7 @@ const UI = {
       <div class="model-grid" id="collection-models-grid">
         ${this.collectionModelsGrid(project, searchQuery)}
       </div>
-      ${canEdit && selected.length ? this.collectionModelsBulkBar(project.id, selected.length) : ''}`;
+      ${canEdit && !project.is_smart && selected.length ? this.collectionModelsBulkBar(project.id, selected.length) : ''}`;
   },
 
   // Add or take out models: every library model with a tick for those in the collection.
@@ -2894,6 +2903,12 @@ const UI = {
             <option value="private" ${project.visibility === 'private' ? 'selected' : ''}>Private (Only you can see this)</option>
           </select>
         </div>
+        ${project.is_smart ? `
+        <input type="hidden" name="kind" value="smart">
+        <div class="form-group">
+          <label>Rules</label>
+          ${this.smartRulesBuilder(App.smartDraft)}
+        </div>` : ''}
         <div style="margin-top:20px;display:flex;justify-content:flex-end;gap:8px">
           <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
           <button type="submit" class="btn btn-primary">Save</button>
@@ -2901,7 +2916,8 @@ const UI = {
       </form>`;
   },
 
-  projectForm(project = null) {
+  // smart: true opens the form on a smart collection (#53), with App.smartDraft as its rules.
+  projectForm(project = null, { smart = false } = {}) {
     return `
       <form onsubmit="App.handleProjectSubmit(event, ${project?.id || 'null'})" class="form-grid">
         <div class="form-group">
@@ -2919,11 +2935,160 @@ const UI = {
             <option value="private" ${project?.visibility === 'private' ? 'selected' : ''}>Private (Only you can see this)</option>
           </select>
         </div>
+        ${project ? '' : `
+        <div class="form-group">
+          <label>Kind</label>
+          <div class="collection-kind-choice">
+            <label><input type="radio" name="kind" value="normal" ${smart ? '' : 'checked'} onchange="App.setCollectionKind(this.value)"> Normal: you add models by hand</label>
+            <label><input type="radio" name="kind" value="smart" ${smart ? 'checked' : ''} onchange="App.setCollectionKind(this.value)"> ${this.smartIcon(13)} Smart: fills itself from rules</label>
+          </div>
+        </div>
+        <div class="form-group" id="smart-rules-section" style="${smart ? '' : 'display:none'}">
+          <label>Rules</label>
+          ${this.smartRulesBuilder(App.smartDraft)}
+        </div>`}
         <div style="margin-top:20px;display:flex;justify-content:flex-end;gap:8px">
           <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
           <button type="submit" class="btn btn-primary">${project ? 'Save' : 'Create'}</button>
         </div>
       </form>`;
+  },
+
+  // ─── Smart collections (#53) ──────────────────────────────────────────────
+  // The fields a smart collection's rules can use, with their operators. Each
+  // operator is [id, label, value kind]. The server checks the same list.
+  smartRuleFields() {
+    const text = [['contains', 'contains', 'text'], ['notContains', 'does not contain', 'text'], ['is', 'is', 'text'], ['isEmpty', 'is empty', 'none']];
+    return [
+      { id: 'tag', label: 'Tag', ops: [['is', 'is', 'tag'], ['isNot', 'is not', 'tag'], ['contains', 'name contains', 'text'], ['notContains', 'name does not contain', 'text'], ['isEmpty', 'has no tags', 'none']] },
+      { id: 'category', label: 'Category', ops: [['is', 'is', 'category'], ['isNot', 'is not', 'category'], ['contains', 'name contains', 'text'], ['isEmpty', 'is not set', 'none']] },
+      { id: 'creator', label: 'Creator', ops: text },
+      { id: 'license', label: 'License', ops: text },
+      { id: 'fileType', label: 'File type', ops: [['is', 'has a file of type', 'fileType'], ['isNot', 'has no file of type', 'fileType']] },
+      { id: 'fileSize', label: 'File size', ops: [['greaterThan', 'is over (MB)', 'megabytes'], ['lessThan', 'is under (MB)', 'megabytes']] },
+      { id: 'dateAdded', label: 'Date added', ops: [['inLastDays', 'is in the last (days)', 'days'], ['before', 'is before', 'date'], ['after', 'is after', 'date']] },
+      { id: 'uploader', label: 'Uploader account', ops: [['is', 'is', 'user'], ['isNot', 'is not', 'user']] },
+      { id: 'customField', label: 'Custom field', key: true, ops: [['contains', 'contains', 'text'], ['is', 'is', 'text'], ['isSet', 'is filled in', 'none'], ['isNotSet', 'is empty', 'none']] },
+      { id: 'printed', label: 'Has a printed log', ops: [['is', 'is', 'boolean']] },
+      { id: 'search', label: 'Search text', ops: [['matches', 'finds the model', 'text']] }
+    ];
+  },
+
+  smartFileTypes: ['stl', '3mf', 'step', 'obj', 'gcode', 'f3d', 'scad', 'zip', 'image', 'document'],
+
+  /** The small icon beside a smart collection's name. */
+  smartIcon(size = 13) {
+    return `<svg class="smart-collection-icon" width="${Number(size)}" height="${Number(size)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Smart collection"><title>Smart collection: fills itself from its rules</title><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+  },
+
+  /** The value box of one rule, by the kind of value its operator takes. */
+  smartRuleValueInput(rule, kind, index) {
+    const attrs = `name="smart_value" class="form-input smart-rule-value" aria-label="Value of rule ${index + 1}"`;
+    const set = `App.changeSmartRule(${index}, 'value', this.value)`;
+    const value = rule.value === undefined || rule.value === null ? '' : String(rule.value);
+    const options = (items, current, missing = '(deleted)') => {
+      const list = items.map(([v, label]) => `<option value="${this.esc(v)}" ${String(v) === current ? 'selected' : ''}>${this.esc(label)}</option>`);
+      // A choice that is gone (a deleted tag, say) still shows, so it can be changed.
+      if (current && !items.some(([v]) => String(v) === current)) list.unshift(`<option value="${this.esc(current)}" selected>${this.esc(missing)}</option>`);
+      return list.join('');
+    };
+    const cache = (typeof App !== 'undefined' && App.cache) || {};
+    switch (kind) {
+      case 'none': return '';
+      case 'tag': return `<select ${attrs} onchange="${set}">${options((cache.tags || []).map(t => [t.id, t.name]), value)}</select>`;
+      case 'category': return `<select ${attrs} onchange="${set}">${options((cache.categories || []).map(c => [c.id, c.name]), value)}</select>`;
+      case 'user': {
+        // Only admins get the list of accounts; anyone else can pick their own.
+        const users = this.smartRuleUsers();
+        return `<select ${attrs} onchange="${set}">${options(users.map(u => [u.id, u.username]), value, (cache.users || []).length ? '(deleted)' : `account #${value}`)}</select>`;
+      }
+      case 'fileType': return `<select ${attrs} onchange="${set}">${options(this.smartFileTypes.map(t => [t, t.toUpperCase()]), value)}</select>`;
+      case 'boolean': return `<select ${attrs} onchange="${set}">${options([['true', 'yes'], ['false', 'no']], value)}</select>`;
+      case 'megabytes': return `<input type="number" min="0" step="any" ${attrs} value="${this.esc(value)}" placeholder="MB" oninput="${set}">`;
+      case 'days': return `<input type="number" min="1" step="1" ${attrs} value="${this.esc(value)}" placeholder="days" oninput="${set}">`;
+      case 'date': return `<input type="date" ${attrs} value="${this.esc(value)}" onchange="${set}">`;
+      default: return `<input type="text" maxlength="200" ${attrs} value="${this.esc(value)}" oninput="${set}">`;
+    }
+  },
+
+  smartRuleUsers() {
+    const cache = (typeof App !== 'undefined' && App.cache) || {};
+    if ((cache.users || []).length) return cache.users;
+    const me = typeof App !== 'undefined' && App.currentUser;
+    return me ? [me] : [];
+  },
+
+  smartRuleRow(rule, index) {
+    const fields = this.smartRuleFields();
+    const field = fields.find(f => f.id === rule.field) || fields[0];
+    const op = field.ops.find(o => o[0] === rule.op) || field.ops[0];
+    const fieldOpts = fields.map(f => `<option value="${f.id}" ${f.id === field.id ? 'selected' : ''}>${this.esc(f.label)}</option>`).join('');
+    const opOpts = field.ops.map(o => `<option value="${o[0]}" ${o[0] === op[0] ? 'selected' : ''}>${this.esc(o[1])}</option>`).join('');
+    const key = field.key ? `<input type="text" name="smart_key" maxlength="200" class="form-input smart-rule-key" placeholder="Field name" aria-label="Custom field name of rule ${index + 1}" value="${this.esc(rule.key || '')}" oninput="App.changeSmartRule(${index}, 'key', this.value)">` : '';
+    return `
+      <div class="smart-rule-row" data-rule-index="${index}">
+        <select name="smart_field" class="form-input smart-rule-field" aria-label="Field of rule ${index + 1}" onchange="App.changeSmartRule(${index}, 'field', this.value)">${fieldOpts}</select>
+        ${key}
+        <select name="smart_op" class="form-input smart-rule-op" aria-label="Operator of rule ${index + 1}" onchange="App.changeSmartRule(${index}, 'op', this.value)">${opOpts}</select>
+        ${this.smartRuleValueInput(rule, op[2], index)}
+        <button type="button" class="btn btn-ghost btn-xs smart-rule-remove" onclick="App.removeSmartRule(${index})" title="Remove this rule" aria-label="Remove rule ${index + 1}">✕</button>
+      </div>`;
+  },
+
+  smartRuleRows(draft) {
+    const rules = (draft && draft.rules) || [];
+    return rules.length
+      ? rules.map((r, i) => this.smartRuleRow(r, i)).join('')
+      : '<div class="smart-rules-empty">No rules yet. Add one to choose which models go in.</div>';
+  },
+
+  /** The rule builder of a smart collection, with the live count of matching models. */
+  smartRulesBuilder(draft) {
+    const match = draft && draft.match === 'any' ? 'any' : 'all';
+    return `
+      <div class="smart-rules-builder" id="smart-rules-builder">
+        <div class="smart-rules-match">
+          Models that match
+          <select name="smart_match" class="form-input" aria-label="Match all or any of the rules" onchange="App.setSmartMatch(this.value)">
+            <option value="all" ${match === 'all' ? 'selected' : ''}>all</option>
+            <option value="any" ${match === 'any' ? 'selected' : ''}>any</option>
+          </select>
+          of these rules:
+        </div>
+        <div id="smart-rules-list">${this.smartRuleRows(draft)}</div>
+        <div class="smart-rules-footer">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.addSmartRule()">+ Add rule</button>
+          <span id="smart-rules-count" class="smart-rules-count" aria-live="polite"></span>
+        </div>
+      </div>`;
+  },
+
+  /** One line that says what a smart collection's rules find, for its page. */
+  smartRulesSummary(smartRules) {
+    if (!smartRules || !Array.isArray(smartRules.rules)) return '';
+    const fields = this.smartRuleFields();
+    const cache = (typeof App !== 'undefined' && App.cache) || {};
+    const nameOf = (list, id, prop) => {
+      const item = (list || []).find(x => Number(x.id) === Number(id));
+      return item ? item[prop] : '(deleted)';
+    };
+    const parts = smartRules.rules.map(r => {
+      const field = fields.find(f => f.id === r.field);
+      if (!field) return '';
+      const op = field.ops.find(o => o[0] === r.op) || ['', r.op, 'text'];
+      let value = r.value;
+      if (op[2] === 'tag') value = nameOf(cache.tags, r.value, 'name');
+      else if (op[2] === 'category') value = nameOf(cache.categories, r.value, 'name');
+      else if (op[2] === 'user') {
+        const name = nameOf(this.smartRuleUsers(), r.value, 'username');
+        // Only admins have the list of accounts, so for anyone else an unknown one is just a number.
+        value = name === '(deleted)' && !(cache.users || []).length ? `account #${r.value}` : name;
+      }
+      else if (op[2] === 'boolean') value = r.value ? 'yes' : 'no';
+      const label = field.key ? `${field.label} "${r.key}"` : field.label;
+      return `${label} ${op[1]}${op[2] === 'none' ? '' : ` ${value}`}`;
+    }).filter(Boolean);
+    return `${smartRules.match === 'any' ? 'Any' : 'All'} of: ${parts.join('; ')}`;
   },
 
   smtpTestModal(defaultEmail = '') {

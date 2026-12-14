@@ -340,6 +340,7 @@ const App = {
             }
           </span>
           <span style="flex:1;overflow:hidden;text-overflow:ellipsis">${UI.esc(p.name)}</span>
+          ${p.is_smart ? UI.smartIcon(12) : ''}
           <span style="font-size:0.65rem;color:var(--text-muted)">${p.model_count || 0}</span>
         </a>
       `).join('');
@@ -833,6 +834,7 @@ const App = {
       if (importBtn) importBtn.style.display = 'none';
     }
 
+    this.updateSaveSearchButton();
     await this.fetchAndRenderModels(params);
   },
 
@@ -1248,7 +1250,8 @@ const App = {
   },
 
   async openBulkAddToCollection() {
-    const projects = (await API.getProjects()).filter(p => UI.canEditCollection(p));
+    // A smart collection fills itself from its rules, so it is no place to add models to (#53).
+    const projects = (await API.getProjects()).filter(p => UI.canEditCollection(p) && !p.is_smart);
     this.openModal('Add to Collection', UI.bulkCollectionForm(projects));
   },
   async handleBulkAddToCollectionSubmit(e) {
@@ -2329,7 +2332,7 @@ const App = {
     if (!this.selectedCollectionModelIds?.length) return;
     try {
       const projects = await API.getProjects();
-      const otherProjects = projects.filter(p => p.id !== Number(currentProjectId) && UI.canEditCollection(p));
+      const otherProjects = projects.filter(p => p.id !== Number(currentProjectId) && UI.canEditCollection(p) && !p.is_smart);
       if (!otherProjects.length) {
         this.toast('No other collections found to copy to', 'error');
         return;
@@ -2353,6 +2356,7 @@ const App = {
   },
 
   showCreateProject() {
+    this.smartDraft = null;
     this.openModal('New Collection', UI.projectForm());
   },
 
@@ -2364,6 +2368,13 @@ const App = {
       description: fd.get('description'),
       visibility: fd.get('visibility') || 'public'
     };
+    if (fd.get('kind') === 'smart') {
+      if (!this.smartDraft?.rules?.length || this.smartDraftIncomplete()) {
+        this.toast('Fill in every rule of the smart collection first', 'error');
+        return;
+      }
+      data.smart_rules = this.smartDraftRules();
+    }
     try {
       if (id) {
         await API.updateProject(id, data);
@@ -2392,7 +2403,9 @@ const App = {
   async openEditProjectModal(projectId) {
     try {
       const project = await API.getProject(projectId);
+      this.smartDraft = project.is_smart && project.smart_rules ? JSON.parse(JSON.stringify(project.smart_rules)) : (project.is_smart ? { match: 'all', rules: [] } : null);
       this.openModal('Edit Collection', UI.editProjectModal(project));
+      if (project.is_smart) this.refreshSmartCount();
     } catch (e) {
       this.toast('Failed to load collection: ' + e.message, 'error');
     }
@@ -2406,6 +2419,13 @@ const App = {
       description: fd.get('description'),
       visibility: fd.get('visibility')
     };
+    if (fd.get('kind') === 'smart') {
+      if (!this.smartDraft?.rules?.length || this.smartDraftIncomplete()) {
+        this.toast('Fill in every rule of the smart collection first', 'error');
+        return;
+      }
+      data.smart_rules = this.smartDraftRules();
+    }
     try {
       await API.updateProject(projectId, data);
       this.toast('Collection updated');
@@ -2431,6 +2451,189 @@ const App = {
     } catch (e) { this.toast(e.message, 'error'); }
   },
 
+  // ─── Smart collections (#53) ──────────────────────────────────────────────
+  // The rules being edited in the New or Edit Collection form: { match, rules }.
+  smartDraft: null,
+  smartCountTimer: null,
+  smartCountSeq: 0,
+
+  /** A new rule for a field, with its first operator and a starting value. */
+  newSmartRule(fieldId = 'tag') {
+    const field = UI.smartRuleFields().find(f => f.id === fieldId) || UI.smartRuleFields()[0];
+    const rule = { field: field.id, op: field.ops[0][0] };
+    rule.value = this.defaultSmartValue(field.ops[0][2]);
+    if (field.key) rule.key = '';
+    return rule;
+  },
+
+  defaultSmartValue(kind) {
+    const first = list => (list && list.length ? list[0].id : '');
+    if (kind === 'tag') return first(this.cache.tags);
+    if (kind === 'category') return first(this.cache.categories);
+    if (kind === 'user') return first(UI.smartRuleUsers());
+    if (kind === 'fileType') return UI.smartFileTypes[0];
+    if (kind === 'boolean') return 'true';
+    return '';
+  },
+
+  setCollectionKind(kind) {
+    const section = document.getElementById('smart-rules-section');
+    if (section) section.style.display = kind === 'smart' ? '' : 'none';
+    if (kind === 'smart') {
+      if (!this.smartDraft) this.smartDraft = { match: 'all', rules: [this.newSmartRule()] };
+      this.redrawSmartRules();
+    }
+  },
+
+  setSmartMatch(match) {
+    if (!this.smartDraft) return;
+    this.smartDraft.match = match === 'any' ? 'any' : 'all';
+    this.refreshSmartCount();
+  },
+
+  addSmartRule() {
+    if (!this.smartDraft) this.smartDraft = { match: 'all', rules: [] };
+    this.smartDraft.rules.push(this.newSmartRule());
+    this.redrawSmartRules();
+  },
+
+  removeSmartRule(index) {
+    if (!this.smartDraft) return;
+    this.smartDraft.rules.splice(Number(index), 1);
+    this.redrawSmartRules();
+  },
+
+  // A new field or operator can need another kind of value box, so the rows are drawn
+  // again; typing a value only updates the count, so the box keeps its focus.
+  changeSmartRule(index, part, value) {
+    const rule = this.smartDraft && this.smartDraft.rules[Number(index)];
+    if (!rule) return;
+    if (part === 'field') {
+      this.smartDraft.rules[Number(index)] = this.newSmartRule(value);
+      this.redrawSmartRules();
+    } else if (part === 'op') {
+      const field = UI.smartRuleFields().find(f => f.id === rule.field);
+      const before = field && field.ops.find(o => o[0] === rule.op);
+      const after = field && field.ops.find(o => o[0] === value);
+      rule.op = value;
+      if (!before || !after || before[2] !== after[2]) rule.value = this.defaultSmartValue(after ? after[2] : 'text');
+      this.redrawSmartRules();
+    } else {
+      rule[part === 'key' ? 'key' : 'value'] = value;
+      this.refreshSmartCount();
+    }
+  },
+
+  redrawSmartRules() {
+    const list = document.getElementById('smart-rules-list');
+    if (list) list.innerHTML = UI.smartRuleRows(this.smartDraft);
+    this.refreshSmartCount();
+  },
+
+  /** The rules to send to the server, with operators that take no value left without one. */
+  smartDraftRules() {
+    const draft = this.smartDraft || { match: 'all', rules: [] };
+    const fields = UI.smartRuleFields();
+    return {
+      match: draft.match === 'any' ? 'any' : 'all',
+      rules: draft.rules.map(r => {
+        const field = fields.find(f => f.id === r.field);
+        const op = field && field.ops.find(o => o[0] === r.op);
+        const out = { field: r.field, op: r.op };
+        if (field && field.key) out.key = r.key || '';
+        if (!op || op[2] !== 'none') out.value = r.value;
+        return out;
+      })
+    };
+  },
+
+  /** True while a rule still needs its value or its custom field name. */
+  smartDraftIncomplete() {
+    const fields = UI.smartRuleFields();
+    return (this.smartDraft?.rules || []).some(r => {
+      const field = fields.find(f => f.id === r.field);
+      const op = field && field.ops.find(o => o[0] === r.op);
+      if (!op) return true;
+      if (field.key && !String(r.key || '').trim()) return true;
+      return op[2] !== 'none' && !String(r.value === undefined || r.value === null ? '' : r.value).trim();
+    });
+  },
+
+  // The live count under the rules: how many models they find now. Waits for typing to
+  // stop, and only the newest answer is shown.
+  refreshSmartCount() {
+    const el = document.getElementById('smart-rules-count');
+    if (!el) return;
+    clearTimeout(this.smartCountTimer);
+    this.smartCountSeq++;
+    if (!this.smartDraft || !this.smartDraft.rules.length) {
+      el.textContent = 'Add a rule to see which models match';
+      el.classList.remove('error');
+      return;
+    }
+    if (this.smartDraftIncomplete()) {
+      el.textContent = 'Fill in every rule to see how many models match';
+      el.classList.remove('error');
+      return;
+    }
+    el.textContent = 'Counting…';
+    const seq = ++this.smartCountSeq;
+    this.smartCountTimer = setTimeout(async () => {
+      try {
+        const res = await API.previewSmartCollection(this.smartDraftRules());
+        if (seq !== this.smartCountSeq) return;
+        el.textContent = `${UI.countOf(res.count, 'model')} match`;
+        el.classList.remove('error');
+      } catch (e) {
+        if (seq !== this.smartCountSeq) return;
+        el.textContent = e.message || 'The rules could not be checked';
+        el.classList.add('error');
+      }
+    }, 350);
+  },
+
+  // The Models page's search and filters, as the rules of a smart collection: the same
+  // pieces the server uses for the search, so the collection finds the same models.
+  smartRulesFromFilters() {
+    const rules = [];
+    const val = id => (document.getElementById(id)?.value || '').trim();
+    const search = val('search-input');
+    const category = val('filter-category');
+    const tag = val('filter-tag');
+    const user = val('filter-user');
+    const printed = val('filter-printed');
+    const format = this.currentFormatFilter && this.currentFormatFilter !== 'all' ? this.currentFormatFilter : '';
+    if (search) rules.push({ field: 'search', op: 'matches', value: search });
+    if (category) rules.push(category === 'uncategorized' ? { field: 'category', op: 'isEmpty' } : { field: 'category', op: 'is', value: category });
+    if (tag) rules.push(tag === 'untagged' ? { field: 'tag', op: 'isEmpty' } : { field: 'tag', op: 'is', value: tag });
+    if (format) rules.push({ field: 'fileType', op: 'is', value: format });
+    if (user) rules.push({ field: 'uploader', op: 'is', value: user });
+    if (printed === 'true' || printed === 'false') rules.push({ field: 'printed', op: 'is', value: printed });
+    return rules;
+  },
+
+  /** Shows "Save search as smart collection" while a search or filter is set. */
+  updateSaveSearchButton() {
+    const btn = document.getElementById('save-smart-search-btn');
+    if (!btn) return;
+    const canCreate = this.currentUser && this.currentUser.role !== 'viewer';
+    btn.style.display = canCreate && this.smartRulesFromFilters().length ? '' : 'none';
+  },
+
+  saveSearchAsSmartCollection() {
+    const rules = this.smartRulesFromFilters();
+    if (!rules.length) {
+      this.toast('Search or pick a filter first', 'error');
+      return;
+    }
+    this.smartDraft = { match: 'all', rules };
+    this.openModal('New Collection', UI.projectForm(null, { smart: true }));
+    const search = rules.find(r => r.field === 'search');
+    const nameInput = document.querySelector('#modal-body input[name="name"]');
+    if (nameInput && search) nameInput.value = search.value;
+    this.refreshSmartCount();
+  },
+
   async addToProject(modelId) {
     return this.openModelCollectionsModal(modelId);
   },
@@ -2440,7 +2643,7 @@ const App = {
       const [model, projects] = await Promise.all([API.getModel(modelId), API.getProjects()]);
       const selectedIds = (model.projects || []).map(p => p.id);
       // Only collections this user may change are listed; the model stays in any others.
-      this.openModal('Manage Collections', UI.collectionSelectForm(projects.filter(p => UI.canEditCollection(p)), selectedIds, modelId));
+      this.openModal('Manage Collections', UI.collectionSelectForm(projects.filter(p => UI.canEditCollection(p) && !p.is_smart), selectedIds, modelId));
     } catch (e) {
       this.toast('Failed to load collections: ' + e.message, 'error');
     }

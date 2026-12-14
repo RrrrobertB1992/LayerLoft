@@ -228,6 +228,17 @@ The **Folders** page shows the store as **LayerLoft Library**: one folder per ca
 - Moving or deleting single files inside a stored model is not offered. Edit the model instead.
 - Nothing on the Folders page creates, moves, renames or deletes anything on disk outside the store.
 
+### Smart collections
+
+A smart collection fills itself from rules instead of from models added by hand. Pick **Smart** under **Kind** when you make a collection, then add rules: a field, a test and a value, such as **Tag** name contains `benchy` or **Date added** is in the last 30 days. Models that match **all** of the rules need every rule to match; **any** needs one. The form shows how many models match while you build the rules.
+
+- Rules can use the category, tags, creator, license, file type, file size, date added, the account that uploaded it, custom fields, whether it has been printed, and the same search text as the Models page.
+- The models are worked out each time the collection is opened, listed or downloaded as a ZIP, so a new model that matches shows up by itself. A smart collection shows a lightning icon in the sidebar and on its card.
+- Models can't be added to or taken out of a smart collection by hand; change its rules instead. A smart collection stays smart, and a normal one stays normal.
+- **Save search as smart collection** on the Models page turns the current search and filters into a smart collection.
+- A smart collection follows the same visibility and owner rules as a normal one, and only lists models the person looking at it may open.
+- Smart collections only read the library: they never change, move or delete any file.
+
 ### Rebuild the database from the store
 
 Every stored model's `meta.json` holds its name, description, print tips, source link, category, tags, thumbnail, preview file and file list, and LayerLoft writes it again whenever you change any of those in the app. If the database is lost or damaged, stop the server and run:

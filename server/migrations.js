@@ -189,7 +189,15 @@ const MIGRATIONS = [
       addColumnIfMissing(db, 'models', 'license', 'TEXT');
     }
   },
-  // Version 7 is smart collections (#53), built at the same time on its own branch.
+  {
+    // Smart collections (#53): a collection that fills itself from saved rules. The
+    // rules are JSON text; a normal collection keeps NULL here and its models as before.
+    version: 7,
+    name: 'smart-collections',
+    up(db) {
+      db.run('ALTER TABLE projects ADD COLUMN smart_rules TEXT');
+    }
+  },
   {
     // AI tag suggestions (#60): the tags and category an AI suggested for a model,
     // kept until they are accepted or ignored on the model's page. Nothing in here
@@ -221,7 +229,7 @@ const MIGRATIONS = [
  * branch can use the number after them. Remove a number here once its migration
  * is in MIGRATIONS.
  */
-const RESERVED_VERSIONS = [7]; // 7: smart collections (#53)
+const RESERVED_VERSIONS = [];
 
 function ensureMigrationsTable(db) {
   db.run(`
