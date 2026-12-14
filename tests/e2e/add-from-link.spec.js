@@ -57,7 +57,7 @@ test('Add from link adds a Thingiverse thing with its creator, license, source, 
   await expect(page.locator('.badge-tag', { hasText: 'cable' })).toBeVisible();
   await expect(page.locator('.badge-tag', { hasText: 'organizer' })).toBeVisible();
   await expect(page.locator('.detail-description')).toContainText('A clip for cables & wires.');
-  await expect(page.getByText('cable_clip.stl').first()).toBeVisible();
+  await expect(page.locator('#tab-content-files .file-name', { hasText: 'cable_clip.stl' })).toBeVisible();
   await expectViewerLoaded(page, modelId);
   expectNoBrowserErrors(page);
 
