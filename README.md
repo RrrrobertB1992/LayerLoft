@@ -204,6 +204,17 @@ Every model that goes into the store gets a category and tags from keyword rules
 
 The built-in rules are a generic starting point for common 3D-print categories (miniatures, terrain, tabletop, storage, tools, printer parts, electronics, household, decor, toys and more). Refine them for your own collection.
 
+### AI tag suggestions
+
+LayerLoft can ask an AI that looks at pictures for tags and a category for a model. It is off until an admin turns a provider on, and only free providers are offered: **Ollama** on your own computer (nothing leaves it), or the free tiers of **Google Gemini**, **Groq** and **OpenRouter** (OpenRouter's free models only, whose names end in `:free`). The server makes the calls, so API keys never reach the browser.
+
+- **Suggest tags** on a model's page sends the model's picture, name and description to the first provider that is turned on. If it fails (not running, no answer, daily limit reached, bad key), the next one is tried. When none works, one message says why each failed.
+- The AI is asked for tags only, preferring tags you already have, and one category, preferring your categories. The suggestions show as chips: accept one with ✓ or ignore it with ✕. Nothing is saved on the model until you accept it.
+- Select several models on the Models page and press **Suggest tags** to get suggestions for each of them, one after another.
+- **Settings > AI > Suggest tags for new uploads** (off by default): new uploads get suggestions once they have a picture, ready on their page. They are never added by themselves.
+- Free online providers may use what is sent to them (pictures, names, descriptions) to train their models. Ollama keeps everything on your computer.
+- Providers are set up by an admin through `PUT /api/ai/settings`, for example `{"providers": {"ollama": {"enabled": true, "url": "http://localhost:11434", "model": "llava"}}}`. API keys are saved on the server and are never sent back by any settings answer.
+
 ### Folders view
 
 The **Folders** page shows the store as **LayerLoft Library**: one folder per category, and inside it one folder per model, named after the model. Hash folders are never shown. Models without a category are under **No category**. **New Model** inside a category folder gives the new model that category. Folders on disk are not shown.

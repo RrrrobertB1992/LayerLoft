@@ -1,0 +1,301 @@
+/**
+ * AI tag suggestions (issue #60): asks an AI that can look at pictures for tags
+ * and a category for a model, from its picture, name and description.
+ *
+ * Only free providers are offered: Ollama, which runs on your own computer, and
+ * the free tiers of Google Gemini, Groq and OpenRouter (OpenRouter's free models
+ * only, whose names end in ":free"). Nothing here is called unless an admin has
+ * turned a provider on. The calls are made by the server, so API keys never reach
+ * the browser, and keys are taken out of every error message.
+ *
+ * This file has no database or settings code, so the tests can run it on its own
+ * against a local test server. The settings and the stored suggestions are in
+ * aiSuggestions.js.
+ */
+
+const PROVIDERS = [
+  { id: 'ollama', label: 'Ollama', needsKey: false, defaultModel: 'llava', timeoutMs: 120000 },
+  { id: 'gemini', label: 'Gemini', needsKey: true, defaultModel: 'gemini-2.5-flash', timeoutMs: 45000 },
+  { id: 'groq', label: 'Groq', needsKey: true, defaultModel: 'meta-llama/llama-4-scout-17b-16e-instruct', timeoutMs: 45000 },
+  { id: 'openrouter', label: 'OpenRouter', needsKey: true, defaultModel: 'google/gemma-3-27b-it:free', timeoutMs: 45000 }
+];
+const PROVIDER_IDS = PROVIDERS.map(p => p.id);
+const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
+
+// Where the online providers answer. The tests pass their own (opts.endpoints).
+const ENDPOINTS = {
+  gemini: 'https://generativelanguage.googleapis.com/v1beta',
+  groq: 'https://api.groq.com/openai/v1',
+  openrouter: 'https://openrouter.ai/api/v1'
+};
+
+const MAX_TAGS = 8;
+const MAX_TAG_LENGTH = 40;
+const MAX_CATEGORY_LENGTH = 60;
+
+class AiError extends Error {
+  constructor(message, extra = {}) {
+    super(message);
+    this.name = 'AiError';
+    Object.assign(this, extra);
+  }
+}
+
+function providerInfo(id) {
+  return PROVIDERS.find(p => p.id === id) || null;
+}
+
+/** True when an OpenRouter model name is one of its free models (ends in ":free"). */
+function isFreeOpenRouterModel(model) {
+  return typeof model === 'string' && /^[^\s:][^\s]*:free$/.test(model);
+}
+
+/** Takes every API key out of a text, so it can be shown or logged. */
+function redact(text, secrets = []) {
+  let out = String(text == null ? '' : text);
+  for (const s of secrets) {
+    if (s && typeof s === 'string' && s.length >= 4) out = out.split(s).join('[key hidden]');
+  }
+  // Anything that looks like a key in a URL (?key=...) too.
+  return out.replace(/([?&](?:key|api_key|apikey)=)[^&\s"']+/gi, '$1[key hidden]');
+}
+
+/** The question asked: tags only (existing ones first) and one category. */
+function buildPrompt({ name = '', description = '', existingTags = [], existingCategories = [], hasPicture = false } = {}) {
+  const desc = String(description || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
+  const tagList = existingTags.slice(0, 300).join(', ');
+  const catList = existingCategories.slice(0, 100).join(', ');
+  return [
+    'You sort a library of 3D printing models.',
+    hasPicture ? 'Look at the picture of the model and read its name and description.' : 'Read the name and description of the model (there is no picture).',
+    `Name: ${String(name || '').slice(0, 200)}`,
+    `Description: ${desc || '(none)'}`,
+    `Suggest 3 to ${MAX_TAGS} short tags (one to three words each) that say what the model is and what it is for.`,
+    tagList ? `Use tags from this list of existing tags whenever they fit, written exactly as they are here: ${tagList}. Add a new tag only when none of them fits.` : 'There are no tags in the library yet, so suggest new ones.',
+    catList ? `Also pick one category, preferably one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : 'Also suggest one short category name.',
+    'Answer with JSON only, nothing else, in this form: {"tags": ["tag one", "tag two"], "category": "Category"}'
+  ].join('\n');
+}
+
+function cleanText(value, maxLength) {
+  // Markup is not a tag: leave it out instead of guessing what was meant.
+  if (/[<>]/.test(String(value == null ? '' : value))) return '';
+  const text = String(value == null ? '' : value)
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/^[\s#"'`*\-•]+|[\s"'`*.,;:]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length && text.length <= maxLength ? text : '';
+}
+
+/**
+ * Reads the AI's answer: {"tags": [...], "category": "..."}, also inside a ```json
+ * block or with text around it. Returns { tags: [names], category: name|null }.
+ */
+function parseAnswer(text) {
+  const raw = String(text == null ? '' : text).replace(/```(?:json)?/gi, '');
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  let obj = null;
+  if (start !== -1 && end > start) {
+    try { obj = JSON.parse(raw.slice(start, end + 1)); } catch (e) { obj = null; }
+  }
+  if (!obj || typeof obj !== 'object') return { tags: [], category: null };
+  let tags = obj.tags;
+  if (typeof tags === 'string') tags = tags.split(',');
+  if (!Array.isArray(tags)) tags = [];
+  const cleanTags = [];
+  for (const t of tags.slice(0, 20)) {
+    const name = cleanText(typeof t === 'object' && t ? t.name : t, MAX_TAG_LENGTH);
+    if (name && !cleanTags.some(x => x.toLowerCase() === name.toLowerCase())) cleanTags.push(name);
+  }
+  let category = obj.category;
+  if (Array.isArray(category)) category = category[0];
+  if (category && typeof category === 'object') category = category.name;
+  category = cleanText(category, MAX_CATEGORY_LENGTH) || null;
+  return { tags: cleanTags, category };
+}
+
+/**
+ * Matches suggested names with what the library already has, ignoring case, so an
+ * existing tag or category keeps its own spelling. Tags and the category the model
+ * already has are left out. Returns { tags: [{ name, existing }], category: { name, existing } | null }.
+ */
+function matchExisting({ tags = [], category = null } = {}, { existingTags = [], existingCategories = [], modelTags = [], modelCategory = null } = {}) {
+  const byLower = list => new Map(list.filter(Boolean).map(n => [String(n).toLowerCase(), String(n)]));
+  const tagMap = byLower(existingTags);
+  const catMap = byLower(existingCategories);
+  const has = new Set(modelTags.filter(Boolean).map(n => String(n).toLowerCase()));
+  const out = [];
+  for (const t of tags) {
+    const lower = String(t).toLowerCase();
+    if (has.has(lower) || out.some(x => x.name.toLowerCase() === lower)) continue;
+    out.push(tagMap.has(lower) ? { name: tagMap.get(lower), existing: true } : { name: String(t), existing: false });
+    if (out.length >= MAX_TAGS) break;
+  }
+  let cat = null;
+  if (category) {
+    const lower = String(category).toLowerCase();
+    if (!modelCategory || String(modelCategory).toLowerCase() !== lower) {
+      cat = catMap.has(lower) ? { name: catMap.get(lower), existing: true } : { name: String(category), existing: false };
+    }
+  }
+  return { tags: out, category: cat };
+}
+
+function hostOf(url) {
+  try { return new URL(url).host; } catch (e) { return String(url || ''); }
+}
+
+/** A plain reason for a failed HTTP answer, without the key. */
+function httpReason(provider, status, bodyText, cfg) {
+  let message = '';
+  try {
+    const j = JSON.parse(bodyText);
+    message = (j && (j.error && (j.error.message || j.error) || j.message)) || '';
+    if (typeof message !== 'string') message = JSON.stringify(message);
+  } catch (e) { message = bodyText || ''; }
+  message = String(message).replace(/\s+/g, ' ').trim().slice(0, 160);
+  if (provider === 'ollama' && status === 404 && /model/i.test(message)) {
+    return `the model "${cfg.model}" is not installed (run: ollama pull ${cfg.model})`;
+  }
+  if (status === 401 || status === 403 || (status === 400 && /api key|api_key/i.test(message))) return 'the API key was refused';
+  if (status === 429) return 'daily limit or rate limit reached';
+  if (status === 402) return 'this model needs paid credits; use a free model';
+  if (status === 404) return `the model "${cfg.model}" was not found`;
+  if (status >= 500) return `the service had a problem (HTTP ${status})`;
+  return `the request was refused (HTTP ${status}${message ? `: ${message}` : ''})`;
+}
+
+function networkReason(provider, err, cfg, timeoutMs) {
+  if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) return `no answer within ${Math.max(1, Math.round(timeoutMs / 1000))} seconds`;
+  const code = err && ((err.cause && err.cause.code) || err.code);
+  if (provider === 'ollama') {
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `could not find ${hostOf(cfg.url)}`;
+    return `not running at ${hostOf(cfg.url)}`;
+  }
+  return `could not reach the service${code ? ` (${code})` : ''}`;
+}
+
+async function postJson(url, headers, body, signal) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+    signal
+  });
+  const text = await res.text();
+  return { status: res.status, ok: res.ok, text };
+}
+
+/** Sends the question to one provider and returns the text of its answer. */
+async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {}) {
+  const { prompt, image } = request;
+  if (cfg.id === 'ollama') {
+    const base = String(cfg.url || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
+    const message = { role: 'user', content: prompt };
+    if (image) message.images = [image.base64];
+    const r = await postJson(`${base}/api/chat`, {}, { model: cfg.model, stream: false, format: 'json', options: { temperature: 0.2 }, messages: [message] }, signal);
+    if (!r.ok) return { status: r.status, text: r.text };
+    const j = JSON.parse(r.text);
+    return { answer: j && j.message ? j.message.content : '' };
+  }
+  if (cfg.id === 'gemini') {
+    const parts = [{ text: prompt }];
+    if (image) parts.push({ inline_data: { mime_type: image.mime, data: image.base64 } });
+    const url = `${endpoints.gemini}/models/${encodeURIComponent(cfg.model)}:generateContent`;
+    const r = await postJson(url, { 'x-goog-api-key': cfg.apiKey }, {
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
+    }, signal);
+    if (!r.ok) return { status: r.status, text: r.text };
+    const j = JSON.parse(r.text);
+    if (j && j.promptFeedback && j.promptFeedback.blockReason) throw new AiError(`the answer was blocked (${j.promptFeedback.blockReason})`, { reason: true });
+    const cand = j && j.candidates && j.candidates[0];
+    return { answer: cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts.map(p => p.text || '').join('') : '' };
+  }
+  // Groq and OpenRouter take OpenAI's chat format.
+  const content = [{ type: 'text', text: prompt }];
+  if (image) content.push({ type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}` } });
+  const r = await postJson(`${endpoints[cfg.id]}/chat/completions`, { Authorization: `Bearer ${cfg.apiKey}` }, {
+    model: cfg.model,
+    temperature: 0.2,
+    max_tokens: 400,
+    messages: [{ role: 'user', content }]
+  }, signal);
+  if (!r.ok) return { status: r.status, text: r.text };
+  const j = JSON.parse(r.text);
+  const choice = j && j.choices && j.choices[0];
+  return { answer: choice && choice.message ? choice.message.content : '' };
+}
+
+/**
+ * Tries one provider. Returns { ok: true, tags, category } or { ok: false, reason }.
+ * cfg: { id, label, model, url (Ollama), apiKey (online providers) }.
+ */
+async function tryProvider(cfg, request, opts = {}) {
+  const info = providerInfo(cfg.id);
+  if (!info) return { ok: false, reason: 'unknown provider' };
+  const secrets = [cfg.apiKey].filter(Boolean);
+  if (info.needsKey && !cfg.apiKey) return { ok: false, reason: 'no API key' };
+  if (!cfg.model) return { ok: false, reason: 'no model name' };
+  if (cfg.id === 'openrouter' && !isFreeOpenRouterModel(cfg.model)) {
+    return { ok: false, reason: `only free models can be used; "${cfg.model}" does not end in :free` };
+  }
+  const timeoutMs = (opts.timeouts && opts.timeouts[cfg.id]) || info.timeoutMs;
+  try {
+    const result = await askProvider(cfg, request, { endpoints: opts.endpoints || ENDPOINTS, signal: AbortSignal.timeout(timeoutMs) });
+    if (result.status) return { ok: false, reason: redact(httpReason(cfg.id, result.status, result.text, cfg), secrets) };
+    const parsed = parseAnswer(result.answer);
+    if (!parsed.tags.length) return { ok: false, reason: 'the answer had no tags' };
+    return { ok: true, tags: parsed.tags, category: parsed.category };
+  } catch (err) {
+    if (err instanceof AiError) return { ok: false, reason: redact(err.message, secrets) };
+    if (err instanceof SyntaxError) return { ok: false, reason: 'the answer could not be read' };
+    return { ok: false, reason: redact(networkReason(cfg.id, err, cfg, timeoutMs), secrets) };
+  }
+}
+
+/** One message for every provider that failed: "Ollama: not running at localhost:11434. Groq: no API key." */
+function failureMessage(failures) {
+  return failures.map(f => `${f.label}: ${f.reason}.`).join(' ');
+}
+
+/**
+ * Tries the providers that are turned on, in the order given, until one answers
+ * with tags. Returns { provider, label, tags, category, failures }. Throws an
+ * AiError listing why each one failed, or saying that none is turned on.
+ */
+async function suggestWith(providers, request, opts = {}) {
+  const enabled = providers.filter(p => p && p.enabled);
+  if (!enabled.length) {
+    throw new AiError('No AI provider is turned on. An admin can turn one on in Settings > AI.', { code: 'none', failures: [] });
+  }
+  const failures = [];
+  for (const cfg of enabled) {
+    const info = providerInfo(cfg.id);
+    const label = cfg.label || (info && info.label) || cfg.id;
+    const r = await tryProvider(cfg, request, opts);
+    if (r.ok) return { provider: cfg.id, label, tags: r.tags, category: r.category, failures };
+    failures.push({ provider: cfg.id, label, reason: r.reason });
+  }
+  throw new AiError(`No AI provider could suggest tags. ${failureMessage(failures)}`, { code: 'failed', failures });
+}
+
+module.exports = {
+  PROVIDERS,
+  PROVIDER_IDS,
+  DEFAULT_OLLAMA_URL,
+  ENDPOINTS,
+  MAX_TAGS,
+  AiError,
+  providerInfo,
+  isFreeOpenRouterModel,
+  redact,
+  buildPrompt,
+  parseAnswer,
+  matchExisting,
+  tryProvider,
+  suggestWith,
+  failureMessage
+};
