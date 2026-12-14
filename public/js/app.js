@@ -3126,6 +3126,10 @@ const App = {
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
                 <span>Model Context Protocol (MCP)</span>
               </button>
+              <button class="settings-nav-btn" data-tab="modelSites">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                <span>Model Sites</span>
+              </button>
             </div>
 
             <div class="settings-nav-group">
@@ -3310,6 +3314,9 @@ const App = {
                 </table>
               </div>
             </div>`;
+        } else if (tab === 'modelSites') {
+          // Add from link (#65), in public/js/model-links.js.
+          await window.ModelLinks.renderSettings(content);
         } else if (tab === 'about') {
           // The update check at start-up gives the version from package.json; the public
           // config has it too, for when that check failed.
@@ -3342,6 +3349,8 @@ const App = {
     }
     
     this.openModal('New Model', formHtml);
+    // Add from link (#65), in public/js/model-links.js.
+    if (window.ModelLinks) window.ModelLinks.addToNewModelDialog();
     setTimeout(() => document.getElementById('model-name-input')?.focus(), 100);
   },
 

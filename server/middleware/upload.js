@@ -26,13 +26,19 @@ function uploadRefused(message) {
   return err;
 }
 
+// A name with a program's extension before the last one, like "part.exe.stl".
+// Also used by Add from link (server/utils/modelSites.js) for downloaded files.
+function isRefusedName(name) {
+  const parts = String(name).toLowerCase().split('.');
+  const dangerousExtensions = ['js', 'php', 'exe', 'sh', 'bat', 'cmd', 'msi', 'jsp', 'asp', 'aspx', 'vbs', 'scr', 'pif', 'com'];
+  return parts.slice(0, -1).some(part => dangerousExtensions.includes(part));
+}
+
 const fileFilter = (req, file, cb) => {
   const ext = path.extname(file.originalname).toLowerCase();
   
   // Check for double extensions or dangerous intermediate extensions
-  const parts = file.originalname.toLowerCase().split('.');
-  const dangerousExtensions = ['js', 'php', 'exe', 'sh', 'bat', 'cmd', 'msi', 'jsp', 'asp', 'aspx', 'vbs', 'scr', 'pif', 'com'];
-  const hasDangerousExt = parts.slice(0, -1).some(part => dangerousExtensions.includes(part));
+  const hasDangerousExt = isRefusedName(file.originalname);
   
   if (hasDangerousExt) {
     cb(uploadRefused(`Double extension or dangerous intermediate extension detected in "${file.originalname}".`), false);
@@ -62,4 +68,4 @@ const upload = multer({ storage, fileFilter, limits: { fileSize: 500 * 1024 * 10
 
 function setUploadsDir(dir) { UPLOADS_DIR = dir; }
 
-module.exports = { upload, getFileType, setUploadsDir, ALLOWED_EXTENSIONS, MULTER_NAME_OPTIONS };
+module.exports = { upload, getFileType, setUploadsDir, ALLOWED_EXTENSIONS, MULTER_NAME_OPTIONS, isRefusedName };

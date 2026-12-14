@@ -1,0 +1,740 @@
+/**
+ * "Add from link" (#65): adds a model from a model site's page, through the site's
+ * official API. Thingiverse is the only site for now.
+ *
+ * Nothing here calls a site until an admin has turned the feature on in Settings and
+ * saved the site's token. The token is kept in DATA_DIR/model-sites.json, readable by
+ * the server's user only. It is never sent back to the browser or written to a log.
+ *
+ * The downloaded files go into data/uploads under temporary names, then into the store
+ * through store.adoptModel, the same way an upload does. The temporary files are always
+ * removed afterwards. Nothing is written anywhere else.
+ *
+ * The parts that don't need the database (link parsing, the API client, the mapping and
+ * the downloads) load no other LayerLoft module, so the tests can use them directly.
+ */
+const fs = require('fs');
+const path = require('path');
+const net = require('net');
+const crypto = require('crypto');
+const { Transform, Readable } = require('stream');
+const { pipeline } = require('stream/promises');
+
+const THINGIVERSE_DEFAULT_API = 'https://api.thingiverse.com';
+const SETTINGS_FILE_NAME = 'model-sites.json';
+
+// Limits for one import. Per file the same as an upload (500 MB).
+const LIMITS = {
+  apiTimeoutMs: 20 * 1000,
+  downloadTimeoutMs: 10 * 60 * 1000,
+  maxFileBytes: 500 * 1024 * 1024,
+  maxTotalBytes: 2 * 1024 * 1024 * 1024,
+  maxImageBytes: 20 * 1024 * 1024,
+  maxFiles: 50,
+  maxImages: 10,
+  maxRedirects: 5,
+  maxApiBytes: 5 * 1024 * 1024
+};
+
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
+
+/** An error with a message for the person and the HTTP status LayerLoft answers with. */
+class ModelSiteError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+    this.expose = true;
+  }
+}
+
+// ─── Links ──────────────────────────────────────────────────────────────────
+
+const UNSUPPORTED_SITES = [
+  { site: 'printables', label: 'Printables', hosts: ['printables.com'] },
+  { site: 'makerworld', label: 'MakerWorld', hosts: ['makerworld.com', 'makerworld.com.cn'] }
+];
+
+function hostIs(host, domain) {
+  return host === domain || host.endsWith('.' + domain);
+}
+
+/**
+ * Reads a pasted link. Returns { site: 'thingiverse', id, url } for a Thingiverse thing,
+ * { site, label, unsupported: true } for Printables and MakerWorld, or null.
+ * Takes thingiverse.com/thing:12345 with or without https:// and www., with a tab
+ * after it (/files, /comments, #details) or a query.
+ */
+function parseModelLink(input) {
+  if (typeof input !== 'string') return null;
+  let text = input.trim();
+  if (!text || text.length > 2000) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = 'https://' + text;
+  let u;
+  try { u = new URL(text); } catch (e) { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  const host = u.hostname.toLowerCase();
+  if (hostIs(host, 'thingiverse.com')) {
+    const m = /^\/thing:(\d{1,12})(?:\/|$)/i.exec(u.pathname);
+    if (!m) return null;
+    const id = String(Number(m[1]));
+    if (id === '0') return null;
+    return { site: 'thingiverse', id, url: `https://www.thingiverse.com/thing:${id}` };
+  }
+  for (const s of UNSUPPORTED_SITES) {
+    if (s.hosts.some(d => hostIs(host, d))) return { site: s.site, label: s.label, unsupported: true };
+  }
+  return null;
+}
+
+// ─── Text ───────────────────────────────────────────────────────────────────
+
+const NAMED_ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…',
+  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', deg: '°', times: '×', copy: '©', reg: '®', trade: '™', middot: '·', bull: '•'
+};
+
+/** &amp;, &#34; and &#x27; back to characters, in one pass. Unknown names stay. */
+function decodeEntities(text) {
+  return String(text).replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (whole, code) => {
+    if (code[0] === '#') {
+      const n = code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      if (!Number.isFinite(n) || n <= 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return '';
+      return String.fromCodePoint(n);
+    }
+    const v = NAMED_ENTITIES[code.toLowerCase()];
+    return v !== undefined ? v : whole;
+  });
+}
+
+/**
+ * HTML as plain text: scripts, styles and comments go with their content, every tag is
+ * removed (so nothing in it is ever loaded or run), paragraphs, line breaks and list
+ * items become new lines, and a link keeps its address after its text.
+ */
+function htmlToText(input, maxLength = 20000) {
+  if (typeof input !== 'string' || !input) return '';
+  let s = input.slice(0, 500000);
+  s = s.replace(/<!--[\s\S]*?-->/g, '');
+  s = s.replace(/<\s*(script|style|iframe|object|embed|noscript|template|svg)\b[\s\S]*?<\s*\/\s*\1\s*>/gi, ' ');
+  s = s.replace(/<\s*a\b[^>]*?\bhref\s*=\s*("([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\s*\/\s*a\s*>/gi, (whole, q, h1, h2, inner) => {
+    const href = decodeEntities(h1 !== undefined ? h1 : h2).trim();
+    const text = inner.replace(/<[^>]*>/g, '').trim();
+    if (!/^https?:\/\//i.test(href)) return text;
+    return !text || decodeEntities(text) === href ? href : `${text} (${href})`;
+  });
+  s = s.replace(/<\s*br\s*\/?\s*>/gi, '\n');
+  s = s.replace(/<\s*li\b[^>]*>/gi, '\n- ');
+  s = s.replace(/<\s*\/?\s*(p|div|h[1-6]|ul|ol|tr|table|blockquote|pre|section|article)\b[^>]*>/gi, '\n');
+  s = s.replace(/<\s*\/?\s*[a-z!][^>]*>/gi, '');
+  s = decodeEntities(s);
+  s = s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
+  s = s.split('\n').map(line => line.replace(/[ \t ]+/g, ' ').trim()).join('\n');
+  s = s.replace(/\n{3,}/g, '\n\n').trim();
+  if (s.length > maxLength) s = s.slice(0, maxLength).trimEnd() + '…';
+  return s;
+}
+
+/** One line of plain text, at most max characters, or ''. */
+function oneLine(value, max = 200) {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  return htmlToText(String(value)).replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/** A file name with no folders, no characters a file system refuses, and a length limit. */
+function safeFileName(value) {
+  let name = typeof value === 'string' ? value : '';
+  name = name.split(/[\\/]/).pop().replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '_').trim();
+  if (!name || name === '.' || name === '..') return '';
+  if (name.length > 150) {
+    const ext = path.extname(name).slice(0, 12);
+    name = name.slice(0, 150 - ext.length) + ext;
+  }
+  return name;
+}
+
+// ─── Thingiverse API ────────────────────────────────────────────────────────
+
+/** The API address: https://api.thingiverse.com, or THINGIVERSE_API_URL (for tests). */
+function thingiverseApiBase() {
+  const raw = process.env.THINGIVERSE_API_URL;
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol === 'https:' || u.protocol === 'http:') return u.origin + u.pathname.replace(/\/+$/, '');
+    } catch (e) { /* not an address: use the real API */ }
+  }
+  return THINGIVERSE_DEFAULT_API;
+}
+
+async function readJsonLimited(res, maxBytes) {
+  const len = Number(res.headers.get('content-length'));
+  if (Number.isFinite(len) && len > maxBytes) {
+    if (res.body) res.body.cancel().catch(() => {});
+    throw new ModelSiteError(502, 'Thingiverse sent an answer that is too large.');
+  }
+  const text = await res.text();
+  if (text.length > maxBytes) throw new ModelSiteError(502, 'Thingiverse sent an answer that is too large.');
+  try { return JSON.parse(text); } catch (e) {
+    throw new ModelSiteError(502, 'Thingiverse sent an answer LayerLoft could not read. Try again later.');
+  }
+}
+
+/**
+ * A client for Thingiverse's REST API. Every call sends the App Token as a bearer token
+ * and is answered with JSON, or fails with a ModelSiteError that says what went wrong.
+ */
+function thingiverseClient({ token, baseUrl = thingiverseApiBase(), limits = LIMITS } = {}) {
+  if (!token) throw new ModelSiteError(400, 'There is no Thingiverse App Token. An admin can add one in Settings, Model Sites.');
+
+  async function apiGet(apiPath, { what = 'thing' } = {}) {
+    let res;
+    try {
+      res = await fetch(baseUrl + apiPath, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(limits.apiTimeoutMs)
+      });
+    } catch (e) {
+      if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new ModelSiteError(504, 'Thingiverse did not answer in time. Try again later.');
+      throw new ModelSiteError(502, 'LayerLoft could not reach Thingiverse. Check the server\'s internet connection and try again.');
+    }
+    if (res.status === 401) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new ModelSiteError(502, 'Thingiverse turned down the App Token. An admin can check it in Settings, Model Sites.');
+    }
+    if (res.status === 403) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new ModelSiteError(403, what === 'files'
+        ? 'Thingiverse doesn\'t let this thing\'s files be downloaded: it may be private, or only for people signed in to Thingiverse.'
+        : 'Thingiverse doesn\'t let LayerLoft see this thing: it may be private, or only for people signed in to Thingiverse.');
+    }
+    if (res.status === 404 || res.status === 410) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new ModelSiteError(404, 'Thingiverse has no thing at this link. It may have been removed, or the link is wrong.');
+    }
+    if (res.status === 429) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new ModelSiteError(429, 'Thingiverse is limiting requests right now. Try again in a few minutes.');
+    }
+    if (!res.ok) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new ModelSiteError(502, `Thingiverse answered with an error (${res.status}). Try again later.`);
+    }
+    const data = await readJsonLimited(res, limits.maxApiBytes);
+    // Some answers say what went wrong in the body.
+    if (data && typeof data === 'object' && !Array.isArray(data) && typeof data.error === 'string' && data.error) {
+      if (/not\s*found/i.test(data.error)) throw new ModelSiteError(404, 'Thingiverse has no thing at this link. It may have been removed, or the link is wrong.');
+      throw new ModelSiteError(502, `Thingiverse could not give this thing: ${oneLine(data.error, 200)}`);
+    }
+    return data;
+  }
+
+  const id = value => encodeURIComponent(String(value));
+  return {
+    baseUrl,
+    getThing: thingId => apiGet(`/things/${id(thingId)}`),
+    getFiles: thingId => apiGet(`/things/${id(thingId)}/files`, { what: 'files' }),
+    getImages: thingId => apiGet(`/things/${id(thingId)}/images`),
+    getTags: thingId => apiGet(`/things/${id(thingId)}/tags`)
+  };
+}
+
+/**
+ * Says why a thing can't be added, or null when it can. Thingiverse marks things that
+ * are private, not published yet, or removed by a moderator.
+ */
+function thingProblem(thing) {
+  if (!thing || typeof thing !== 'object' || Array.isArray(thing)) return 'Thingiverse sent no details for this thing.';
+  const yes = v => v === true || v === 1 || v === '1' || v === 'true';
+  const no = v => v === false || v === 0 || v === '0' || v === 'false';
+  if (yes(thing.is_private)) return 'This thing is private on Thingiverse, so it can\'t be added.';
+  if (no(thing.is_published)) return 'This thing isn\'t published on Thingiverse yet, so it can\'t be added.';
+  if (yes(thing.is_banned) || yes(thing.is_deleted) || yes(thing.deleted)) return 'This thing was removed from Thingiverse, so it can\'t be added.';
+  if (yes(thing.is_purchase_required) || yes(thing.requires_purchase)) return 'This thing has to be bought on Thingiverse, so it can\'t be added.';
+  return null;
+}
+
+function asArray(value) {
+  if (Array.isArray(value)) return value;
+  // Some list answers come wrapped, e.g. { hits: [...] } or { items: [...] }.
+  if (value && typeof value === 'object') {
+    for (const key of ['hits', 'items', 'files', 'images', 'tags', 'data']) {
+      if (Array.isArray(value[key])) return value[key];
+    }
+  }
+  return [];
+}
+
+function httpUrl(value) {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+  } catch (e) { return null; }
+}
+
+/** The best picture address of a Thingiverse image: the large display size, else the largest given. */
+function imageUrl(image) {
+  if (!image || typeof image !== 'object') return null;
+  const sizes = Array.isArray(image.sizes) ? image.sizes.filter(s => s && typeof s === 'object' && httpUrl(s.url)) : [];
+  const order = ['large', 'medium', 'small', 'tiny'];
+  for (const type of ['display', 'preview']) {
+    for (const size of order) {
+      const hit = sizes.find(s => s.type === type && s.size === size);
+      if (hit) return httpUrl(hit.url);
+    }
+  }
+  if (sizes.length) return httpUrl(sizes[0].url);
+  return null;
+}
+
+/**
+ * Turns Thingiverse's answers into what LayerLoft keeps. Field names are checked one by
+ * one, so a missing or odd field is left out instead of breaking the import.
+ */
+function mapThing(thingId, thing, { files = [], images = [], tags = [] } = {}) {
+  const creatorObj = thing && typeof thing.creator === 'object' && thing.creator ? thing.creator : {};
+  const fullName = [creatorObj.first_name, creatorObj.last_name].filter(v => typeof v === 'string' && v.trim()).join(' ');
+  const creator = oneLine(creatorObj.name || creatorObj.username || fullName || (typeof thing.creator === 'string' ? thing.creator : ''), 200);
+
+  const descriptionRaw = typeof thing.description_html === 'string' && thing.description_html.trim()
+    ? thing.description_html
+    : (typeof thing.description === 'string' ? thing.description : '');
+  const instructionsRaw = typeof thing.instructions_html === 'string' && thing.instructions_html.trim()
+    ? thing.instructions_html
+    : (typeof thing.instructions === 'string' ? thing.instructions : '');
+
+  const tagNames = [];
+  const seenTags = new Set();
+  const tagSource = asArray(tags).length ? asArray(tags) : asArray(thing.tags);
+  for (const t of tagSource) {
+    const name = oneLine(typeof t === 'string' ? t : (t && (t.name || t.tag)) || '', 50);
+    if (!name || seenTags.has(name.toLowerCase())) continue;
+    seenTags.add(name.toLowerCase());
+    tagNames.push(name);
+    if (tagNames.length >= 30) break;
+  }
+
+  const defaultImageId = thing.default_image && typeof thing.default_image === 'object' ? thing.default_image.id : null;
+  const pictures = [];
+  for (const img of asArray(images)) {
+    const url = imageUrl(img);
+    if (!url) continue;
+    const given = safeFileName(img.name);
+    let ext = path.extname(new URL(url).pathname).toLowerCase();
+    if (!IMAGE_EXTENSIONS.includes(ext)) ext = path.extname(given).toLowerCase();
+    if (!IMAGE_EXTENSIONS.includes(ext)) continue;
+    const stem = (given ? path.basename(given, path.extname(given)) : '') || 'picture';
+    pictures.push({ url, name: `${stem}${ext}`, isDefault: defaultImageId != null && img.id === defaultImageId });
+  }
+  // The main picture first, so it is kept when there are more than the limit.
+  pictures.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  if (pictures.length) pictures[0].isDefault = true;
+
+  const fileList = [];
+  for (const f of asArray(files)) {
+    if (!f || typeof f !== 'object') continue;
+    const name = safeFileName(f.name);
+    const url = httpUrl(f.download_url) || httpUrl(f.direct_url);
+    const size = Number.isFinite(Number(f.size)) && Number(f.size) >= 0 ? Number(f.size) : null;
+    fileList.push({ name, url, size });
+  }
+
+  return {
+    thingId: String(thingId),
+    name: oneLine(thing.name, 200) || `Thingiverse thing ${thingId}`,
+    description: htmlToText(descriptionRaw),
+    printTips: htmlToText(instructionsRaw),
+    creator,
+    license: oneLine(thing.license, 200),
+    sourceUrl: `https://www.thingiverse.com/thing:${thingId}`,
+    tags: tagNames,
+    pictures: pictures.slice(0, LIMITS.maxImages),
+    files: fileList
+  };
+}
+
+// ─── Downloads ──────────────────────────────────────────────────────────────
+
+/** The headers for one download request: the App Token goes to the API's own address only. */
+function downloadHeaders(url, apiOrigin, token) {
+  return new URL(url).origin === apiOrigin && token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function isLocalHost(hostname) {
+  const h = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return h === 'localhost' || h.endsWith('.localhost') || net.isIP(h) !== 0;
+}
+
+/**
+ * Downloads one file to dest. Redirects are followed by hand, at most limits.maxRedirects
+ * times, and only to https addresses on a named host (or to the API's own address). The
+ * App Token is only sent to the API itself, never to the host a redirect leads to.
+ * Stops with an error when the file is larger than maxBytes or takes too long.
+ */
+async function downloadFile(url, dest, { token = null, apiBase = thingiverseApiBase(), maxBytes = LIMITS.maxFileBytes, timeoutMs = LIMITS.downloadTimeoutMs, maxRedirects = LIMITS.maxRedirects } = {}) {
+  const apiOrigin = new URL(apiBase).origin;
+  const signal = AbortSignal.timeout(timeoutMs);
+  let current = url;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    let u;
+    try { u = new URL(current); } catch (e) { throw new Error('the download address is not valid'); }
+    const fromApi = u.origin === apiOrigin;
+    if (!fromApi && (u.protocol !== 'https:' || isLocalHost(u.hostname))) {
+      throw new Error('the download leads to an address that isn\'t https on a named host');
+    }
+    let res;
+    try {
+      res = await fetch(u.href, {
+        headers: downloadHeaders(u.href, apiOrigin, token),
+        redirect: 'manual',
+        signal
+      });
+    } catch (e) {
+      if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new Error('the download took too long');
+      throw new Error('the file could not be downloaded');
+    }
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (res.body) res.body.cancel().catch(() => {});
+      if (!location) throw new Error('the download was redirected without an address');
+      current = new URL(location, u).href;
+      continue;
+    }
+    if (res.status === 401 || res.status === 403) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new Error('Thingiverse doesn\'t allow this download (it may be only for people signed in to Thingiverse)');
+    }
+    if (res.status === 404 || res.status === 410) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new Error('the file is no longer on Thingiverse');
+    }
+    if (!res.ok || !res.body) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new Error(`the download failed (${res.status})`);
+    }
+    const len = Number(res.headers.get('content-length'));
+    if (Number.isFinite(len) && len > maxBytes) {
+      res.body.cancel().catch(() => {});
+      throw Object.assign(new Error(`it is larger than ${formatMb(maxBytes)}`), { tooLarge: true });
+    }
+    let bytes = 0;
+    const counter = new Transform({
+      transform(chunk, enc, cb) {
+        bytes += chunk.length;
+        if (bytes > maxBytes) cb(Object.assign(new Error(`it is larger than ${formatMb(maxBytes)}`), { tooLarge: true }));
+        else cb(null, chunk);
+      }
+    });
+    try {
+      await pipeline(Readable.fromWeb(res.body), counter, fs.createWriteStream(dest, { flags: 'wx' }));
+    } catch (e) {
+      fs.rmSync(dest, { force: true });
+      if (e && e.tooLarge) throw e;
+      if (signal.aborted) throw new Error('the download took too long');
+      throw new Error('the download was cut off');
+    }
+    return bytes;
+  }
+  throw new Error('the download was redirected too many times');
+}
+
+function formatMb(bytes) {
+  return bytes >= 1024 * 1024 * 1024 ? `${Math.round(bytes / (1024 * 1024 * 1024))} GB` : `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+// ─── Settings ───────────────────────────────────────────────────────────────
+
+function settingsFile() {
+  const { DATA_DIR } = require('../config');
+  return path.join(DATA_DIR, SETTINGS_FILE_NAME);
+}
+
+function readSettings() {
+  let raw = {};
+  try { raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) || {}; } catch (e) { raw = {}; }
+  const tv = raw.thingiverse && typeof raw.thingiverse === 'object' ? raw.thingiverse : {};
+  return {
+    thingiverse: {
+      enabled: tv.enabled === true,
+      token: typeof tv.token === 'string' ? tv.token : ''
+    }
+  };
+}
+
+function writeSettings(settings) {
+  const file = settingsFile();
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  try { fs.chmodSync(file, 0o600); } catch (e) { /* not supported here */ }
+}
+
+/** What the Settings page sees: never the token itself, only whether one is saved. */
+function settingsForAdmin() {
+  const s = readSettings();
+  return { thingiverse_enabled: s.thingiverse.enabled, thingiverse_token_set: Boolean(s.thingiverse.token) };
+}
+
+/**
+ * Saves the admin's changes. thingiverse_token replaces the saved token (an empty value
+ * keeps it); remove_thingiverse_token removes it.
+ */
+function updateSettings(body = {}) {
+  const s = readSettings();
+  if (body.thingiverse_enabled !== undefined) {
+    s.thingiverse.enabled = body.thingiverse_enabled === true || body.thingiverse_enabled === 'true';
+  }
+  if (body.remove_thingiverse_token === true || body.remove_thingiverse_token === 'true') {
+    s.thingiverse.token = '';
+  } else if (body.thingiverse_token !== undefined && body.thingiverse_token !== null) {
+    const token = String(body.thingiverse_token).trim();
+    if (token) {
+      if (!/^[\x21-\x7e]{8,512}$/.test(token)) {
+        throw new ModelSiteError(400, 'That doesn\'t look like a Thingiverse App Token. Copy the App Token from your app on thingiverse.com/apps.');
+      }
+      s.thingiverse.token = token;
+    }
+  }
+  writeSettings(s);
+  return settingsForAdmin();
+}
+
+/** Whether Add from link can be used: on, with a token. */
+function status() {
+  const s = readSettings();
+  return { thingiverse: Boolean(s.thingiverse.enabled && s.thingiverse.token) };
+}
+
+// ─── Import ─────────────────────────────────────────────────────────────────
+
+function looksExecutable(filePath) {
+  try {
+    const buffer = Buffer.alloc(4);
+    const fd = fs.openSync(filePath, 'r');
+    try { fs.readSync(fd, buffer, 0, 4, 0); } finally { fs.closeSync(fd); }
+    const hex = buffer.toString('hex').toUpperCase();
+    // MZ, ELF and #! (the same check as uploads)
+    return hex.startsWith('4D5A') || hex.startsWith('7F454C46') || hex.startsWith('2321');
+  } catch (e) {
+    return false;
+  }
+}
+
+/** A name for the new model that no other model has: "Name", else "Name (2)", "Name (3)", ... */
+function freeModelName(name, get) {
+  if (!get('SELECT id FROM models WHERE name = ?', [name])) return name;
+  for (let n = 2; n < 1000; n++) {
+    const candidate = `${name} (${n})`;
+    if (!get('SELECT id FROM models WHERE name = ?', [candidate])) return candidate;
+  }
+  return `${name} (${crypto.randomBytes(3).toString('hex')})`;
+}
+
+/**
+ * Adds the model at a pasted link. Returns { status: 'stored', modelId, name, files,
+ * pictures, skipped } or { status: 'duplicate', modelId, name, added, message }.
+ * Throws a ModelSiteError with a message for the person when it can't.
+ */
+async function importFromLink({ link, userId, categoryId = null }) {
+  const parsed = parseModelLink(link);
+  if (!parsed) {
+    throw new ModelSiteError(400, 'Paste the link of a Thingiverse thing, like https://www.thingiverse.com/thing:12345.');
+  }
+  if (parsed.unsupported) {
+    throw new ModelSiteError(400, `Links from ${parsed.label} aren't supported yet. Only Thingiverse links work for now.`);
+  }
+  const settings = readSettings();
+  if (!settings.thingiverse.enabled) {
+    throw new ModelSiteError(403, 'Add from link is turned off. An admin can turn it on in Settings, Model Sites.');
+  }
+  if (!settings.thingiverse.token) {
+    throw new ModelSiteError(403, 'Add from link needs a Thingiverse App Token. An admin can add one in Settings, Model Sites.');
+  }
+
+  const { get, run } = require('../database');
+  const { UPLOADS_DIR } = require('../config');
+  const { ALLOWED_EXTENSIONS, isRefusedName } = require('../middleware/upload');
+  const store = require('./store');
+
+  const token = settings.thingiverse.token;
+  const apiBase = thingiverseApiBase();
+  const client = thingiverseClient({ token, baseUrl: apiBase });
+  const thing = await client.getThing(parsed.id);
+  const problem = thingProblem(thing);
+  if (problem) throw new ModelSiteError(403, problem);
+  const [files, images, tags] = await Promise.all([
+    client.getFiles(parsed.id),
+    client.getImages(parsed.id).catch(() => []),
+    client.getTags(parsed.id).catch(() => [])
+  ]);
+  const info = mapThing(parsed.id, thing, { files, images, tags });
+
+  // Only the file types an upload takes. The others are listed back as skipped.
+  const skipped = [];
+  const wanted = [];
+  let plannedBytes = 0;
+  for (const f of info.files) {
+    const label = f.name || '(a file with no name)';
+    const ext = path.extname(f.name).toLowerCase();
+    if (!f.name || !ALLOWED_EXTENSIONS.includes(ext)) {
+      skipped.push({ name: label, reason: `LayerLoft doesn't take ${ext || 'files with no extension'}` });
+    } else if (isRefusedName(f.name)) {
+      skipped.push({ name: label, reason: 'its name has a program\'s extension in it' });
+    } else if (!f.url) {
+      skipped.push({ name: label, reason: 'Thingiverse gave no download link for it' });
+    } else if (f.size != null && f.size > LIMITS.maxFileBytes) {
+      skipped.push({ name: label, reason: `it is larger than ${formatMb(LIMITS.maxFileBytes)}` });
+    } else if (wanted.length >= LIMITS.maxFiles) {
+      skipped.push({ name: label, reason: `only the first ${LIMITS.maxFiles} files are added` });
+    } else if (f.size != null && plannedBytes + f.size > LIMITS.maxTotalBytes) {
+      skipped.push({ name: label, reason: `the files together would be larger than ${formatMb(LIMITS.maxTotalBytes)}` });
+    } else {
+      plannedBytes += f.size || 0;
+      wanted.push(f);
+    }
+  }
+  if (!wanted.length) {
+    const list = skipped.length ? ` Skipped: ${skipped.map(s => `${s.name} (${s.reason})`).join('; ')}.` : '';
+    throw new ModelSiteError(422, `This thing has no files LayerLoft can add.${list}`);
+  }
+
+  const temps = [];
+  const tempPath = ext => {
+    const p = path.join(UPLOADS_DIR, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`);
+    temps.push(p);
+    return p;
+  };
+  try {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    const newFiles = [];
+    const usedNames = new Set();
+    const uniqueName = (name, folder = '') => {
+      let rel = folder + name;
+      const ext = path.extname(name);
+      for (let n = 2; usedNames.has(rel.toLowerCase()); n++) rel = `${folder}${name.slice(0, name.length - ext.length)}_${n}${ext}`;
+      usedNames.add(rel.toLowerCase());
+      return rel;
+    };
+
+    let totalBytes = 0;
+    for (const f of wanted) {
+      const dest = tempPath(path.extname(f.name).toLowerCase());
+      let bytes;
+      try {
+        bytes = await downloadFile(f.url, dest, { token, apiBase, maxBytes: Math.min(LIMITS.maxFileBytes, LIMITS.maxTotalBytes - totalBytes) });
+      } catch (e) {
+        if (e.tooLarge) { skipped.push({ name: f.name, reason: e.message }); continue; }
+        throw new ModelSiteError(502, `LayerLoft could not download ${f.name}: ${e.message}. Nothing was added.`);
+      }
+      totalBytes += bytes;
+      if (looksExecutable(dest)) {
+        skipped.push({ name: f.name, reason: 'it looks like a program, not a model file' });
+        continue;
+      }
+      newFiles.push({ path: dest, relPath: uniqueName(f.name) });
+    }
+
+    // Pictures are extras: one that can't be downloaded is skipped.
+    let coverRel = null;
+    let pictureCount = 0;
+    for (const pic of info.pictures) {
+      const dest = tempPath(path.extname(pic.name).toLowerCase());
+      try {
+        await downloadFile(pic.url, dest, { token, apiBase, maxBytes: LIMITS.maxImageBytes, timeoutMs: LIMITS.apiTimeoutMs * 3 });
+      } catch (e) {
+        skipped.push({ name: pic.name, reason: `the picture could not be downloaded: ${e.message}` });
+        continue;
+      }
+      if (looksExecutable(dest)) continue;
+      const rel = uniqueName(pic.name, 'images/');
+      newFiles.push({ path: dest, relPath: rel });
+      pictureCount++;
+      if (pic.isDefault || !coverRel) coverRel = rel;
+    }
+
+    const modelFiles = newFiles.filter(f => !f.relPath.startsWith('images/'));
+    if (!modelFiles.length) {
+      throw new ModelSiteError(422, `None of this thing's files could be added. Skipped: ${skipped.map(s => `${s.name} (${s.reason})`).join('; ')}.`);
+    }
+
+    // The model, made like the New Model dialog makes one, then its files go into the
+    // store the way an upload's do.
+    let category = null;
+    if (categoryId != null && categoryId !== '') {
+      const row = get('SELECT id FROM categories WHERE id = ?', [Number(categoryId)]);
+      if (row) category = row.id;
+    }
+    const name = freeModelName(info.name, get);
+    const r = run('INSERT INTO models (name,description,print_tips,source_url,creator,license,category_id,custom_meta,user_id,library_path) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [name, info.description, info.printTips, info.sourceUrl, info.creator || null, info.license || null, category, '{}', userId, null]);
+    const modelId = r.lastId;
+    for (const tag of info.tags) {
+      run('INSERT OR IGNORE INTO tags (name) VALUES (?)', [tag]);
+      const t = get('SELECT id FROM tags WHERE name = ?', [tag]);
+      if (t) run('INSERT OR IGNORE INTO model_tags (model_id, tag_id) VALUES (?, ?)', [modelId, t.id]);
+    }
+
+    let result;
+    try {
+      result = await store.adoptModel(modelId, {
+        newFiles,
+        source: { kind: 'modelSite', site: 'thingiverse', thingId: info.thingId, url: info.sourceUrl, names: newFiles.map(f => f.relPath) }
+      });
+    } catch (e) {
+      removeEmptyModel(modelId, run);
+      throw e;
+    }
+    if (result.status === 'duplicate') {
+      return {
+        status: 'duplicate',
+        modelId: result.modelId,
+        name: result.name,
+        added: result.added || 0,
+        skipped,
+        message: `This model is already in your library as "${result.name}".` + (result.added ? ` ${result.added} new file(s) were added to it.` : '')
+      };
+    }
+    if (result.status !== 'stored') {
+      removeEmptyModel(modelId, run);
+      throw new ModelSiteError(409, `These files could not be added: ${result.reason}.`);
+    }
+    // The thing's main picture is the model's picture.
+    if (coverRel) {
+      run('UPDATE models SET thumbnail = ? WHERE id = ?', [`files/${coverRel}`, modelId]);
+      store.syncMetaFromDb(modelId);
+    }
+    return { status: 'stored', modelId, name, files: modelFiles.length, pictures: pictureCount, skipped };
+  } finally {
+    for (const p of temps) fs.rm(p, { force: true }, () => {});
+  }
+}
+
+/** Removes the model row made for an import that didn't go through (it has no files). */
+function removeEmptyModel(modelId, run) {
+  try {
+    run('DELETE FROM model_tags WHERE model_id = ?', [modelId]);
+    run('DELETE FROM models WHERE id = ? AND content_hash IS NULL AND NOT EXISTS (SELECT 1 FROM files WHERE model_id = ?)', [modelId, modelId]);
+  } catch (e) { /* leave it */ }
+}
+
+module.exports = {
+  LIMITS,
+  THINGIVERSE_DEFAULT_API,
+  SETTINGS_FILE_NAME,
+  ModelSiteError,
+  parseModelLink,
+  htmlToText,
+  decodeEntities,
+  thingiverseApiBase,
+  thingiverseClient,
+  thingProblem,
+  mapThing,
+  downloadFile,
+  downloadHeaders,
+  readSettings,
+  settingsForAdmin,
+  updateSettings,
+  status,
+  importFromLink
+};
