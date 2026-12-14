@@ -12,6 +12,9 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- ✨ **Smart collections:** a collection can fill itself from rules, such as "tag contains benchy" or "added in the last 30 days", with a live count while you build them. **Save search as smart collection** on the Models page turns a search into one. See [Smart collections](#smart-collections).
+- 🏷️ **AI tag suggestions:** **Suggest tags** on a model's page asks an AI to look at its picture and suggest tags and a category, which you accept or ignore. Off until an admin sets up a free provider (Ollama on your own computer, or the free tiers of Gemini, Groq or OpenRouter) in **Settings > AI**. See [AI tag suggestions](#ai-tag-suggestions).
+- 🔗 **Add from link:** paste a Thingiverse link in the New Model dialog to add that model with its files, pictures, tags, creator and license. Off until an admin saves a free Thingiverse App Token in **Settings > Model Sites**. See [Add from link](#add-from-link-thingiverse).
 - 📁 **Folders button:** the Models page has a **Folders** button next to Grid and List, and every sort, size included, now works on the folders.
 - 🗂️ **Collection buttons:** collections can be searched, sorted, selected and deleted together, and a collection's page has buttons to add, take out or copy models, edit it and download it as a ZIP.
 - 🔒 **Package updates:** `npm audit` reports no known vulnerabilities any more, and `multer` is now 2.x. LayerLoft needs Node.js 20 or newer from 4.0.0 on.
@@ -302,6 +305,7 @@ When a new version changes the database, it upgrades the file in `data/` by itse
 - **100% Local & Self-Hosted:** Everything lives on your own storage in a lightweight SQLite database. No mandatory cloud accounts, no third-party trackers, no telemetry.
 - **Strict Path Confinement:** LayerLoft only writes to its own store, `data/uploads` and the database. It never changes, moves or deletes your own files: folders you import from and an old `LIBRARY_PATH` are only read. File reads stay inside the store, `data/uploads` and `LIBRARY_PATH` — no directory escaping.
 - **Brute-Force Protection:** Rate limiting on logins and sensitive actions. Malicious IPs are temporarily blocked and can be inspected or unblocked from admin settings.
+- **Outside services only when you turn them on:** AI tag suggestions and Add from link send nothing anywhere until an admin turns them on and saves a key or token. Keys and tokens stay on the server and are never sent to the browser or written to the logs.
 - **Session Tokens & Safe Queries:** Parameterized database queries and securely generated session secrets keep your vault private.
 
 ---
