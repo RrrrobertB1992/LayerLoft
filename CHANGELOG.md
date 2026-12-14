@@ -7,6 +7,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 ### 4.3.0 (December 14, 2026): Smart collections, AI tag suggestions and Thingiverse downloads
 
 - **One release ([#92](https://github.com/RrrrobertB1992/LayerLoft/pull/92)):** the three new features below were built at the same time, so they go out together as one minor version.
+- **Add from link ([#96](https://github.com/RrrrobertB1992/LayerLoft/pull/96)):** paste a Thingiverse link in the New Model dialog, and LayerLoft adds that model with its name, description, creator, license, tags, pictures and files, through Thingiverse's official API. It is off until an admin turns it on in Settings, Model Sites and pastes the App Token of a free app made at thingiverse.com/apps/create. The token stays on the server and is never shown again. File types LayerLoft doesn't take are skipped and named. Printables and MakerWorld links aren't supported yet.
 
 ### 4.2.14 (December 14, 2026): Rule for minor features released together
 
