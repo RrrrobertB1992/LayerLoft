@@ -3921,6 +3921,278 @@ async function runStoreOnlyTests() {
   }
 }
 
+// ─── Add from link (#65): Thingiverse, against a stand-in for its API ──────
+
+async function runModelSiteTests() {
+  console.log('\n\x1b[1m[Add from link] Models from a Thingiverse link (stand-in API, no real calls)\x1b[0m');
+  const modelSites = require('../server/utils/modelSites');
+  const { startThingiverseMock } = require('./e2e/support/thingiverse-mock');
+  const mock = await startThingiverseMock({ bigBytes: 4096 });
+
+  await check('Add from link: Thingiverse links are read in their usual forms, others are refused, Printables and MakerWorld are not supported yet', () => {
+    const good = {
+      'https://www.thingiverse.com/thing:12345': '12345',
+      'http://thingiverse.com/thing:12345/files': '12345',
+      'thingiverse.com/thing:12345': '12345',
+      'www.thingiverse.com/thing:007#comments': '7',
+      'https://www.thingiverse.com/thing:12345?ref=abc': '12345',
+      '  https://www.thingiverse.com/thing:42/remixes  ': '42'
+    };
+    for (const [link, id] of Object.entries(good)) {
+      const p = modelSites.parseModelLink(link);
+      assert(p && p.site === 'thingiverse' && p.id === id && p.url === `https://www.thingiverse.com/thing:${id}`, `${link} read as ${JSON.stringify(p)}`);
+    }
+    for (const bad of ['', 'not a link', 'https://www.thingiverse.com/', 'https://www.thingiverse.com/thing:abc', 'https://www.thingiverse.com/thing:0',
+      'https://evilthingiverse.com/thing:1', 'https://thingiverse.com.example.com/thing:1', 'javascript:alert(1)', 'ftp://www.thingiverse.com/thing:1', 'https://www.thingiverse.com/thing:12345abc']) {
+      assert(modelSites.parseModelLink(bad) === null, `${JSON.stringify(bad)} should not be read as a link: ${JSON.stringify(modelSites.parseModelLink(bad))}`);
+    }
+    for (const [link, label] of [['https://www.printables.com/model/123-box', 'Printables'], ['makerworld.com/en/models/456', 'MakerWorld']]) {
+      const p = modelSites.parseModelLink(link);
+      assert(p && p.unsupported && p.label === label, `${link} read as ${JSON.stringify(p)}`);
+    }
+  });
+
+  await check('Add from link: every ModelLinks.* handler in public/js/model-links.js exists, app.js opens it only through window.ModelLinks, and the settings form never holds a token', () => {
+    const src = fs.readFileSync(path.join(ROOT_DIR, 'public/js/model-links.js'), 'utf8');
+    const sandbox = { window: {}, document: {}, API: {}, App: {}, console };
+    vm.createContext(sandbox);
+    vm.runInContext(src, sandbox);
+    const ML = sandbox.window.ModelLinks;
+    assert(ML && typeof ML.addToNewModelDialog === 'function' && typeof ML.renderSettings === 'function', 'window.ModelLinks is missing its entry points');
+    const missing = [...new Set([...src.matchAll(/\bModelLinks\.([a-zA-Z0-9_]+)\s*\(/g)].map(m => m[1]))].filter(n => typeof ML[n] !== 'function');
+    assert(missing.length === 0, `Missing ModelLinks handlers: ${missing.join(', ')}`);
+    const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
+    assert(appSrc.includes('window.ModelLinks.addToNewModelDialog()') && appSrc.includes('window.ModelLinks.renderSettings(content)'), 'app.js does not open Add from link');
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert(/<script src="\/js\/model-links\.js\?v=\d+"><\/script>/.test(html), 'index.html does not load model-links.js');
+    const form = ML.settingsForm({ thingiverse_enabled: true, thingiverse_token_set: true });
+    assert(form.includes('checked') && form.includes('A token is saved') && form.includes('Remove token') && !/value="[^"]+"[^>]*thingiverse_token|name="thingiverse_token"[^>]*value=/.test(form), 'The settings form shows a token or misses its state');
+    assert(form.includes('https://www.thingiverse.com/apps/create') && /license/i.test(form), 'The settings form lacks the note on where the token comes from and on licenses');
+    const empty = ML.settingsForm({ thingiverse_enabled: false, thingiverse_token_set: false });
+    assert(!empty.includes('Remove token') && empty.includes('No token is saved yet'), 'The settings form with no token is wrong');
+  });
+
+  await check('Add from link: Thingiverse\'s answer is mapped to name, plain-text description, creator, license, tags, pictures (main one first) and files, and odd fields are left out', () => {
+    const thing = {
+      name: 'Clip <b>One</b>', creator: { name: 'maker_jo' }, license: 'Creative Commons - Attribution',
+      description_html: '<p>Hello &amp; <script>alert(1)</script>welcome</p><ul><li>One</li><li>Two</li></ul><a href="https://example.com/x">here</a><a href="javascript:alert(1)">bad</a><img src="https://example.com/t.png" onerror="alert(1)"><style>p{}</style>&#60;b&#62;',
+      instructions: 'Use supports.', default_image: { id: 9 }
+    };
+    const images = [
+      { id: 1, name: 'side.jpg', sizes: [{ type: 'thumb', size: 'small', url: 'https://cdn.example.com/s.jpg' }, { type: 'display', size: 'large', url: 'https://cdn.example.com/side_large.jpg' }] },
+      { id: 9, name: 'main', sizes: [{ type: 'display', size: 'medium', url: 'https://cdn.example.com/main.png' }] },
+      { id: 3, name: 'odd.bmp', sizes: [{ type: 'display', size: 'large', url: 'https://cdn.example.com/odd.bmp' }] },
+      null, 'junk', { id: 4, sizes: 'nope' }
+    ];
+    const tags = [{ name: 'Clip' }, { tag: 'clip' }, 'desk', { name: '' }, 42, null];
+    const files = [{ name: '../../etc/clip.stl', size: 100, download_url: 'https://api.thingiverse.com/files/1/download', direct_url: 'https://cdn.thingiverse.com/x/clip.stl' }, { name: 'x.stl', download_url: 'javascript:alert(1)' }, null];
+    const m = modelSites.mapThing('77', thing, { files, images, tags });
+    assert(m.name === 'Clip One', `name: ${m.name}`);
+    assert(m.description === 'Hello & welcome\n\n- One\n- Two\nhere (https://example.com/x)bad <b>', `description: ${JSON.stringify(m.description)}`);
+    assert(!/<script|alert\(1\)\)|onerror|<img|<style/i.test(m.description) && !m.description.includes('javascript:'), `description kept HTML: ${m.description}`);
+    assert(m.printTips === 'Use supports.', `print tips: ${m.printTips}`);
+    assert(m.creator === 'maker_jo' && m.license === 'Creative Commons - Attribution', `creator/license: ${m.creator} / ${m.license}`);
+    assert(m.sourceUrl === 'https://www.thingiverse.com/thing:77', `source: ${m.sourceUrl}`);
+    assert(JSON.stringify(m.tags) === JSON.stringify(['Clip', 'desk']), `tags: ${JSON.stringify(m.tags)}`);
+    assert(m.pictures.length === 2 && m.pictures[0].name === 'main.png' && m.pictures[0].isDefault && m.pictures[1].url === 'https://cdn.example.com/side_large.jpg',
+      `pictures: ${JSON.stringify(m.pictures)}`);
+    assert(m.files.length === 2 && m.files[0].name === 'clip.stl' && m.files[0].url === 'https://api.thingiverse.com/files/1/download' && m.files[0].fallbackUrl === 'https://cdn.thingiverse.com/x/clip.stl' && m.files[1].url === null, `files: ${JSON.stringify(m.files)}`);
+
+    // A thing with almost nothing in it still maps, with the thing's number as its name.
+    const bare = modelSites.mapThing('5', { creator: { first_name: 'Jo', last_name: 'Maker' }, tags: 'none' }, { files: { hits: [{ name: 'a.stl', direct_url: 'https://x.example.com/a.stl' }] }, images: null, tags: null });
+    assert(bare.name === 'Thingiverse thing 5' && bare.creator === 'Jo Maker' && bare.license === '' && bare.description === '' && bare.tags.length === 0 && bare.files.length === 1,
+      `bare thing: ${JSON.stringify(bare)}`);
+
+    assert(modelSites.thingProblem({ is_private: true }) && /private/.test(modelSites.thingProblem({ is_private: 1 })), 'A private thing is not refused');
+    assert(/published/.test(modelSites.thingProblem({ is_published: false }) || ''), 'An unpublished thing is not refused');
+    assert(/removed/.test(modelSites.thingProblem({ is_deleted: true }) || ''), 'A removed thing is not refused');
+    assert(modelSites.thingProblem(null) && modelSites.thingProblem([]), 'An empty answer is not refused');
+    assert(modelSites.thingProblem({ is_private: false, is_published: true }) === null, 'A public thing is refused');
+  });
+
+  await check('Add from link: downloads stop at the size limit, go only to https on a named host (or the API), and the App Token goes to the API only', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-dl-'));
+    try {
+      const dest = path.join(tmp, 'huge.stl');
+      let err = null;
+      try { await modelSites.downloadFile(`${mock.url}/cdn/huge.stl`, dest, { apiBase: mock.url, maxBytes: 1000 }); } catch (e) { err = e; }
+      assert(err && err.tooLarge, `Expected a size error, got ${err && err.message}`);
+      assert(!fs.existsSync(dest), 'A download over the limit left its file behind');
+      const ok2 = path.join(tmp, 'clip.stl');
+      const bytes = await modelSites.downloadFile(`${mock.url}/cdn/cable_clip.stl`, ok2, { apiBase: mock.url });
+      assert(bytes === mock.stl.length && fs.readFileSync(ok2, 'utf8') === mock.stl, 'The download is not the file');
+      for (const url of ['http://cdn.example.com/a.stl', 'https://127.0.0.1/a.stl', 'https://localhost/a.stl', 'https://[::1]/a.stl', 'file:///etc/passwd']) {
+        let refused = null;
+        try { await modelSites.downloadFile(url, path.join(tmp, 'x.stl'), { apiBase: 'https://api.thingiverse.com' }); } catch (e) { refused = e; }
+        assert(refused && /https|not valid/.test(refused.message), `${url} was not refused: ${refused && refused.message}`);
+      }
+      const api = 'https://api.thingiverse.com';
+      assert(modelSites.downloadHeaders(`${api}/files/1/download`, api, 'tok').Authorization === 'Bearer tok', 'The API gets no token');
+      assert(!('Authorization' in modelSites.downloadHeaders('https://cdn.thingiverse.com/a.stl', api, 'tok')), 'The file host gets the token');
+      assert(!('Authorization' in modelSites.downloadHeaders('https://api.thingiverse.com.evil.example/a', api, 'tok')), 'A look-alike host gets the token');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-modelsites-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const directRequests = mock.requests.length;
+  const server = await startTestServer({ dataDir, libDir, port: 3489, extraEnv: { THINGIVERSE_API_URL: mock.url } });
+  const base = server.baseUrl;
+  let admin;
+  const api = (endpoint, opts, session = admin) => sessionFetch(base, session, endpoint, opts);
+  const thingRequests = () => mock.requests.filter(r => r.path.startsWith('/things') || r.path.startsWith('/files'));
+  const uploadsTemp = () => fs.readdirSync(path.join(dataDir, 'uploads')).filter(n => /^\d+-[0-9a-f]{16}\./.test(n));
+
+  try {
+    await check('Add from link: off until an admin turns it on with a token; nothing is sent to Thingiverse before that', async () => {
+      assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+      const reg = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'tvadmin', password: 'Password123!', email: 'tv@example.com' }) });
+      assert(reg.status === 201 || reg.status === 200, `Register failed: ${reg.status}`);
+      admin = await loginSession(base, 'tvadmin', 'Password123!');
+      const st = await api('/api/model-sites/status');
+      assert(st.status === 200 && st.data.thingiverse === false, `Status: ${st.status} ${JSON.stringify(st.data)}`);
+      const s = await api('/api/model-sites/settings');
+      assert(s.status === 200 && s.data.thingiverse_enabled === false && s.data.thingiverse_token_set === false, `Settings: ${JSON.stringify(s.data)}`);
+      const off = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } });
+      assert(off.status === 403 && /turned off/.test(off.data.error), `Import while off: ${off.status} ${JSON.stringify(off.data)}`);
+      // On, but no token yet.
+      const on = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_enabled: true } });
+      assert(on.status === 200 && on.data.thingiverse_enabled === true && on.data.thingiverse_token_set === false, `Turning on: ${JSON.stringify(on.data)}`);
+      const noToken = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } });
+      assert(noToken.status === 403 && /App Token/.test(noToken.data.error), `Import with no token: ${noToken.status} ${JSON.stringify(noToken.data)}`);
+      assert(mock.requests.length === directRequests, `Thingiverse was called while the feature could not be used: ${JSON.stringify(mock.requests.slice(directRequests))}`);
+      const unsupported = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.printables.com/model/1-box' } });
+      assert(unsupported.status === 400 && /Printables aren't supported yet/.test(unsupported.data.error), `Printables link: ${JSON.stringify(unsupported.data)}`);
+    });
+
+    await check('Add from link: the App Token is saved masked, never sent back (settings, system settings) and never logged, and can be replaced or removed', async () => {
+      const bad = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: 'has spaces in it' } });
+      assert(bad.status === 400, `A token with spaces was taken: ${bad.status}`);
+      const saved = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: 'first-token-to-replace' } });
+      assert(saved.status === 200 && saved.data.thingiverse_token_set === true, `Saving: ${JSON.stringify(saved.data)}`);
+      const replaced = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: mock.token } });
+      assert(replaced.status === 200, `Replacing: ${replaced.status}`);
+      const kept = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_enabled: true, thingiverse_token: '' } });
+      assert(kept.data.thingiverse_token_set === true, 'An empty token field removed the saved token');
+      const file = JSON.parse(fs.readFileSync(path.join(dataDir, 'model-sites.json'), 'utf8'));
+      assert(file.thingiverse.token === mock.token && file.thingiverse.enabled === true, `The settings file: ${JSON.stringify(file)}`);
+      if (process.platform !== 'win32') {
+        const mode = fs.statSync(path.join(dataDir, 'model-sites.json')).mode & 0o777;
+        assert(mode === 0o600, `The settings file can be read by others: ${mode.toString(8)}`);
+      }
+      for (const endpoint of ['/api/model-sites/settings', '/api/model-sites/status', '/api/settings/system', '/api/system/public-config']) {
+        const r = await api(endpoint);
+        assert(!JSON.stringify(r.data).includes(mock.token) && !JSON.stringify(r.data).includes('first-token'), `${endpoint} sends the token back: ${JSON.stringify(r.data)}`);
+      }
+      const removed = await api('/api/model-sites/settings', { method: 'POST', body: { remove_thingiverse_token: true } });
+      assert(removed.data.thingiverse_token_set === false, `Removing: ${JSON.stringify(removed.data)}`);
+      await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: mock.token } });
+      const st = await api('/api/model-sites/status');
+      assert(st.data.thingiverse === true, `Status once on with a token: ${JSON.stringify(st.data)}`);
+    });
+
+    let clipId;
+    await check('Add from link: a Thingiverse thing becomes a model in the store with its details, tags, main picture and files; other file types are skipped and named', async () => {
+      const before = thingRequests().length;
+      const r = await api('/api/model-sites/import', { method: 'POST', body: { url: 'thingiverse.com/thing:4242/files' } });
+      assert(r.status === 201, `Import failed: ${r.status} ${JSON.stringify(r.data)}\n${server.logs().slice(-2000)}`);
+      clipId = r.data.model_id;
+      assert(r.data.name === 'Cable Clip' && r.data.files === 3 && r.data.pictures === 2, `Answer: ${JSON.stringify(r.data)}`);
+      const skippedNames = r.data.skipped.map(s => s.name).sort();
+      assert(JSON.stringify(skippedNames) === JSON.stringify(['cable_clip.skp', 'setup.exe.stl']), `Skipped: ${JSON.stringify(r.data.skipped)}`);
+      assert(r.data.skipped.every(s => typeof s.reason === 'string' && s.reason), 'A skipped file has no reason');
+      assert(thingRequests().slice(before).every(q => q.authorization === `Bearer ${mock.token}`), 'A call to the API went without the token');
+      assert(!mock.requests.some(q => /skp|setup/.test(q.path)) && !thingRequests().some(q => q.path === '/files/103/download' || q.path === '/files/104/download'), 'A skipped file was downloaded');
+
+      const m = await api(`/api/models/${clipId}`);
+      assert(m.status === 200, `Model: ${m.status}`);
+      const d = m.data;
+      assert(d.name === 'Cable Clip' && d.creator === 'maker_jo' && d.license === 'Creative Commons - Attribution' && d.source_url === 'https://www.thingiverse.com/thing:4242',
+        `Details: ${JSON.stringify({ name: d.name, creator: d.creator, license: d.license, source: d.source_url })}`);
+      assert(d.description.startsWith('A clip for cables & wires.') && !/<|script|alert/.test(d.description), `Description: ${JSON.stringify(d.description)}`);
+      assert(d.print_tips === 'Print with 0.2 mm layers.', `Print tips: ${d.print_tips}`);
+      const tagNames = (d.tags || []).map(t => t.name);
+      assert(tagNames.includes('cable') && tagNames.includes('organizer'), `Tags: ${JSON.stringify(tagNames)}`);
+      const names = (d.files || []).map(f => f.original_name).sort();
+      assert(JSON.stringify(names) === JSON.stringify(['cable_clip.stl', 'images/main.png', 'images/side.png', 'notes.txt', 'spare_part.stl']), `Files: ${JSON.stringify(names)}`);
+      assert(d.thumbnail === 'files/images/main.png', `The main picture is not the model's picture: ${d.thumbnail}`);
+      assert(d.content_hash === sha256(Buffer.from(mock.stl)), `The STL is not the model's main file: ${d.content_hash}`);
+      const hashDir = path.join(dataDir, 'store', d.content_hash.slice(0, 2), d.content_hash);
+      assert(fs.readFileSync(path.join(hashDir, 'files', 'cable_clip.stl'), 'utf8') === mock.stl, 'The STL in the store is not the downloaded file');
+      assert(fs.readFileSync(path.join(hashDir, 'files', 'spare_part.stl'), 'utf8') === mock.spareStl, 'The file whose API download is gone was not taken from its direct address');
+      const meta = JSON.parse(fs.readFileSync(path.join(hashDir, 'meta.json'), 'utf8'));
+      assert(meta.source && meta.source.kind === 'modelSite' && meta.source.site === 'thingiverse' && meta.source.thingId === '4242', `meta.json source: ${JSON.stringify(meta.source)}`);
+      assert(meta.creator === 'maker_jo' && meta.sourceUrl === 'https://www.thingiverse.com/thing:4242' && meta.thumbnail === 'files/images/main.png', `meta.json: ${JSON.stringify(meta)}`);
+      assert(uploadsTemp().length === 0, `Temporary downloads were left in uploads: ${uploadsTemp().join(', ')}`);
+      assert(!server.logs().includes(mock.token), 'The App Token is in the server log');
+    });
+
+    await check('Add from link: the same thing again is found in the library instead of added twice', async () => {
+      const again = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } });
+      assert(again.status === 200 && again.data.duplicate === true && again.data.model_id === clipId, `Second import: ${again.status} ${JSON.stringify(again.data)}`);
+      const list = await api('/api/models?search=Cable');
+      const count = (list.data.models || list.data || []).filter(x => /^Cable Clip/.test(x.name)).length;
+      assert(count === 1, `Expected one Cable Clip, found ${count}`);
+      assert(uploadsTemp().length === 0, `Temporary downloads were left in uploads: ${uploadsTemp().join(', ')}`);
+    });
+
+    await check('Add from link: removed, private, sign-in-only and file-less things, an unsafe download and a turned-down token give clear errors and add nothing', async () => {
+      const countModels = async () => { const r = await api('/api/models?limit=1000'); return (r.data.models || r.data || []).length; };
+      const start = await countModels();
+      const cases = [
+        ['4040', 404, /no thing at this link/],
+        ['5050', 403, /private/],
+        ['6060', 403, /signed in/],
+        ['7070', 422, /no files LayerLoft can add.*design\.skp/],
+        ['8080', 502, /isn't https.*Nothing was added/]
+      ];
+      for (const [id, status, re] of cases) {
+        const r = await api('/api/model-sites/import', { method: 'POST', body: { url: `https://www.thingiverse.com/thing:${id}` } });
+        assert(r.status === status && re.test(r.data.error || ''), `Thing ${id}: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: 'a-wrong-token-1234' } });
+      const wrong = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } });
+      assert(wrong.status === 502 && /turned down the App Token/.test(wrong.data.error), `Wrong token: ${wrong.status} ${JSON.stringify(wrong.data)}`);
+      await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: mock.token } });
+      assert(await countModels() === start, 'A failed import left a model behind');
+      assert(uploadsTemp().length === 0, `Temporary downloads were left in uploads: ${uploadsTemp().join(', ')}`);
+      assert(!server.logs().includes('a-wrong-token-1234') && !server.logs().includes(mock.token), 'A token is in the server log');
+    });
+
+    await check('Add from link: admins only change the settings; uploaders may add from a link, viewers and guests may not', async () => {
+      await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+      const reg = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'tvuploader', password: 'Password123!', email: 'tvu@example.com' }) });
+      const regData = await reg.json();
+      assert(regData.role === 'uploader', `New account: ${JSON.stringify(regData)}`);
+      const uploader = await loginSession(base, 'tvuploader', 'Password123!');
+      const get = await api('/api/model-sites/settings', {}, uploader);
+      const post = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_enabled: false } }, uploader);
+      assert(get.status === 403 && post.status === 403, `An uploader reached the settings: ${get.status} ${post.status}`);
+      const st = await api('/api/model-sites/status', {}, uploader);
+      assert(st.status === 200 && st.data.thingiverse === true, `Uploader status: ${JSON.stringify(st.data)}`);
+      const imp = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } }, uploader);
+      assert(imp.status === 200 && imp.data.duplicate === true, `Uploader import: ${imp.status} ${JSON.stringify(imp.data)}`);
+      await api(`/api/users/${regData.id}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      const viewer = await loginSession(base, 'tvuploader', 'Password123!');
+      const vImp = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } }, viewer);
+      assert(vImp.status === 403, `A viewer could add from a link: ${vImp.status}`);
+      const guest = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } }, null);
+      const guestSettings = await api('/api/model-sites/settings', {}, null);
+      assert(guest.status === 401 && guestSettings.status === 401, `A guest got ${guest.status} / ${guestSettings.status}`);
+      const file = JSON.parse(fs.readFileSync(path.join(dataDir, 'model-sites.json'), 'utf8'));
+      assert(file.thingiverse.enabled === true, 'A refused request changed the settings');
+    });
+  } finally {
+    await server.stop();
+    await mock.close();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 // ─── 5. END-TO-END API, FUNCTIONAL & SECURITY TESTS ─────────────────────────
 
 async function runE2ETests() {
@@ -5584,6 +5856,7 @@ async function runAiTests() {
   await runStoreOnlyTests();
   await runAiTests();
   await runE2ETests();
+  await runModelSiteTests();
   await runUpdateScriptTests();
   await runSmartCollectionTests();
   const elapsed = ((Date.now() - start) / 1000).toFixed(2);
