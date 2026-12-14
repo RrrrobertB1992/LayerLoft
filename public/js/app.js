@@ -1498,7 +1498,11 @@ const App = {
       this.updateUserNav();
       await this.loadCache();
       this.renderSidebarCollections();
-      this.route();
+      // Logged in from an invite or password-reset link: go to the dashboard, as
+      // showing that link again would reopen its window (#88).
+      const path = location.hash.slice(1).split('?')[0];
+      if (path === '/register' || path === '/reset-password') this.navigate('/');
+      else this.route();
       if (afterLogin) afterLogin();
     } catch(e) { this.toast(e.message, 'error'); }
   },

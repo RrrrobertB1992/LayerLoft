@@ -43,6 +43,9 @@ test('an invited account made a viewer can look at models but not change them', 
   await dialog.locator('input[name="password"]').fill(VIEWER.password);
   await dialog.getByRole('button', { name: 'Login' }).click();
   await expect(toasts(guest)).toContainText(`Welcome back, ${VIEWER.username}`);
+  // Logging in on the invite link goes to the dashboard, not back to Register (issue #88).
+  await expect(guest.locator('#modal-overlay')).not.toHaveClass(/active/);
+  await expect(guest).toHaveURL(/#\/$/);
   await expect(guest.locator('#sidebar-user-role')).toHaveText('Viewer');
   await expect(guest.locator('#nav-settings')).toBeHidden();
 
