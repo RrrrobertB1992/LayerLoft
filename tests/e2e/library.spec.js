@@ -101,7 +101,9 @@ test('a slow dashboard does not draw over the page opened after it', async ({ pa
   let release;
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/api/stats', async route => { await held; await route.continue(); });
+  const statsAsked = page.waitForRequest(req => req.url().includes('/api/stats'));
   await page.goto('/#/dashboard');
+  await statsAsked;
   await page.goto('/#/models');
   await expect(page.locator('#models-grid')).toBeVisible();
   const statsDone = page.waitForResponse(res => res.url().includes('/api/stats'));
