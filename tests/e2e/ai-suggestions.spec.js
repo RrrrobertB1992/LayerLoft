@@ -96,10 +96,12 @@ test('Suggest tags on a model page: accepting a chip adds the tag, ignoring one 
 test('Settings > AI: with "Suggest tags for new uploads" on, a new model gets suggestions on its page, not applied', async ({ page }) => {
   // Making the model, waiting for its picture and then for the AI takes longer than most tests.
   test.setTimeout(120000);
-  await page.goto('/#/dashboard');
+  // Straight to Settings, then a reload once AI is on: opening the dashboard first
+  // lets its late answer draw over the Settings page.
+  await page.goto('/#/settings?tab=ai');
   await setAi(page, { on: true });
   try {
-    await page.goto('/#/settings?tab=ai');
+    await page.reload();
     const content = page.locator('#settings-content');
     await expect(content.locator('#ai-provider-summary')).toContainText('Ollama');
     const toggle = content.locator('#ai-suggest-new-uploads');
