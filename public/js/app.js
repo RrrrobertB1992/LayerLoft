@@ -308,9 +308,9 @@ const App = {
     }
     if (group) group.style.display = 'flex';
     list.innerHTML = this.cache.categories.slice(0, 10).map(c => `
-      <a href="#/models?category=${c.id}" class="sidebar-sub-item" title="${c.name}">
-        <span class="dot" style="background:${c.color || 'var(--accent-cyan)'}"></span>
-        <span>${c.name}</span>
+      <a href="#/models?category=${c.id}" class="sidebar-sub-item" title="${UI.esc(c.name)}">
+        <span class="dot" style="background:${UI.esc(c.color || 'var(--accent-cyan)')}"></span>
+        <span>${UI.esc(c.name)}</span>
       </a>
     `).join('');
   },
@@ -332,14 +332,14 @@ const App = {
       }
       if (group) group.style.display = 'flex';
       list.innerHTML = projects.slice(0, 8).map(p => `
-        <a href="#/projects/${p.id}" class="sidebar-sub-item" title="${p.name} (${UI.countOf(p.model_count, 'model')})">
+        <a href="#/projects/${p.id}" class="sidebar-sub-item" title="${UI.esc(p.name)} (${UI.countOf(p.model_count, 'model')})">
           <span style="display:inline-flex;align-items:center;color:${p.visibility === 'private' ? 'var(--accent-purple)' : '#f59e0b'};opacity:0.95">
             ${p.visibility === 'private'
               ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
               : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'
             }
           </span>
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis">${p.name}</span>
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis">${UI.esc(p.name)}</span>
           <span style="font-size:0.65rem;color:var(--text-muted)">${p.model_count || 0}</span>
         </a>
       `).join('');
@@ -388,7 +388,7 @@ const App = {
           <div class="sidebar-printer-header">
             <span style="display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis">
               <span class="status-dot" style="width:6px;height:6px;border-radius:50%;background:var(--text-muted);display:inline-block;flex-shrink:0"></span>
-              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</span>
+              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${UI.esc(p.name)}</span>
             </span>
           </div>
           <div class="sidebar-printer-temps" style="display:none">
@@ -866,7 +866,7 @@ const App = {
         headerEl.innerHTML = `
           <div style="flex:1;display:flex;align-items:center;gap:12px">
             ${UI.breadcrumbs(data.currentPath)}
-            ${this.currentUser?.role === 'admin' && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder('${data.currentPath}')">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
+            ${this.currentUser?.role === 'admin' && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder(${UI.jsArg(data.currentPath)})">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
             ${data.virtual && data.model_id ? `<button class="btn btn-secondary btn-sm" onclick="App.navigate('/models/${data.model_id}')">Open model page</button>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:12px">
@@ -1939,11 +1939,11 @@ const App = {
               <form onsubmit="App.handleUpdateProfile(event)" class="form-grid">
                 <div class="form-group">
                   <label class="form-label">Username</label>
-                  <input type="text" name="username" value="${user.username}" required class="form-input">
+                  <input type="text" name="username" value="${UI.esc(user.username)}" required class="form-input">
                 </div>
                 <div class="form-group">
                   <label class="form-label">Email Address</label>
-                  <input type="email" name="email" value="${user.email || ''}" required class="form-input">
+                  <input type="email" name="email" value="${UI.esc(user.email || '')}" required class="form-input">
                 </div>
                 <div class="form-group">
                   <label class="form-label">New Password</label>
@@ -2740,8 +2740,8 @@ const App = {
         <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(130px, 1fr));gap:8px;margin-bottom:16px">
           ${metaEntries.map(e => `
             <div style="background:var(--bg-input);padding:8px 10px;border-radius:var(--radius-sm);border:1px solid var(--border)">
-              <div style="color:var(--text-muted);font-size:0.65rem;text-transform:uppercase;letter-spacing:0.05em">${e.label}</div>
-              <div style="font-weight:600;font-size:0.85rem;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${e.val}</div>
+              <div style="color:var(--text-muted);font-size:0.65rem;text-transform:uppercase;letter-spacing:0.05em">${UI.esc(e.label)}</div>
+              <div style="font-weight:600;font-size:0.85rem;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${UI.esc(e.val)}</div>
             </div>
           `).join('')}
         </div>
@@ -2758,7 +2758,7 @@ const App = {
     } else if (file.type === 'image') {
       viewerArea = `
         <div style="width:100%;max-height:360px;display:flex;align-items:center;justify-content:center;background:var(--bg-secondary);border-radius:var(--radius-md);overflow:hidden;margin-bottom:16px;border:1px solid var(--border)">
-          <img src="${file.url}" style="max-width:100%;max-height:360px;object-fit:contain" alt="${file.name}">
+          <img src="${UI.esc(file.url)}" style="max-width:100%;max-height:360px;object-fit:contain" alt="${UI.esc(file.name)}">
         </div>
       `;
     }
@@ -2770,11 +2770,11 @@ const App = {
         <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap">
           <div style="font-size:0.8rem;color:var(--text-muted);display:flex;align-items:center;gap:6px">
             <span>Size: <strong>${UI.formatSize(file.size)}</strong></span>
-            ${file.folderPath ? `<span>·</span><span style="display:inline-flex;align-items:center;gap:3px;color:#f59e0b"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${file.folderPath}</span>` : ''}
+            ${file.folderPath ? `<span>·</span><span style="display:inline-flex;align-items:center;gap:3px;color:#f59e0b"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${UI.esc(file.folderPath)}</span>` : ''}
           </div>
           <div style="display:flex;gap:8px;align-items:center">
-            ${(is3D || isGcode) ? `<button class="btn btn-secondary btn-sm" onclick="App.previewFileModal('${file.url}', '${file.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${file.type}')">Full Screen</button>` : ''}
-            ${file.id ? `<a href="/api/files/${file.id}/download" class="btn btn-primary btn-sm" download>Download</a>` : `<a href="${file.url}" class="btn btn-primary btn-sm" download="${file.name}">Download</a>`}
+            ${(is3D || isGcode) ? `<button class="btn btn-secondary btn-sm" onclick="App.previewFileModal(${UI.jsArg(file.url)}, ${UI.jsArg(file.name)}, ${UI.jsArg(file.type)})">Full Screen</button>` : ''}
+            ${file.id ? `<a href="/api/files/${file.id}/download" class="btn btn-primary btn-sm" download>Download</a>` : `<a href="${UI.esc(file.url)}" class="btn btn-primary btn-sm" download="${UI.esc(file.name)}">Download</a>`}
           </div>
         </div>
       </div>
@@ -3006,7 +3006,7 @@ const App = {
       <div class="modal-overlay active" id="preview-file-overlay" style="z-index:9999;background:rgba(0,0,0,0.85)">
         <div class="modal" style="width:96vw;max-width:1400px;height:92vh;max-height:92vh;display:flex;flex-direction:column;overflow:hidden">
           <div class="modal-header" style="padding:16px 24px">
-            <h5 class="modal-title" style="margin:0">${name}</h5>
+            <h5 class="modal-title" style="margin:0">${UI.esc(name)}</h5>
             <button type="button" class="modal-close" onclick="App.closePreviewFileModal(event)">✕</button>
           </div>
           <div class="modal-body" style="flex:1;padding:0;overflow:hidden;position:relative">
@@ -3224,8 +3224,8 @@ const App = {
                   ${logs.length ? logs.map(l => `
                     <div style="padding:8px 16px;border-bottom:1px solid var(--border);display:flex;gap:12px;${l.level === 'warning' ? 'background:rgba(245,158,11,0.05);' : ''}">
                       <span style="color:var(--text-muted);white-space:nowrap">${new Date(l.created_at).toLocaleString()}</span>
-                      <span style="color:var(--accent-${l.level === 'warning' ? 'pink' : 'cyan'});font-weight:700;width:60px">[${l.level.toUpperCase()}]</span>
-                      <span style="color:var(--text-secondary)">${l.message}</span>
+                      <span style="color:var(--accent-${l.level === 'warning' ? 'pink' : 'cyan'});font-weight:700;width:60px">[${UI.esc(String(l.level).toUpperCase())}]</span>
+                      <span style="color:var(--text-secondary)">${UI.esc(l.message)}</span>
                     </div>
                   `).join('') : '<div style="padding:20px;text-align:center;color:var(--text-muted)">No logs available</div>'}
                 </div>
@@ -3292,8 +3292,8 @@ const App = {
                   <tbody>${users.map(u => `
                     <tr>
                       <td>#${u.id}</td>
-                      <td style="font-weight:600;color:var(--text-primary)">${u.username}</td>
-                      <td>${u.email || '-'}</td>
+                      <td style="font-weight:600;color:var(--text-primary)">${UI.esc(u.username)}</td>
+                      <td>${UI.esc(u.email || '-')}</td>
                       <td>
                         <select class="form-input" style="padding:4px 8px;font-size:.85rem;width:auto;display:inline-block" onchange="App.changeUserRole(${u.id}, this)" ${u.id === 1 ? 'disabled' : ''}>
                           <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
@@ -3403,8 +3403,8 @@ const App = {
     list.style.display = 'block';
     list.innerHTML = this.pendingFiles.map((f, i) =>
       `<div class="upload-file-item">
-        <span class="badge badge-${f.name.split('.').pop().toLowerCase()}">${f.name.split('.').pop().toUpperCase()}</span>
-        <span>${f.name}</span>
+        <span class="badge badge-${UI.esc(f.name.split('.').pop().toLowerCase())}">${UI.esc(f.name.split('.').pop().toUpperCase())}</span>
+        <span>${UI.esc(f.name)}</span>
         <span style="color:var(--text-muted);font-size:.7rem">${UI.formatSize(f.size)}</span>
         <button class="remove-file" onclick="event.preventDefault();App.removePendingFile(${i})">×</button>
       </div>`
@@ -3539,8 +3539,8 @@ const App = {
           this.pendingSuggestedName = suggestions[0] || null;
           if (container) {
             container.innerHTML = suggestions.map(s => `
-              <button type="button" class="btn btn-secondary btn-xs" onclick="App.applySuggestedName('${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')" style="background:var(--bg-input);border:1px solid var(--border-hover);color:var(--text-primary);padding:4px 10px;font-size:0.75rem;border-radius:6px;display:inline-flex;align-items:center;gap:4px">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg> ${s}
+              <button type="button" class="btn btn-secondary btn-xs" onclick="App.applySuggestedName(${UI.jsArg(s)})" style="background:var(--bg-input);border:1px solid var(--border-hover);color:var(--text-primary);padding:4px 10px;font-size:0.75rem;border-radius:6px;display:inline-flex;align-items:center;gap:4px">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg> ${UI.esc(s)}
               </button>
             `).join('');
           }
@@ -3575,7 +3575,7 @@ const App = {
           size: stlFile.file_size
         })));
       } else if (model.thumbnail_url) {
-        this.openModal(model.name, `<div style="display:flex;justify-content:center;align-items:center;background:var(--bg-dark);height:400px"><img src="${model.thumbnail_url}" style="max-width:100%;max-height:100%;object-fit:contain"></div>`);
+        this.openModal(model.name, `<div style="display:flex;justify-content:center;align-items:center;background:var(--bg-dark);height:400px"><img src="${UI.esc(model.thumbnail_url)}" style="max-width:100%;max-height:100%;object-fit:contain"></div>`);
       } else {
         this.navigate(`/models/${modelId}`);
       }
@@ -3671,7 +3671,7 @@ const App = {
       this.renderModelDetail(modelId);
     } catch (e) {
       this.toast(e.message, 'error');
-      if (progress) progress.innerHTML = `<div style="color:var(--error);font-size:.875rem;margin-top:8px;display:flex;align-items:center;gap:6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>${e.message}</div>`;
+      if (progress) progress.innerHTML = `<div style="color:var(--error);font-size:.875rem;margin-top:8px;display:flex;align-items:center;gap:6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>${UI.esc(e.message)}</div>`;
     }
   },
 
@@ -3841,7 +3841,7 @@ const App = {
       if (statusEl) {
         statusEl.innerHTML = `
           <div style="padding: 14px 18px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); border-radius: var(--radius-md); color: #f87171; font-size: 0.85rem;">
-            ✗ MCP Connection Failed: ${err.message || 'Server error'}
+            ✗ MCP Connection Failed: ${UI.esc(err.message || 'Server error')}
           </div>
         `;
       }
@@ -3865,16 +3865,16 @@ const App = {
           <tbody>
             ${ips.map(item => `
               <tr>
-                <td><strong>${item.ip}</strong></td>
+                <td><strong>${UI.esc(item.ip)}</strong></td>
                 <td>${item.attempts}</td>
                 <td>${UI.formatDate(item.blockedAt)}</td>
-                <td><button type="button" class="btn btn-danger btn-xs" onclick="App.unblockIp('${item.ip}')">Unblock</button></td>
+                <td><button type="button" class="btn btn-danger btn-xs" onclick="App.unblockIp(${UI.jsArg(item.ip)})">Unblock</button></td>
               </tr>
             `).join('')}
           </tbody>
         </table>`;
     } catch (e) {
-      el.innerHTML = `<div style="color:var(--error);font-size:.85rem">${e.message || 'Failed to fetch blocked IPs'}</div>`;
+      el.innerHTML = `<div style="color:var(--error);font-size:.85rem">${UI.esc(e.message || 'Failed to fetch blocked IPs')}</div>`;
     }
   },
 
@@ -3907,7 +3907,7 @@ const App = {
               <div style="display:flex;flex-direction:column;gap:4px">
                 ${group.files.map(f => `
                   <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.85rem">
-                    <span style="display:inline-flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><strong>${f.original_name}</strong> in model <a href="#/models/${f.model_id}" style="color:var(--accent-cyan)">${f.model_name || 'Model #'+f.model_id}</a></span>
+                    <span style="display:inline-flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><strong>${UI.esc(f.original_name)}</strong> in model <a href="#/models/${f.model_id}" style="color:var(--accent-cyan)">${UI.esc(f.model_name || 'Model #'+f.model_id)}</a></span>
                     <a href="#/models/${f.model_id}" class="btn btn-ghost btn-xs">View Model</a>
                   </div>
                 `).join('')}
@@ -3916,7 +3916,7 @@ const App = {
           `).join('')}
         </div>`;
     } catch (e) {
-      el.innerHTML = `<div style="color:var(--error);font-size:.85rem">${e.message || 'Failed to scan duplicates'}</div>`;
+      el.innerHTML = `<div style="color:var(--error);font-size:.85rem">${UI.esc(e.message || 'Failed to scan duplicates')}</div>`;
     }
   }
 };
