@@ -44,7 +44,9 @@ test('Tag Items in the Folders view adds the tags, and new or deleted categories
   expect(oldTag.status).toBe(201);
 
   // Tag the model from its category folder: one existing tag and one typed new one (issue #80).
+  // The page is loaded afresh so its tag list has the tag made through the API above.
   await page.goto('/#/models');
+  await page.reload();
   await page.locator('#view-mode-folders').click();
   await page.locator('#browse-content .model-card[data-path]').filter({ has: page.locator('.model-card-name', { hasText: category }) }).first().click();
   const modelFolder = page.locator('#browse-content .model-card[data-path]').filter({ has: page.locator('.model-card-name', { hasText: 'E2E Folder Tag Model' }) });
