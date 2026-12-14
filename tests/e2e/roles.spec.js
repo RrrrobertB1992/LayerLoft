@@ -1,4 +1,4 @@
-// Accounts and roles: an invited account registers, the admin makes it a viewer
+// Accounts and roles: an invited account registers as an uploader, the admin makes it a viewer
 // in Settings > Users & Roles, and the viewer can look but not change anything.
 const { test, expect, expectNoBrowserErrors, preparePage, toasts, modal, api, createModel, BASE_URL } = require('./support/test');
 
@@ -30,6 +30,10 @@ test('an invited account made a viewer can look at models but not change them', 
   await page.goto('/#/settings?tab=users');
   const row = page.locator('#settings-content tr').filter({ has: page.locator('td', { hasText: new RegExp(`^${VIEWER.username}$`) }) });
   await expect(row).toHaveCount(1);
+  // A new account starts as an Uploader, not shown as an Admin (issue #70).
+  await expect(row.locator('select')).toHaveValue('uploader');
+  const users = await api(page, 'GET', '/api/users');
+  expect(users.body.find(u => u.username === VIEWER.username).role).toBe('uploader');
   await row.locator('select').selectOption('viewer');
   await expect(toasts(page)).toContainText('User role updated successfully');
 

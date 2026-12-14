@@ -3613,6 +3613,8 @@ async function runE2ETests() {
         body: { username: 'viewer_test', email: 'viewer@test.local', password: 'Password123!' }
       });
       assert(reg2.status === 201 || reg2.status === 200, `Second user register failed (${reg2.status}): ${JSON.stringify(reg2.data)}`);
+      // A new account is an uploader, which the Users & Roles list can show (issue #70).
+      assert(reg2.data.role === 'uploader', `Expected a new account's role="uploader", got "${reg2.data.role}"`);
 
       // Set second user's role explicitly to 'viewer'
       const roleRes = await apiReq(`/api/users/${reg2.data.id}/role`, {
