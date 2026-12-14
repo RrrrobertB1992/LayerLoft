@@ -261,6 +261,7 @@ A smart collection fills itself from rules instead of from models added by hand.
 - Models can't be added to or taken out of a smart collection by hand; change its rules instead. A smart collection stays smart, and a normal one stays normal.
 - **Save search as smart collection** on the Models page turns the current search and filters into a smart collection.
 - A smart collection follows the same visibility and owner rules as a normal one, and only lists models the person looking at it may open.
+- The MCP server lists a smart collection's models too. It has no account, so it lists them as a guest would see them.
 - Smart collections only read the library: they never change, move or delete any file.
 
 ### Rebuild the database from the store
