@@ -606,6 +606,9 @@ const App = {
 
   // ── Routing ──
   route() {
+    // Each page change gets a number. A page that loads data checks it after the load,
+    // so an older page that finishes late doesn't draw over the page now open.
+    this.routeSeq = (this.routeSeq || 0) + 1;
     const hash = location.hash.slice(1) || '/';
     const [path, query] = hash.split('?');
     const params = new URLSearchParams(query || '');
@@ -767,9 +770,11 @@ const App = {
 
   // ─── Dashboard ────────────────────────────────────────────────────────
   async renderDashboard() {
+    const seq = this.routeSeq;
     this.el.innerHTML = `<div class="page-header"><div><h1 class="page-title">Dashboard</h1><p class="page-subtitle">Your 3D printing overview</p></div></div><div class="stats-grid"><div class="stat-card"><div class="skeleton" style="width:60%;height:32px;margin-top:40px"></div></div><div class="stat-card"><div class="skeleton" style="width:60%;height:32px;margin-top:40px"></div></div><div class="stat-card"><div class="skeleton" style="width:60%;height:32px;margin-top:40px"></div></div><div class="stat-card"><div class="skeleton" style="width:60%;height:32px;margin-top:40px"></div></div></div>`;
     try {
       const stats = await API.getStats();
+      if (seq !== this.routeSeq) return;
       this.el.innerHTML = `
         <div class="page-header"><div><h1 class="page-title">Dashboard</h1><p class="page-subtitle">Your 3D printing overview</p></div></div>
         ${UI.statsCards(stats)}
@@ -779,6 +784,7 @@ const App = {
           <div class="glass-panel"><div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>Material Usage</div></div><div class="panel-body">${UI.materialChart(stats.materialUsage)}</div></div>
         </div>`;
     } catch (e) {
+      if (seq !== this.routeSeq) return;
       this.el.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--accent-yellow)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Failed to load dashboard</div></div>';
     }
   },
@@ -3554,7 +3560,15 @@ const App = {
     }
     
     this.openModal('New Model', formHtml);
-    setTimeout(() => document.getElementById('model-name-input')?.focus(), 100);
+    // Put the cursor in the name box, unless the user (or a test) is already typing
+    // in another box of the dialog: moving the cursor then made Enter in the tag box
+    // send the whole form.
+    setTimeout(() => {
+      const nameInput = document.getElementById('model-name-input');
+      const active = document.activeElement;
+      const typingElsewhere = active && active !== nameInput && active.closest('#modal-overlay') && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+      if (nameInput && !typingElsewhere) nameInput.focus();
+    }, 100);
   },
 
 
