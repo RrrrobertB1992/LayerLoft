@@ -18,7 +18,7 @@ const path = require('path');
 
 // Ensure database is initialized before serving requests
 const { initDatabase } = require('../server/database');
-const { handleMcpMessage } = require('../server/mcp/handler');
+const { handleMcpMessage, LOCAL_USER } = require('../server/mcp/handler');
 
 async function main() {
   await initDatabase();
@@ -35,7 +35,10 @@ async function main() {
 
     try {
       const message = JSON.parse(trimmed);
-      const response = await handleMcpMessage(message);
+      // This server runs on the LayerLoft computer and opens the database file itself,
+      // so whoever can start it can already read everything: it works with full access,
+      // like an admin. The HTTP endpoints need an API key instead (#103).
+      const response = await handleMcpMessage(message, LOCAL_USER);
       process.stdout.write(JSON.stringify(response) + '\n');
     } catch (err) {
       const errResponse = {

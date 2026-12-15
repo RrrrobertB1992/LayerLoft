@@ -2482,10 +2482,12 @@ const UI = {
         }
       }
     }, null, 2);
+    // The HTTP endpoints need an API key (#103); the stdio server runs on this computer.
     const remoteSseConfig = JSON.stringify({
       mcpServers: {
         layerloft: {
-          url: sseUrl
+          url: sseUrl,
+          headers: { Authorization: 'Bearer YOUR_LAYERLOFT_API_KEY' }
         }
       }
     }, null, 2);
@@ -2515,6 +2517,11 @@ const UI = {
         </div>
 
         <div id="mcp-test-status" style="display: none; margin-bottom: 20px;"></div>
+
+        <!-- API key needed (#103) -->
+        <div id="mcp-api-key-note" style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius-md); padding: 14px 16px; margin-bottom: 24px; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5;">
+          <strong style="color: var(--text-primary);">An API key is needed.</strong> The SSE and JSON-RPC endpoints answer only with a LayerLoft API key, sent as <code>Authorization: Bearer &lt;key&gt;</code>. Make one under <a href="#/profile" style="color: var(--accent-cyan);">Profile &gt; API &amp; Integrations</a>. The AI tool then sees and changes only what that account may: private collections stay private, and only a model's owner or an admin can change it. The stdio server runs on the LayerLoft computer itself and reads the database directly, so it needs no key and has full access.
+        </div>
 
         <!-- 1. Connection Endpoints -->
         <div style="margin-bottom: 24px;">
@@ -2569,7 +2576,7 @@ const UI = {
                 <button type="button" class="btn btn-secondary btn-xs" onclick="navigator.clipboard.writeText(document.getElementById('mcp-json-sse').textContent); App.toast('Copied SSE JSON!')">Copy JSON</button>
               </div>
               <pre id="mcp-json-sse" style="background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; font-size: 0.75rem; color: var(--accent-cyan); overflow-x: auto; margin: 0;">${remoteSseConfig}</pre>
-              <span style="font-size: 0.72rem; color: var(--text-muted); margin-top: 6px; display: block;">Works with any network client supporting standard MCP SSE transport.</span>
+              <span style="font-size: 0.72rem; color: var(--text-muted); margin-top: 6px; display: block;">Works with any network client supporting standard MCP SSE transport. Replace <code>YOUR_LAYERLOFT_API_KEY</code> with your API key.</span>
             </div>
           </div>
         </div>
@@ -2610,7 +2617,7 @@ const UI = {
 
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 16px;">
               <div style="font-family: monospace; font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan); margin-bottom: 4px;">update_model</div>
-              <div style="font-size: 0.78rem; color: var(--text-muted);">Update title, notes, print tips, category, or tags of any 3D model.</div>
+              <div style="font-size: 0.78rem; color: var(--text-muted);">Update the title, print tips or tags of a model you own (admins: any model).</div>
             </div>
           </div>
         </div>

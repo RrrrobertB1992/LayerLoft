@@ -1497,10 +1497,42 @@ async function runStaticAndUiChecks() {
 // ─── Shared helpers for tests that start their own server ───────────────────
 
 /**
+ * A port that was free a moment ago, picked by the system (#105). The tests' servers
+ * no longer use fixed ports, so two copies of the tests (for example two branches
+ * checked out side by side) can run at the same time.
+ */
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const s = http.createServer();
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+    s.on('error', reject);
+  });
+}
+
+/** Whether a LayerLoft child process says it is listening on this port (its own log line). */
+function listensOn(logs, port) {
+  return new RegExp(`LayerLoft running on http://\\S+:${port}\\b`).test(logs);
+}
+
+/**
  * Starts the real server in a child process with its own data and library folders.
- * Returns { baseUrl, logs(), stop(), exited }.
+ * Without a port, it picks a free one, and tries another if that one was taken in
+ * the meantime. It only counts as started once this child process says it listens
+ * on the port, so a test never talks to another copy's server by mistake.
+ * Returns { baseUrl, port, logs(), stop(), exited }.
  */
 async function startTestServer({ dataDir, libDir, port, extraEnv = {} }) {
+  if (port) return startTestServerOn({ dataDir, libDir, port, extraEnv });
+  let server;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    server = await startTestServerOn({ dataDir, libDir, port: await findFreePort(), extraEnv });
+    if (server.ready || !/EADDRINUSE|in use/.test(server.logs())) return server;
+    await server.stop();
+  }
+  return server;
+}
+
+async function startTestServerOn({ dataDir, libDir, port, extraEnv = {} }) {
   const proc = spawn(process.execPath, [path.join(ROOT_DIR, 'server/index.js')], {
     cwd: ROOT_DIR,
     env: {
@@ -1525,10 +1557,12 @@ async function startTestServer({ dataDir, libDir, port, extraEnv = {} }) {
   exited.then(code => { exitCode = code; });
   while (Date.now() - start < 8000) {
     if (exitCode !== undefined) break;
-    try {
-      const r = await fetch(`${baseUrl}/healthz`);
-      if (r.ok) { ready = true; break; }
-    } catch (e) {}
+    if (listensOn(logs, port)) {
+      try {
+        const r = await fetch(`${baseUrl}/healthz`);
+        if (r.ok) { ready = true; break; }
+      } catch (e) {}
+    }
     await new Promise(r => setTimeout(r, 150));
   }
 
@@ -1538,7 +1572,7 @@ async function startTestServer({ dataDir, libDir, port, extraEnv = {} }) {
       await Promise.race([exited, new Promise(r => setTimeout(r, 3000))]);
     }
   };
-  return { baseUrl, ready, logs: () => logs, stop, exited, get exitCode() { return exitCode; } };
+  return { baseUrl, port, ready, logs: () => logs, stop, exited, get exitCode() { return exitCode; } };
 }
 
 /** Logs in and returns { cookie, csrfToken } for use with sessionFetch. */
@@ -1565,6 +1599,42 @@ async function sessionFetch(baseUrl, session, endpoint, { method = 'GET', body =
   const res = await fetch(`${baseUrl}${endpoint}`, { method, headers, body: payload });
   const data = raw ? Buffer.from(await res.arrayBuffer()) : await res.json().catch(() => ({}));
   return { status: res.status, data, headers: res.headers };
+}
+
+// ─── TEST SERVERS ON FREE PORTS (#105) ──────────────────────────────────────
+
+async function runTestServerPortTests() {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-ports-'));
+  const dirs = name => {
+    const dataDir = path.join(tmpRoot, name, 'data');
+    const libDir = path.join(tmpRoot, name, 'library');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.mkdirSync(libDir, { recursive: true });
+    return { dataDir, libDir };
+  };
+  const servers = [];
+  try {
+    await check('Test servers: two can run at the same time, each on a free port of its own, so two copies of the tests don\'t clash (#105)', async () => {
+      const [a, b] = await Promise.all([startTestServer(dirs('a')), startTestServer(dirs('b'))]);
+      servers.push(a, b);
+      assert(a.ready && b.ready, `Both servers should start. Logs:\n${a.logs()}\n${b.logs()}`);
+      assert(a.port !== b.port, `The two servers should get different ports, both got ${a.port}`);
+      for (const server of [a, b]) {
+        const r = await fetch(`${server.baseUrl}/healthz`);
+        assert(r.ok, `${server.baseUrl}/healthz answered ${r.status}`);
+      }
+    });
+
+    await check('Test servers: a server whose port is already taken never counts as started, so a test can\'t talk to the other one by mistake', async () => {
+      const taken = servers[0];
+      const clash = await startTestServer({ ...dirs('c'), port: taken.port });
+      servers.push(clash);
+      assert(!clash.ready, `A server on a port another one already uses should not count as started. Logs:\n${clash.logs()}`);
+    });
+  } finally {
+    for (const server of servers) await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
 }
 
 // ─── 2. DATABASE MIGRATIONS ─────────────────────────────────────────────────
@@ -1762,7 +1832,7 @@ async function runMigrationTests() {
     const legacyBytes = Buffer.from(buildLegacyDb().export());
     fs.writeFileSync(path.join(dataDir, 'layerloft.db'), legacyBytes);
 
-    const server = await startTestServer({ dataDir, libDir, port: 3497 });
+    const server = await startTestServer({ dataDir, libDir });
     try {
       assert(server.ready, `Server did not start on the legacy database. Logs:\n${server.logs()}`);
       const session = await loginSession(server.baseUrl, 'legacy_admin', 'Password123!');
@@ -1784,7 +1854,7 @@ async function runMigrationTests() {
     assert(getSchemaVersion(upgraded) === latestVersion(), `Saved database should be at version ${latestVersion()}, got ${getSchemaVersion(upgraded)}`);
 
     // Starting again must not run migrations or make another backup
-    const server2 = await startTestServer({ dataDir, libDir, port: 3497 });
+    const server2 = await startTestServer({ dataDir, libDir });
     try {
       assert(server2.ready, `Server did not restart. Logs:\n${server2.logs()}`);
       assert(!/Applying database migration/.test(server2.logs()), 'No migrations should run on the second start');
@@ -1807,7 +1877,7 @@ async function runMigrationTests() {
     const bytes = Buffer.from(db.export());
     fs.writeFileSync(path.join(dataDir, 'layerloft.db'), bytes);
 
-    const server = await startTestServer({ dataDir, libDir, port: 3496 });
+    const server = await startTestServer({ dataDir, libDir });
     try {
       assert(!server.ready, 'Server should not start on a database from a newer version');
       const code = await Promise.race([server.exited, new Promise(r => setTimeout(() => r('timeout'), 5000))]);
@@ -1951,7 +2021,8 @@ async function runHashLibraryTests() {
   const storeDir = path.join(libDir, 'store');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(libDir, { recursive: true });
-  const port = 3495;
+  // One port for the whole suite: the tests restart the server and keep using `base`.
+  const port = await findFreePort();
   const env = { STORE_PATH: storeDir };
   let server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
   const base = server.baseUrl;
@@ -3112,7 +3183,7 @@ async function runSmartCollectionTests() {
   const libDir = path.join(tmpRoot, 'library');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(libDir, { recursive: true });
-  const server = await startTestServer({ dataDir, libDir, port: 3488 });
+  const server = await startTestServer({ dataDir, libDir });
   const base = server.baseUrl;
   const sessions = {};
   const as = (who, endpoint, opts) => sessionFetch(base, sessions[who], endpoint, opts);
@@ -3189,21 +3260,105 @@ async function runSmartCollectionTests() {
       assert(names.some(n => n.endsWith('benchy.stl')), `The ZIP should hold the Benchy's file, has: ${names.join(', ')}`);
     });
 
-    await check('Smart collections: the MCP server lists a smart collection with the models its rules find, as a guest sees them', async () => {
-      const call = async (id, name, args) => {
-        const res = await as('admin', '/api/mcp', { method: 'POST', body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } } });
+    await check('Smart collections: the MCP server lists a smart collection with the models its rules find, as the account asking sees them', async () => {
+      const call = async (who, id, name, args) => {
+        const res = await as(who, '/api/mcp', { method: 'POST', body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } } });
         assert(res.status === 200 && res.data.result, `MCP ${name} failed: ${res.status} ${JSON.stringify(res.data)}`);
         return JSON.parse(res.data.result.content[0].text);
       };
-      // Benchy, Alice Shared Vase and Smart New Multicolor; not Alice Secret Vase, which is only in her private collection.
-      const expected = [made['Smart Benchy'], made['Alice Shared Vase'], made['Smart New Multicolor']];
-      const listed = await call(91, 'list_collections', {});
-      const entry = listed.collections.find(c => c.id === smartId);
-      assert(entry && entry.is_smart === true && entry.model_count === expected.length, `MCP list_collections should count ${expected.length} models in the smart collection, got ${JSON.stringify(entry)}`);
-      assert(!('smart_rules' in entry), 'MCP list_collections should not pass on the stored rules text');
-      const one = await call(92, 'get_collection', { collection_id: smartId });
-      same(one.models.map(m => m.id).sort((a, b) => a - b), [...expected].sort((a, b) => a - b), 'MCP get_collection for the smart collection');
-      assert(one.is_smart === true && one.model_count === expected.length, `MCP get_collection should say it is smart and count its models, got ${JSON.stringify(one)}`);
+      // The admin sees all four; Bob not Alice Secret Vase, which is only in her private collection.
+      const all4 = [made['Smart Benchy'], made['Alice Secret Vase'], made['Alice Shared Vase'], made['Smart New Multicolor']];
+      const forBob = [made['Smart Benchy'], made['Alice Shared Vase'], made['Smart New Multicolor']];
+      for (const [who, expected] of [['admin', all4], ['bob', forBob]]) {
+        const listed = await call(who, 91, 'list_collections', {});
+        const entry = listed.collections.find(c => c.id === smartId);
+        assert(entry && entry.is_smart === true && entry.model_count === expected.length, `MCP list_collections should count ${expected.length} models in the smart collection for ${who}, got ${JSON.stringify(entry)}`);
+        assert(!('smart_rules' in entry), 'MCP list_collections should not pass on the stored rules text');
+        const one = await call(who, 92, 'get_collection', { collection_id: smartId });
+        same(one.models.map(m => m.id).sort((a, b) => a - b), [...expected].sort((a, b) => a - b), `MCP get_collection for the smart collection, as ${who}`);
+        assert(one.is_smart === true && one.model_count === expected.length, `MCP get_collection should say it is smart and count its models, got ${JSON.stringify(one)}`);
+      }
+    });
+
+    // #103: the MCP server needs an account and follows its rules, as the web pages do.
+    await check('MCP server: needs a login or an API key, and the account\'s own rules apply (private collections, who may change a model)', async () => {
+      const rpc = (id, method, params) => ({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) });
+      const tool = (id, name, args) => rpc(id, 'tools/call', { name, arguments: args });
+      const withKey = async (key, body, endpoint = '/api/mcp') => {
+        const res = await fetch(`${base}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify(body) });
+        return { status: res.status, data: await res.json().catch(() => ({})) };
+      };
+      const result = r => {
+        assert(r.status === 200 && r.data.result, `MCP call failed: ${r.status} ${JSON.stringify(r.data)}`);
+        const text = r.data.result.content[0].text;
+        return r.data.result.isError ? { error: text } : JSON.parse(text);
+      };
+
+      // No account: every endpoint refuses, and nothing is changed.
+      for (const endpoint of ['/api/mcp', '/api/mcp/messages']) {
+        const anon = await withKey(null, tool(1, 'update_model', { model_id: made['Smart Benchy'], name: 'Hacked' }), endpoint);
+        assert(anon.status === 401, `${endpoint} without an account should be refused, got ${anon.status} ${JSON.stringify(anon.data)}`);
+      }
+      const sse = await fetch(`${base}/api/mcp/sse`);
+      assert(sse.status === 401, `The SSE endpoint without an account should be refused, got ${sse.status}`);
+      try { await sse.body?.cancel(); } catch (e) {}
+      assert((await withKey('not-a-key', rpc(2, 'tools/list'))).status === 401, 'A wrong API key should be refused');
+      assert((await as('admin', '/api/models/' + made['Smart Benchy'])).data.name === 'Smart Benchy', 'A refused MCP call must not change the model');
+      // A logged-in browser needs its CSRF token, as on the other pages.
+      const noCsrf = await sessionFetch(base, { cookie: sessions.bob.cookie }, '/api/mcp', { method: 'POST', body: rpc(3, 'ping') });
+      assert(noCsrf.status === 403, `A login cookie without the CSRF token should be refused, got ${noCsrf.status}`);
+      assert((await as('bob', '/api/mcp', { method: 'POST', body: rpc(4, 'ping') })).status === 200, 'A logged-in browser with its CSRF token should be let in');
+
+      // API keys, as made under Profile > API & Integrations.
+      const keyOf = async who => {
+        const r = await as(who, '/api/auth/api-key', { method: 'POST' });
+        assert(r.status === 200 && r.data.api_key, `Making ${who}'s API key failed: ${r.status} ${JSON.stringify(r.data)}`);
+        return r.data.api_key;
+      };
+      const keys = { admin: await keyOf('admin'), alice: await keyOf('alice'), bob: await keyOf('bob') };
+      const listed = await withKey(keys.bob, rpc(5, 'tools/list'));
+      assert(listed.status === 200 && listed.data.result.tools.some(t => t.name === 'search_models'), `An API key should be let in, got ${listed.status} ${JSON.stringify(listed.data)}`);
+
+      // Bob: Alice's private collection and the model only in it stay hidden.
+      const bobCollections = result(await withKey(keys.bob, tool(6, 'list_collections', {}))).collections;
+      assert(!bobCollections.some(c => c.id === alicePrivateId), 'Bob should not see Alice\'s private collection in list_collections');
+      const bobPrivate = result(await withKey(keys.bob, tool(7, 'get_collection', { collection_id: alicePrivateId })));
+      assert(/private collection/i.test(bobPrivate.error || ''), `Bob should not open Alice's private collection, got ${JSON.stringify(bobPrivate)}`);
+      const bobSearch = result(await withKey(keys.bob, tool(8, 'search_models', { query: 'Vase', limit: 50 })));
+      assert(!bobSearch.models.some(m => m.id === made['Alice Secret Vase']) && bobSearch.models.some(m => m.id === made['Alice Shared Vase']), `Bob's search should leave out only the model in Alice's private collection, got ${JSON.stringify(bobSearch)}`);
+      const bobDetail = result(await withKey(keys.bob, tool(9, 'get_model_details', { model_id: made['Alice Secret Vase'] })));
+      assert(/private model/i.test(bobDetail.error || ''), `Bob should not get the details of Alice's private model, got ${JSON.stringify(bobDetail)}`);
+      // The same answer as the web page for each model.
+      for (const name of ['Alice Secret Vase', 'Alice Shared Vase', 'Smart Benchy']) {
+        const page = await as('bob', `/api/models/${made[name]}`);
+        const mcp = result(await withKey(keys.bob, tool(10, 'get_model_details', { model_id: made[name] })));
+        assert((page.status === 200) === !mcp.error, `${name}: the model page gives ${page.status}, MCP gives ${JSON.stringify(mcp).slice(0, 120)}`);
+      }
+
+      // Alice and the admin see her private collection and its models.
+      assert(result(await withKey(keys.alice, tool(11, 'list_collections', {}))).collections.some(c => c.id === alicePrivateId), 'Alice should see her own private collection');
+      assert(result(await withKey(keys.alice, tool(12, 'get_collection', { collection_id: alicePrivateId }))).models.some(m => m.id === made['Alice Secret Vase']), 'Alice should see the models in her private collection');
+      assert(!result(await withKey(keys.admin, tool(13, 'get_model_details', { model_id: made['Alice Secret Vase'] }))).error, 'The admin should see every model');
+
+      // update_model: only the model's owner or an admin.
+      const bobEdit = result(await withKey(keys.bob, tool(14, 'update_model', { model_id: made['Smart Benchy'], name: 'Bob Was Here' })));
+      assert(/owner or an admin/.test(bobEdit.error || ''), `Bob should not change the admin's model, got ${JSON.stringify(bobEdit)}`);
+      assert((await as('admin', `/api/models/${made['Smart Benchy']}`)).data.name === 'Smart Benchy', 'A refused update_model must not change the model');
+      const aliceEdit = result(await withKey(keys.alice, tool(15, 'update_model', { model_id: made['Alice Shared Vase'], print_tips: 'Vase mode' })));
+      assert(aliceEdit.success === true, `Alice should change her own model, got ${JSON.stringify(aliceEdit)}`);
+      const adminEdit = result(await withKey(keys.admin, tool(16, 'update_model', { model_id: made['Alice Shared Vase'], print_tips: 'Vase mode, 0.6 nozzle' })));
+      assert(adminEdit.success === true, `The admin should change any model, got ${JSON.stringify(adminEdit)}`);
+      assert((await as('alice', `/api/models/${made['Alice Shared Vase']}`)).data.print_tips === 'Vase mode, 0.6 nozzle', 'update_model should save the print tips');
+
+      // A viewer may read but not change anything; the role counts as it is now, not as when the key was made.
+      const bobId = (await as('admin', '/api/users')).data.find(u => u.username === 'smart_bob').id;
+      const toViewer = await as('admin', `/api/users/${bobId}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      assert(toViewer.status === 200, `Making Bob a viewer failed: ${toViewer.status} ${JSON.stringify(toViewer.data)}`);
+      const bobOwn = await makeModel('alice', 'Alice Gift For Bob', ['gift']);
+      assert(!result(await withKey(keys.bob, tool(17, 'search_models', { query: 'Gift' }))).error, 'A viewer should still search');
+      const viewerEdit = result(await withKey(keys.bob, tool(18, 'update_model', { model_id: bobOwn, name: 'Viewer Edit' })));
+      assert(/Viewer accounts cannot change/.test(viewerEdit.error || ''), `A viewer should not change models, got ${JSON.stringify(viewerEdit)}`);
+      await as('admin', `/api/users/${bobId}/role`, { method: 'PUT', body: { role: 'uploader' } });
     });
 
     await check('Smart collections: viewers never see a model they could not open, in the collection, its count or its ZIP', async () => {
@@ -3328,7 +3483,8 @@ async function runStoreOnlyTests() {
   const libDir = path.join(tmpRoot, 'library');
   const storeDir = path.join(dataDir, 'store');
   fs.mkdirSync(dataDir, { recursive: true });
-  const port = 3494;
+  // One port for the whole suite: the tests restart the server and keep using `base`.
+  const port = await findFreePort();
   const env = {};
   let server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
   const base = server.baseUrl;
@@ -4095,7 +4251,7 @@ async function runModelSiteTests() {
   const libDir = path.join(tmpRoot, 'library');
   fs.mkdirSync(dataDir, { recursive: true });
   const directRequests = mock.requests.length;
-  const server = await startTestServer({ dataDir, libDir, port: 3489, extraEnv: { THINGIVERSE_API_URL: mock.url } });
+  const server = await startTestServer({ dataDir, libDir, extraEnv: { THINGIVERSE_API_URL: mock.url } });
   const base = server.baseUrl;
   let admin;
   const api = (endpoint, opts, session = admin) => sessionFetch(base, session, endpoint, opts);
@@ -4263,7 +4419,7 @@ async function runE2ETests() {
   fs.writeFileSync(path.join(tmpLibDir, 'Left Behind', 'left_behind.stl'), 'solid lb\nendsolid lb\n');
   const libSnapshotAtStart = snapshotTree(tmpLibDir);
 
-  const testPort = 3498;
+  const testPort = await findFreePort();
   const baseUrl = `http://127.0.0.1:${testPort}`;
 
   const serverProc = spawn(process.execPath, [path.join(ROOT_DIR, 'server/index.js')], {
@@ -4285,10 +4441,13 @@ async function runE2ETests() {
   const waitReady = async () => {
     const start = Date.now();
     while (Date.now() - start < 8000) {
-      try {
-        const r = await fetch(`${baseUrl}/healthz`);
-        if (r.ok) return;
-      } catch (e) {}
+      // Only this run's own server counts, not another copy's on the same port.
+      if (listensOn(serverLogs, testPort)) {
+        try {
+          const r = await fetch(`${baseUrl}/healthz`);
+          if (r.ok) return;
+        } catch (e) {}
+      }
       await new Promise(r => setTimeout(r, 150));
     }
     throw new Error(`Server did not start within 8s. Logs:\n${serverLogs}`);
@@ -5451,9 +5610,11 @@ async function runE2ETests() {
     });
 
     await check('Native Model Context Protocol (MCP) Server: protocol negotiation, tools/list & tools/call', async () => {
+      // The MCP server needs an account (#103): these calls are made as the admin.
       // 1. Protocol initialize negotiation
       const initRes = await apiReq('/api/mcp', {
         method: 'POST',
+        session: adminSession,
         body: {
           jsonrpc: '2.0',
           id: 1,
@@ -5470,6 +5631,7 @@ async function runE2ETests() {
       // 2. Discover MCP tools list
       const listToolsRes = await apiReq('/api/mcp', {
         method: 'POST',
+        session: adminSession,
         body: { jsonrpc: '2.0', id: 2, method: 'tools/list' }
       });
       assert(listToolsRes.status === 200, `Expected 200 for tools/list, got ${listToolsRes.status}`);
@@ -5483,6 +5645,7 @@ async function runE2ETests() {
       // 3. Execute tools/call: search_models
       const searchCallRes = await apiReq('/api/mcp', {
         method: 'POST',
+        session: adminSession,
         body: {
           jsonrpc: '2.0',
           id: 3,
@@ -5667,7 +5830,7 @@ async function runAiTests() {
   fs.mkdirSync(libDir, { recursive: true });
   let answer = { tags: ['GRIDFINITY', 'storage bin'], category: 'organizers' };
   const ollama = await startMockAi(({ url }) => (url === '/api/chat' ? ollamaAnswer(answer) : null));
-  const server = await startTestServer({ dataDir, libDir, port: 3493 });
+  const server = await startTestServer({ dataDir, libDir });
   const SECRET = 'AIzaTEST_SECRET_KEY_9f8e7d';
   try {
     assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
@@ -5906,6 +6069,7 @@ async function runAiTests() {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
   await runStaticAndUiChecks();
+  await runTestServerPortTests();
   await runMigrationTests();
   await runHashLibraryTests();
   await runStoreOnlyTests();
