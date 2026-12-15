@@ -3,12 +3,12 @@
 const { test, expect, expectNoBrowserErrors, toasts, modal, createModel, expectViewerLoaded, api, preparePage, BASE_URL } = require('./support/test');
 
 /** Waits for a model card's picture (from the server or drawn in the browser) to load. */
-async function expectCardPicture(page, modelId) {
+async function expectCardPicture(page, modelId, timeout = 20000) {
   const card = page.locator(`#models-grid .model-card[data-model-id="${modelId}"]`);
   await expect(card).toBeVisible();
   const img = card.locator('.model-card-thumb img');
-  await expect(img).toHaveCount(1, { timeout: 20000 });
-  await expect.poll(() => img.evaluate(el => el.complete && el.naturalWidth), { timeout: 20000 }).toBeGreaterThan(0);
+  await expect(img).toHaveCount(1, { timeout });
+  await expect.poll(() => img.evaluate(el => el.complete && el.naturalWidth), { timeout }).toBeGreaterThan(0);
 }
 
 test('upload an STL with a tag and a custom field, see it in the viewer and as a card', async ({ page }) => {
@@ -46,6 +46,22 @@ test('3MF, OBJ with its MTL, and ZIP models open in the 3D viewer and get card p
 
   await page.goto('/#/models');
   for (const id of Object.values(ids)) await expectCardPicture(page, id);
+  expectNoBrowserErrors(page);
+});
+
+test('AMF, GLB, glTF with its .bin, PLY and STEP models open in the 3D viewer at their real size and get card pictures', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto('/#/dashboard');
+  const ids = {};
+  for (const [kind, files] of [['AMF', ['cube.amf']], ['GLB', ['cube.glb']], ['glTF', ['cube.gltf', 'cube.bin']], ['PLY', ['cube.ply']], ['PLY points', ['cloud.ply']], ['STEP', ['cube.step']]]) {
+    ids[kind] = await createModel(page, { name: `E2E Cube ${kind}`, files, variant: 'formats' });
+    await expectViewerLoaded(page, ids[kind]);
+    // Every sample is a 20 mm cube: a glTF in metres is shown in millimetres like the others.
+    await expect(page.locator(`#stl-viewer-${ids[kind]}-dims .dims-text`)).toHaveText('20.0 × 20.0 × 20.0 mm', { timeout: 30000 });
+  }
+
+  await page.goto('/#/models');
+  for (const id of Object.values(ids)) await expectCardPicture(page, id, 60000);
   expectNoBrowserErrors(page);
 });
 

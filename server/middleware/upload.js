@@ -16,7 +16,8 @@ const storage = multer.diskStorage({
   }
 });
 
-const ALLOWED_EXTENSIONS = ['.stl', '.gcode', '.bgcode', '.3mf', '.obj', '.mtl', '.step', '.stp', '.f3d', '.scad', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.txt', '.md', '.zip'];
+// .bin and pictures can be the parts of a .gltf model kept in separate files.
+const ALLOWED_EXTENSIONS = ['.stl', '.gcode', '.bgcode', '.3mf', '.obj', '.mtl', '.amf', '.glb', '.gltf', '.bin', '.ply', '.step', '.stp', '.f3d', '.scad', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.txt', '.md', '.zip'];
 
 // An upload LayerLoft turns down: the error handler answers 400 with this message.
 function uploadRefused(message) {
@@ -53,6 +54,7 @@ const getFileType = (filename) => {
   const ext = path.extname(filename).toLowerCase();
   const typeMap = {
     '.stl': 'stl', '.gcode': 'gcode', '.bgcode': 'gcode', '.3mf': '3mf', '.obj': 'obj', '.mtl': 'mtl',
+    '.amf': 'amf', '.glb': 'gltf', '.gltf': 'gltf', '.bin': 'bin', '.ply': 'ply',
     '.step': 'step', '.stp': 'step', '.f3d': 'f3d', '.scad': 'scad', '.zip': 'zip',
     '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image', '.webp': 'image',
     '.pdf': 'document', '.txt': 'document', '.md': 'document'

@@ -2764,12 +2764,14 @@ const App = {
       const model = await API.getSharedModel(slug);
       this.el.innerHTML = UI.publicModelDetail(model);
       
-      const stlFile = model.files.find(f => f.file_type === 'stl') || model.files.find(f => f.file_type === '3mf') || model.files.find(f => f.file_type === 'step') || model.files.find(f => f.file_type === 'obj');
+      // The first file the 3D viewer can show, in the order the model cards use.
+      const stlFile = ['stl', '3mf', 'obj', 'amf', 'gltf', 'ply', 'step'].map(t => model.files.find(f => f.file_type === t)).find(Boolean);
       if (stlFile && typeof Viewer !== 'undefined') {
         setTimeout(() => {
-          // The file's .mtl colors and its saved up axis (set with Upright).
+          // The file's .mtl colors, a .gltf's own files and its saved up axis (set with Upright).
           Viewer.create('public-viewer', stlFile.url, stlFile.file_type, {
             mtlFiles: stlFile.mtl_files || [],
+            gltfFiles: stlFile.gltf_files || [],
             upAxis: stlFile.up_axis || null
           });
         }, 100);
@@ -2814,7 +2816,7 @@ const App = {
       this.loadAiSuggestions(model.id);
       // Initialize 3D viewer using chosen 3D preview file or first stl/3mf
       const files = model.files || [];
-      const cadFiles = files.filter(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'step' || f.file_type === 'obj');
+      const cadFiles = files.filter(f => UI.isModelType(f.file_type));
       // With no preview file chosen, an OBJ is only shown when the model has nothing else to show.
       const previewCadFile = (model.preview_file_id && cadFiles.find(f => f.id === model.preview_file_id)) ||
         cadFiles.find(f => f.file_type !== 'obj') || cadFiles[0];
@@ -2839,12 +2841,13 @@ const App = {
 
   // What the model page's 3D viewer needs to show one of the model's 3D files.
   detailViewerMeta(model, file) {
-    const cadFiles = (model.files || []).filter(f => ['stl', '3mf', 'step', 'obj'].includes(f.file_type));
+    const cadFiles = (model.files || []).filter(f => UI.isModelType(f.file_type));
     return {
       modelId: model.id,
       activeFileId: file.id,
       modelFiles: cadFiles,
       mtlFiles: file.mtl_files || [],
+      gltfFiles: file.gltf_files || [],
       upAxis: file.up_axis || null,
       // Shows the Upright button to whoever may change this model.
       canEdit: Boolean(this.currentUser && (this.currentUser.role === 'admin' || (this.currentUser.role !== 'viewer' && (!model.user_id || model.user_id === this.currentUser.id))))
@@ -2931,7 +2934,7 @@ const App = {
       return;
     }
 
-    const is3D = file.type === 'stl' || file.type === '3mf' || file.type === 'step' || file.type === 'obj';
+    const is3D = UI.isModelType(file.type);
     const isGcode = file.type === 'gcode';
     const meta = file.metadata || {};
 
@@ -2985,7 +2988,7 @@ const App = {
             ${file.folderPath ? `<span>·</span><span style="display:inline-flex;align-items:center;gap:3px;color:#f59e0b"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${UI.esc(file.folderPath)}</span>` : ''}
           </div>
           <div style="display:flex;gap:8px;align-items:center">
-            ${(is3D || isGcode) ? `<button class="btn btn-secondary btn-sm" onclick="App.previewFileModal(${UI.jsArg(file.url)}, ${UI.jsArg(file.name)}, ${UI.jsArg(file.type)})">Full Screen</button>` : ''}
+            ${(is3D || isGcode) ? `<button class="btn btn-secondary btn-sm" onclick="App.previewFileModal(${UI.jsArg(file.url)}, ${UI.jsArg(file.name)}, ${UI.jsArg(file.type)}, ${UI.jsArg(JSON.stringify(file.gltfFiles || []))})">Full Screen</button>` : ''}
             ${file.id ? `<a href="/api/files/${file.id}/download" class="btn btn-primary btn-sm" download>Download</a>` : `<a href="${UI.esc(file.url)}" class="btn btn-primary btn-sm" download="${UI.esc(file.name)}">Download</a>`}
           </div>
         </div>
@@ -2997,7 +3000,8 @@ const App = {
     if (is3D || isGcode) {
       setTimeout(() => {
         if (typeof Viewer !== 'undefined') {
-          Viewer.create('browse-file-viewer-container', file.url, file.type);
+          // A .gltf can keep its mesh and textures in files of their own.
+          Viewer.create('browse-file-viewer-container', file.url, file.type, { gltfFiles: file.gltfFiles || [] });
         }
       }, 100);
     }
@@ -3212,7 +3216,8 @@ const App = {
     poll();
   },
 
-  previewFileModal(url, name, fileType = null) {
+  // gltfFilesJson: the JSON list of a .gltf's own files ({ name, url }), if any.
+  previewFileModal(url, name, fileType = null, gltfFilesJson = '') {
     if (typeof Viewer === 'undefined') return;
     const modalHtml = `
       <div class="modal-overlay active" id="preview-file-overlay" style="z-index:9999;background:rgba(0,0,0,0.85)">
@@ -3251,10 +3256,12 @@ const App = {
     this.previewKeyHandler = (e) => { if (e.key === 'Escape') this.closePreviewFileModal(); };
     document.addEventListener('keydown', this.previewKeyHandler);
     
-    const resolvedType = fileType || (name.toLowerCase().endsWith('.3mf') ? '3mf' : (name.toLowerCase().endsWith('.obj') ? 'obj' : (name.toLowerCase().endsWith('.gcode') || name.toLowerCase().endsWith('.bgcode') ? 'gcode' : 'stl')));
+    const resolvedType = fileType || Viewer.typeFromUrl(name);
+    let gltfFiles = [];
+    try { gltfFiles = JSON.parse(gltfFilesJson || '[]'); } catch (e) { gltfFiles = []; }
 
     setTimeout(() => {
-      Viewer.create('full-preview-viewer', url, resolvedType);
+      Viewer.create('full-preview-viewer', url, resolvedType, { gltfFiles });
     }, 100);
   },
 
@@ -3282,7 +3289,7 @@ const App = {
       // A 3D file of the open model is shown like on page load: with its part
       // list, .mtl colors, saved up axis and Upright button.
       const model = this.detailModel && this.detailModel.id === modelId ? this.detailModel : null;
-      const file = model && (model.files || []).find(f => ['stl', '3mf', 'step', 'obj'].includes(f.file_type) && (f.url || '/uploads/' + f.filename) === url);
+      const file = model && (model.files || []).find(f => UI.isModelType(f.file_type) && (f.url || '/uploads/' + f.filename) === url);
       setTimeout(() => {
         if (file) {
           Viewer.create(`stl-viewer-${modelId}`, `${url}?t=${Date.now()}`, file.file_type, this.detailViewerMeta(model, file));
@@ -3800,13 +3807,16 @@ const App = {
     if (event && event.stopPropagation) event.stopPropagation();
     try {
       const model = await API.getModel(modelId);
-      const stlFile = (model.files || []).find(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'gcode') || (model.files || []).find(f => f.file_type === 'obj');
+      const files = model.files || [];
+      const stlFile = files.find(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'gcode') ||
+        ['obj', 'amf', 'gltf', 'ply'].map(t => files.find(f => f.file_type === t)).find(Boolean);
       if (stlFile) {
         const fileUrl = stlFile.url || `/uploads/${stlFile.filename}`;
         this.openBrowseFileModal(encodeURIComponent(JSON.stringify({
           name: stlFile.original_name || stlFile.filename,
           type: stlFile.file_type,
           url: fileUrl,
+          gltfFiles: stlFile.gltf_files || [],
           size: stlFile.file_size
         })));
       } else if (model.thumbnail_url) {
