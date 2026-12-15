@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.3.10 (December 15, 2026): Bed check: which printers a model fits on
+### 4.3.11 (December 15, 2026): Bed check: which printers a model fits on
 
 - **Bed check ([#131](https://github.com/RrrrobertB1992/LayerLoft/pull/131)):** a model's page has a **Printer Fit** panel that says, for each 3D file (STL, 3MF, OBJ, STEP, AMF, glTF and PLY), which of your printers it fits on, using the bed sizes from **Settings > 3D Printers**: it fits, it fits turned 90° on the bed, it's too tall or too big, or, for a 3MF whose whole plate is too big but whose largest object fits, "fits, but not all at once: print the objects in batches". A file is measured in the browser with the 3D viewer's own loaders the first time its page opens, after its up axis, and the size is saved with the file (database and meta.json); the file itself is never changed. Turning a file upright the other way measures it again. The Models page has a **Fits on** filter that lists the models whose 3D files all fit a printer, with a **Measure now** button for files not measured yet, and smart collections have a **Fits on printer** rule (issue [#59](https://github.com/RrrrobertB1992/LayerLoft/issues/59)).
+
+### 4.3.10 (December 15, 2026): Edit lock: only a model's owner or an admin can change it
+
+- **Edit lock ([#127](https://github.com/RrrrobertB1992/LayerLoft/pull/127)):** only the account that added a model, and admins, can change it, everywhere. Before, an uploader could delete a model with no owner or its files, change its Upright setting, add a version under anyone's model, and change or clear the category of any model with the Folders view's Category request. Logging and deleting prints now follow the same rule as the model page. A model with no owner (its account was deleted) is admin-only, and admins can hand any model to another account with the new **Change Owner** button on its page (`PUT /api/models/:id/owner`), which also saves the owner to meta.json. The page, its 3D viewer and the model cards use the same rule as the server, so a button only shows when the change is allowed (issue [#48](https://github.com/RrrrobertB1992/LayerLoft/issues/48)).
 
 ### 4.3.9 (December 15, 2026): Fedora firewall step in the Tailscale guide
 

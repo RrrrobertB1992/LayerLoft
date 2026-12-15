@@ -502,6 +502,37 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('Edit lock (#48): the page and the server agree on who may change a model, and only admins get Change Owner', () => {
+    const { canEditModel } = require('../server/utils/editLock');
+    const users = [null, { id: 1, role: 'admin' }, { id: 2, role: 'uploader' }, { id: 2, role: 'user' }, { id: 3, role: 'uploader' }, { id: 2, role: 'viewer' }];
+    const models = [{ user_id: 2 }, { user_id: null }, { user_id: undefined }, { user_id: 1 }, { user_id: '2' }];
+    const expected = (u, m) => !!u && (u.role === 'admin' || (u.role !== 'viewer' && m.user_id != null && Number(m.user_id) === u.id));
+    const savedUser = App.currentUser;
+    try {
+      for (const u of users) {
+        for (const m of models) {
+          App.currentUser = u;
+          assert(canEditModel(u, m) === expected(u, m), `Server canEditModel(${JSON.stringify(u)}, ${JSON.stringify(m)}) should be ${expected(u, m)}`);
+          assert(UI.canEditModel(m) === expected(u, m), `UI.canEditModel(${JSON.stringify(m)}) as ${JSON.stringify(u)} should be ${expected(u, m)}`);
+        }
+      }
+      // A model with no owner is admin-only: an uploader gets no Edit on its page.
+      App.currentUser = { id: 2, username: 'up', role: 'uploader' };
+      let page = UI.modelDetail({ ...mockModel, user_id: null });
+      assert(!page.includes('App.showEditModel(') && !page.includes('App.confirmDeleteModel(') && !page.includes('App.showChangeOwner('), 'Expected no Edit, Delete or Change Owner for an uploader on a model with no owner');
+      page = UI.modelDetail({ ...mockModel, user_id: 2 });
+      assert(page.includes('App.showEditModel(') && !page.includes('App.showChangeOwner('), 'Expected Edit but no Change Owner for an uploader on their own model');
+      App.currentUser = { id: 1, username: 'admin', role: 'admin' };
+      page = UI.modelDetail({ ...mockModel, user_id: null });
+      assert(page.includes('App.showEditModel(') && page.includes(`App.showChangeOwner(${mockModel.id})`), 'Expected Edit and Change Owner for an admin');
+      const form = UI.changeOwnerForm({ id: 4, user_id: null }, [{ id: 1, username: 'admin', role: 'admin' }, { id: 2, username: '<b>up</b>', role: 'uploader' }]);
+      assert(form.includes('It has no owner now') && form.includes('&lt;b&gt;up&lt;/b&gt;') && !form.includes('<b>up</b>'), 'Expected the Change Owner form to say the model has no owner and to escape names');
+      assert(UI.changeOwnerForm({ id: 4, user_id: 2 }, [{ id: 2, username: 'up', role: 'uploader' }]).includes('<option value="2" selected>'), 'Expected the current owner to be chosen in the Change Owner form');
+    } finally {
+      App.currentUser = savedUser;
+    }
+  });
+
   await check('Smart collections (#53): the icon, the rule builder, and no add, remove or picker buttons for a smart collection', () => {
     const { FIELDS } = require('../server/utils/smartRules');
     // The browser's rule builder offers exactly the fields and operators the server accepts.

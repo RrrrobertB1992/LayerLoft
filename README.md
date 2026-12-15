@@ -18,6 +18,7 @@ LayerLoft now keeps every model in its own store and sorts it for you, instead o
 - 📱 **Open it from your phone anywhere:** the README now explains how to reach LayerLoft from your phone, at home or away, through Tailscale, with an address that doesn't change. See [Phone and remote access](#phone-and-remote-access).
 - 🎨 **A logo of its own:** LayerLoft's new logo, a printer nozzle printing an L in a hexagon, replaces the GyroidVault key in the menu, the browser tab and the home screen icon.
 - 🛡️ **Private collections and roles hold everywhere:** a model only in someone else's private collection no longer shows on the Dashboard or in Folders, and its files follow the model page's rule. A change of role, or a deleted account, counts at once for logins and API keys, and viewers can make a read-only API key for the MCP server.
+- 🔐 **Edit lock:** only the account that added a model, and admins, can change it, on every page and in the MCP server. A model with no owner (its account was deleted) is admin-only, and admins can hand any model to another account with **Change Owner** on its page.
 - 🔑 **The MCP server needs an API key:** AI tools that connect over HTTP (the SSE or JSON-RPC endpoint) now send a LayerLoft API key, made under **Profile > API & Integrations**, and see and change only what that account may. See **Settings > MCP** for the setup.
 - ✨ **Smart collections:** a collection can fill itself from rules, such as "tag contains benchy" or "added in the last 30 days", with a live count while you build them. **Save search as smart collection** on the Models page turns a search into one. See [Smart collections](#smart-collections).
 - 🏷️ **AI tag suggestions:** **Suggest tags** on a model's page asks an AI to look at its picture and suggest tags and a category, which you accept or ignore. Off until an admin sets up a free provider (Ollama on your own computer, or the free tiers of Gemini, Groq or OpenRouter) in **Settings > AI**. See [AI tag suggestions](#ai-tag-suggestions).
@@ -85,7 +86,7 @@ Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANG
 - **Power Batch Editing:** `Ctrl+Click` or `Shift+Click` to select dozens of models at once for bulk tagging, category re-assignment, or collection grouping.
 - **Import Without Touching the Originals:** Copy models from your existing 3D print folders, NAS shares or a USB drive into LayerLoft's store. The source is only read, and every model is sorted into a category automatically.
 - **Duplicate File Finder:** Scans your library with SHA-256 hashes to uncover identical copies eating up drive space.
-- **Role-Based Access Control (RBAC):** Admin, Uploader, and Viewer permissions. Keep private collections safe while letting family or team members browse read-only.
+- **Role-Based Access Control (RBAC):** Admin, Uploader, and Viewer permissions. Keep private collections safe while letting family or team members browse read-only. An uploader can only change the models their own account added; admins can change any model and give it a new owner.
 - **Expiring Public Share Links:** Generate secure, timed links to share specific models without giving access to your entire library.
 - **Custom Metadata Fields:** Add custom key-value pairs (designer, license, print orientation notes, nozzle size) tailored to your workflow.
 
@@ -366,7 +367,7 @@ npm run rebuild
 - It reads the same `DATA_DIR` and `STORE_PATH` settings as the server (environment or `.env`), and never changes anything in the store.
 - It refuses to run while a server is running on the same data folder, because the server would overwrite the rebuilt database. The server marks this with `layerloft.pid` in the data folder. If a crash left that file behind, delete it or run `npm run rebuild -- --force`.
 - A `meta.json` that can't be read is reported by its folder, the other models are still restored, and the command ends with an error code.
-- Users, collections, print history, printers, share links and settings are only in the database, so they don't come back. After rebuilding a new database, register again (the first account becomes the admin). Restored models have no owner, which admins can see and edit.
+- Users, collections, print history, printers, share links and settings are only in the database, so they don't come back. After rebuilding a new database, register again (the first account becomes the admin). Restored models have no owner, which admins can see and edit, and give an owner again with **Change Owner** on the model's page.
 - Imports remember which files they copied only in the database. After a rebuild, importing the same drive again reads its files once more and counts them as already in the library, but a model you deleted before the rebuild would be imported again.
 
 ### Library check
