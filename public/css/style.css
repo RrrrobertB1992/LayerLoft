@@ -616,6 +616,9 @@ body[data-show-card-print-status="false"] .model-card-printed-status{display:non
 .badge-3mf{background:rgba(139,92,246,0.1);color:#c4b5fd;border:1px solid rgba(139,92,246,0.2)}
 .badge-obj{background:rgba(245,158,11,0.1);color:#fcd34d;border:1px solid rgba(245,158,11,0.2)}
 .badge-step{background:rgba(244,114,182,0.1);color:#f472b6;border:1px solid rgba(244,114,182,0.2)}
+.badge-amf{background:rgba(20,184,166,0.1);color:#5eead4;border:1px solid rgba(20,184,166,0.2)}
+.badge-gltf{background:rgba(239,68,68,0.1);color:#fca5a5;border:1px solid rgba(239,68,68,0.2)}
+.badge-ply{background:rgba(249,115,22,0.1);color:#fdba74;border:1px solid rgba(249,115,22,0.2)}
 .badge-zip{background:rgba(234,179,8,0.1);color:#fde047;border:1px solid rgba(234,179,8,0.2)}
 .badge-image{background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border)}
 .badge-other{background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border)}
@@ -697,6 +700,9 @@ select option{background:var(--bg-card);color:var(--text-primary)}
 .file-icon.\33mf{background:rgba(139,92,246,0.12);color:#a78bfa;border-color:rgba(167,139,250,0.25)}
 .file-icon.obj{background:rgba(245,158,11,0.12);color:#fbbf24;border-color:rgba(251,191,36,0.25)}
 .file-icon.step{background:rgba(244,114,182,0.12);color:#f472b6;border-color:rgba(244,114,182,0.25)}
+.file-icon.amf{background:rgba(20,184,166,0.12);color:#2dd4bf;border-color:rgba(45,212,191,0.25)}
+.file-icon.gltf{background:rgba(239,68,68,0.12);color:#f87171;border-color:rgba(248,113,113,0.25)}
+.file-icon.ply{background:rgba(249,115,22,0.12);color:#fb923c;border-color:rgba(251,146,60,0.25)}
 .file-icon.image{background:var(--bg-tertiary);color:var(--text-secondary);border-color:var(--border)}
 .file-icon.other{background:var(--bg-tertiary);color:var(--text-secondary);border-color:var(--border)}
 .file-action-btn{width:28px;height:28px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.04);border:1px solid var(--border);color:var(--text-secondary);cursor:pointer;transition:all var(--transition);padding:0;text-decoration:none}

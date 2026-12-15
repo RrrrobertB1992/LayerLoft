@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const { get, all, run } = require('../database');
 const { authenticate } = require('../middleware/auth');
 const { safeInt } = require('../middleware/security');
-const { getFileUrl, mtlFilesForObj, upAxisOf } = require('../utils/modelHelpers');
+const { getFileUrl, mtlFilesForObj, gltfFilesFor, upAxisOf } = require('../utils/modelHelpers');
 const store = require('../utils/store');
 
 // ─── CATEGORIES ─────────────────────────────────────────────────────────────
@@ -164,6 +164,7 @@ router.get('/shares/:slug', (req, res) => {
       url: shared(getFileUrl(f)),
       // The viewer shows an OBJ's .mtl colors and a file's saved up axis here too.
       ...(f.file_type === 'obj' ? { mtl_files: mtlFilesForObj(f.id).map(m => ({ ...m, url: shared(m.url) })) } : {}),
+      ...(f.file_type === 'gltf' ? { gltf_files: gltfFilesFor(f.id).map(m => ({ ...m, url: shared(m.url) })) } : {}),
       up_axis: upAxisOf(f)
     }));
     res.json(model);

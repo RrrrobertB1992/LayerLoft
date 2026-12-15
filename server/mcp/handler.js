@@ -58,7 +58,7 @@ const TOOLS = [
         query: { type: 'string', description: 'Search term for model name or description' },
         category: { type: 'string', description: 'Filter by category name' },
         tag: { type: 'string', description: 'Filter by tag name' },
-        format: { type: 'string', description: 'Filter by 3D file format (stl, 3mf, step, gcode, obj)' },
+        format: { type: 'string', description: 'Filter by 3D file format (stl, 3mf, step, gcode, obj, amf, gltf for .glb and .gltf, ply)' },
         limit: { type: 'number', description: 'Maximum number of models to return (default 10, max 50)' }
       }
     }
