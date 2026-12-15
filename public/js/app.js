@@ -3078,7 +3078,7 @@ const App = {
       draw();
       const upAxis = file.up_axis || null;
       try {
-        const size = await Viewer.measureFile({ url: file.url || `/uploads/${file.filename}`, file_type: file.file_type, up_axis: upAxis, mtl_files: file.mtl_files || [] });
+        const size = await Viewer.measureFile({ url: file.url || `/uploads/${file.filename}`, file_type: file.file_type, up_axis: upAxis, mtl_files: file.mtl_files || [], gltf_files: file.gltf_files || [] });
         if (!current()) return;
         // Turned upright another way while it was measured: measure it again later.
         if ((file.up_axis || null) !== upAxis) continue;
