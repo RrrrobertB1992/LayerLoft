@@ -370,6 +370,11 @@ async function runStaticAndUiChecks() {
       ['UI.projectForm', () => UI.projectForm(mockProjects[0])],
       ['UI.uiSettingsForm', () => UI.uiSettingsForm({ default_landing_page: 'models', enable_categories: 'true', default_view_mode: 'grid' })],
       ['UI.systemSettingsForm', () => UI.systemSettingsForm({ scan_zip_archives: 'true', scan_method: 'folder' })],
+      ['UI.backupSettingsForm (loading)', () => UI.backupSettingsForm(null)],
+      ['UI.backupSettingsForm', () => UI.backupSettingsForm({ settings: { enabled: true, hours: 24, keep: 7, folder: '', defaultFolder: '/srv/data/backups', folderInUse: '/srv/data/backups', lastAt: '2026-12-15T21:03:05.123Z', lastFile: 'layerloft-backup-2026-12-15T21-03-05-123Z.zip', lastError: 'Disk <full>', lastErrorAt: '2026-12-15T22:00:00Z' }, intervals: [6, 12, 24, 168], maxKeep: 365, backups: [{ name: 'layerloft-backup-2026-12-15T21-03-05-123Z.zip', kind: 'backup', createdAt: '2026-12-15T21:03:05.123Z', size: 2048, infoFile: 'layerloft-backup-2026-12-15T21-03-05-123Z-info.json' }, { name: 'layerloft-before-import-2026-12-14T10-00-00-000Z.zip', kind: 'before-import', createdAt: '2026-12-14T10:00:00.000Z', size: 1024, infoFile: null }] })],
+      ['UI.savedBackupsList (empty)', () => UI.savedBackupsList([])],
+      ['UI.infoImportSummary (preview)', () => UI.infoImportSummary({ applied: false, mode: 'merge', message: '2 models matched', summary: { matched: 2, willChange: 1, notFound: 1, notFoundNames: ['Gone <b>'], newTags: ['new'], newCategories: [], newMaterials: [], newCollections: ['Shelf'], recoloredCategories: [], warnings: ['A warning'] } })],
+      ['UI.infoImportSummary (applied)', () => UI.infoImportSummary({ applied: true, mode: 'replace', message: 'done', backup: 'layerloft-before-import-2026-12-14T10-00-00-000Z.zip', summary: { matched: 1, willChange: 1 } })],
       ['UI.storageInfo (loading)', () => UI.storageInfo(null)],
       ['UI.storageInfo', () => UI.storageInfo({ store_path: '/srv/store', data_dir: '/srv/data', database_bytes: 4096, old_library_path: '/srv/library', store: { models: 2, files: 7, bytes: 123456 } })],
       ['UI.storageInfo (error)', () => UI.storageInfo({ error: 'Forbidden' })],
@@ -1490,13 +1495,25 @@ async function runStaticAndUiChecks() {
     assert(uiSettingsHtml.includes('accent-color-btn'), 'Expected accent-color-btn in UI settings');
 
     const systemSettingsHtml = UI.systemSettingsForm({ scan_zip_archives: 'true' });
-    assert(systemSettingsHtml.includes('/api/system/backup'), 'Expected backup download link in system settings');
     assert(!/name="auto_sync_interval"|name="auto_scan_interval"/.test(systemSettingsHtml), 'System settings still offer a library scan or sync schedule');
     assert(/never changes, moves or deletes the files/.test(systemSettingsHtml), 'System settings should say LayerLoft never changes your own files');
     assert(!/Scanning Engine|data\/store/.test(systemSettingsHtml), 'System settings still describe the old scanning engine or a hard-coded data/store path');
     assert(systemSettingsHtml.includes('id="system-storage-info"') && systemSettingsHtml.includes('Import Folder Grouping'), 'Expected the store info box and the Import Folder grouping choice in system settings');
-    assert(/not your model files/.test(systemSettingsHtml) && systemSettingsHtml.includes('npm run rebuild'), 'Expected the backup section to say the download has no model files and how to rebuild from the store');
-    assert(systemSettingsHtml.includes('>Database Backup<') && !systemSettingsHtml.includes('Cover Image Backup') && !systemSettingsHtml.includes('Database & Thumbnails'), 'The backup should be named for what it holds: the database, not cover images');
+    // The backup and restore moved to their own tab, Backup & Data Protection (#55).
+    const backupHtml = UI.backupSettingsForm(null);
+    assert(systemSettingsHtml.includes("App.switchSettingsTab('backup')") && !systemSettingsHtml.includes('/api/system/backup"'), 'System & Storage should point to the Backup & Data Protection tab instead of holding the backup');
+    assert(backupHtml.includes('href="/api/system/backup"') && backupHtml.includes('id="backup-storage-info"'), 'Expected the backup download link and the store info in the Backup & Data Protection tab');
+    assert(/not your model files/.test(backupHtml) && backupHtml.includes('npm run rebuild'), 'Expected the backup section to say the download has no model files and how to rebuild from the store');
+    assert(backupHtml.includes('>Database Backup<') && !backupHtml.includes('Cover Image Backup') && !backupHtml.includes('Database & Thumbnails'), 'The backup should be named for what it holds: the database, not cover images');
+    assert(backupHtml.includes('href="/api/system/info-export"') && backupHtml.includes('id="info-import-file"') && backupHtml.includes('name="info-import-mode" value="merge" checked'), 'Expected the info export link and the import file picker, merge first');
+    const scheduleHtml = UI.backupScheduleForm({ settings: { enabled: false, hours: 24, keep: 7, folder: '', defaultFolder: '/d/backups', folderInUse: '/d/backups' }, intervals: [6, 12, 24, 168], maxKeep: 365 });
+    assert(/<option value="24" selected>/.test(scheduleHtml) && scheduleHtml.includes('Every week') && scheduleHtml.includes('name="keep" min="1" max="365" value="7"') && !/name="enabled" value="true" checked/.test(scheduleHtml), 'Expected the schedule form with its defaults, off');
+    const savedListHtml = UI.savedBackupsList([{ name: 'layerloft-backup-2026-12-15T21-03-05-123Z.zip', kind: 'backup', size: 10, infoFile: 'layerloft-backup-2026-12-15T21-03-05-123Z-info.json' }]);
+    assert(savedListHtml.includes('href="/api/system/backups/layerloft-backup-2026-12-15T21-03-05-123Z.zip"') && savedListHtml.includes("App.restoreSavedBackup(") && savedListHtml.includes("App.deleteSavedBackup("), 'Expected Download, Restore and Delete for a saved backup');
+    const summaryHtml = UI.infoImportSummary({ applied: false, mode: 'merge', message: 'x', summary: { matched: 1, willChange: 1, notFoundNames: ['<img src=x onerror=alert(1)>'] } });
+    assert(!summaryHtml.includes('<img src=x') && summaryHtml.includes('App.applyInfoImport()'), 'The import preview should escape names and offer Import');
+    assert(appCode.includes('data-tab="backup"') && appCode.includes("tab === 'backup'"), 'Expected the Backup & Data Protection settings tab');
+    for (const fn of ['getBackups', 'saveBackupSettings', 'backupNow', 'restoreSavedBackup', 'deleteSavedBackup', 'infoImport']) assert(typeof API[fn] === 'function', `Expected API.${fn} in api.js`);
     assert(!appCode.includes("currentVersion: '2.0.2'"), 'The About tab still shows a hard-coded version');
 
     // The old GyroidVault library folder system is gone: no scan button, no scan or sync calls, no setting for it.
@@ -1608,7 +1625,7 @@ async function runStaticAndUiChecks() {
 
     // 11. Backup Restore UI Guard
     const systemFormHtml = UI.systemSettingsForm({});
-    assert(systemFormHtml.includes('Restore from Backup (.zip)'), 'Expected Restore from Backup button in system settings');
+    assert(UI.backupSettingsForm(null).includes('Restore from Backup (.zip)'), 'Expected Restore from Backup button in the Backup & Data Protection tab');
     assert(typeof API.restoreBackup === 'function', 'Expected API.restoreBackup function in api.js');
 
     // 12. Toggle Switch CSS & Density Indicator
@@ -6616,6 +6633,242 @@ async function runAiTests() {
   }
 }
 
+// ─── BACKUP & DATA PROTECTION (#54, #55, #56) ───────────────────────────────
+
+async function runBackupTests() {
+  console.log('\n\x1b[1m[Backup] Info export and import, saved and scheduled backups\x1b[0m');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-backup-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  const elsewhere = path.join(tmpRoot, 'other-drive', 'layerloft-backups');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  let server = await startTestServer({ dataDir, libDir, extraEnv: { LAYERLOFT_TEST_BACKUP_TICK_MS: '400' } });
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const reg = await fetch(`${server.baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'bk_admin', email: 'bk@test.local', password: 'Password123!' }) });
+    assert(reg.status === 201 || reg.status === 200, `Register failed (${reg.status})`);
+    let admin = await loginSession(server.baseUrl, 'bk_admin', 'Password123!');
+    const api = (endpoint, opts) => sessionFetch(server.baseUrl, admin, endpoint, opts);
+    await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+    await fetch(`${server.baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'bk_uploader', email: 'bkup@test.local', password: 'Password123!' }) });
+    const uploader = await loginSession(server.baseUrl, 'bk_uploader', 'Password123!');
+    const asUploader = (endpoint, opts) => sessionFetch(server.baseUrl, uploader, endpoint, opts);
+    const importInfo = (info, mode, apply) => {
+      const form = new FormData();
+      form.append('mode', mode);
+      form.append('apply', apply ? 'true' : 'false');
+      form.append('info', new Blob([typeof info === 'string' ? info : JSON.stringify(info)], { type: 'application/json' }), 'info.json');
+      return api('/api/system/info-import', { method: 'POST', body: form });
+    };
+    const model = async id => (await api(`/api/models/${id}`)).data;
+    const tagNames = m => m.tags.map(t => t.name).sort().join('|');
+
+    // A library to export: a model with a file, one without, a category, tags,
+    // a material, a normal and a smart collection, custom fields and a print.
+    const cat = (await api('/api/categories', { method: 'POST', body: { name: 'Bins', color: '#ff0000' } })).data;
+    const mat = (await api('/api/materials', { method: 'POST', body: { name: 'Glow PLA' } })).data;
+    const a = (await api('/api/models', { method: 'POST', body: { name: 'Gridfinity Bin', description: 'Original description' } })).data;
+    const form = new FormData();
+    form.append('files', new Blob([makeStl('backup-bin')]), 'bin.stl');
+    const up = await api(`/api/models/${a.id}/files`, { method: 'POST', body: form });
+    assert(up.status === 201, `Upload failed (${up.status}): ${JSON.stringify(up.data)}`);
+    const b = (await api('/api/models', { method: 'POST', body: { name: 'Cable Clip', description: '' } })).data;
+    await api(`/api/models/${a.id}`, { method: 'PUT', body: { category_id: cat.id, tags: ['gridfinity', 'storage'], creator: 'Zack', custom_meta: { Nozzle: '0.4' } } });
+    await api(`/api/models/${a.id}/prints`, { method: 'POST', body: { material_id: mat.id, successful: true, notes: 'First print', printed_at: '2026-12-01T10:00:00.000Z' } });
+    const shelf = (await api('/api/projects', { method: 'POST', body: { name: 'Shelf', description: 'On the shelf' } })).data;
+    await api(`/api/models/${a.id}/projects`, { method: 'PUT', body: { project_ids: [shelf.id] } });
+    const gridTag = (await model(a.id)).tags.find(t => t.name === 'gridfinity');
+    const smart = await api('/api/projects', { method: 'POST', body: { name: 'All Gridfinity', smart_rules: { rules: [{ field: 'tag', op: 'is', value: gridTag.id }] } } });
+    assert(smart.status === 201, `Smart collection not made: ${JSON.stringify(smart.data)}`);
+
+    let exported;
+    await check('Info export: an admin downloads a readable JSON file with the library\'s organizing info', async () => {
+      const r = await api('/api/system/info-export', { raw: true });
+      assert(r.status === 200, `Export failed (${r.status})`);
+      assert(/attachment; filename="layerloft-info-\d{4}-\d{2}-\d{2}\.json"/.test(r.headers.get('content-disposition') || ''), `Unexpected download name: ${r.headers.get('content-disposition')}`);
+      exported = JSON.parse(r.data.toString('utf8'));
+      assert(exported.format === 'layerloft-info' && exported.version === 1, `Unexpected format ${exported.format} ${exported.version}`);
+      assert(exported.categories.some(c => c.name === 'Bins' && c.color === '#ff0000'), 'The category and its color should be exported');
+      assert(exported.tags.includes('gridfinity') && exported.materials.some(m => m.name === 'Glow PLA'), 'Tags and materials should be exported');
+      assert(exported.customFields.includes('Nozzle'), `The custom field names should be listed: ${JSON.stringify(exported.customFields)}`);
+      const ea = exported.models.find(m => m.name === 'Gridfinity Bin');
+      assert(ea && /^[0-9a-f]{64}$/.test(ea.hash), 'A stored model should be exported with its hash');
+      assert(ea.category === 'Bins' && ea.tags.slice().sort().join('|') === 'gridfinity|storage' && ea.collections.includes('Shelf') && ea.creator === 'Zack', `Model info not exported: ${JSON.stringify(ea)}`);
+      assert(ea.customFields.Nozzle === '0.4' && ea.printHistory.length === 1 && ea.printHistory[0].material === 'Glow PLA' && ea.printHistory[0].notes === 'First print', `Custom fields or prints not exported: ${JSON.stringify(ea)}`);
+      assert(!ea.collections.includes('All Gridfinity'), 'A smart collection fills itself, so it is not exported as a model\'s collection');
+      const sc = exported.collections.find(c => c.name === 'All Gridfinity');
+      assert(sc && sc.smartRules && sc.smartRules.rules[0].valueName === 'gridfinity', `Smart rules should carry the tag name: ${JSON.stringify(sc)}`);
+      assert(!JSON.stringify(exported).includes('Password123') && !/password|api_key|smtp/i.test(JSON.stringify(exported)), 'The export should hold no passwords or settings');
+      assert((await asUploader('/api/system/info-export')).status === 403, 'A non-admin should not export the info');
+    });
+
+    await check('Info import: the preview changes nothing, merge only adds, and a backup is saved first', async () => {
+      // Change the library after the export: new text, a tag less, out of the shelf, one more tag.
+      await api(`/api/models/${a.id}`, { method: 'PUT', body: { description: 'Changed since', tags: ['gridfinity', 'extra'] } });
+      await api(`/api/models/${a.id}/projects`, { method: 'PUT', body: { project_ids: [] } });
+      const file = JSON.parse(JSON.stringify(exported));
+      file.models.find(m => m.name === 'Cable Clip').description = 'Clips a cable';
+      file.models.push({ hash: 'f'.repeat(64), name: 'Not Here', tags: ['ghost'] });
+      file.tags.push('brand new tag');
+
+      const preview = await importInfo(file, 'merge', false);
+      assert(preview.status === 200 && preview.data.applied === false, `Preview failed (${preview.status}): ${JSON.stringify(preview.data)}`);
+      const s = preview.data.summary;
+      assert(s.matched === 2 && s.notFound === 1 && s.notFoundNames.includes('Not Here'), `Unexpected matching: ${JSON.stringify(s)}`);
+      assert(s.willChange === 2 && s.newTags.includes('brand new tag'), `Unexpected preview: ${JSON.stringify(s)}`);
+      let ma = await model(a.id);
+      assert(ma.description === 'Changed since' && tagNames(ma) === 'extra|gridfinity' && ma.projects.length === 0, 'The preview changed the library');
+      assert(!(await api('/api/tags')).data.some(t => t.name === 'brand new tag'), 'The preview added a tag');
+
+      const done = await importInfo(file, 'merge', true);
+      assert(done.status === 200 && done.data.applied === true, `Merge failed (${done.status}): ${JSON.stringify(done.data)}`);
+      assert(/^layerloft-before-import-.*\.zip$/.test(done.data.backup || ''), `Expected a before-import backup, got ${done.data.backup}`);
+      ma = await model(a.id);
+      assert(ma.description === 'Changed since', 'Merge should not overwrite a filled-in description');
+      assert(tagNames(ma) === 'extra|gridfinity|storage', `Merge should add the missing tag and keep the new one: ${tagNames(ma)}`);
+      assert(ma.projects.some(p => p.name === 'Shelf'), 'Merge should put the model back in its collection');
+      assert(ma.prints.length === 1, `Prints already there should not be added twice, got ${ma.prints.length}`);
+      assert((await model(b.id)).description === 'Clips a cable', 'Merge should fill in an empty description (model matched by name)');
+      assert((await api('/api/tags')).data.some(t => t.name === 'brand new tag') && !(await api('/api/tags')).data.some(t => t.name === 'ghost'), 'New tags in the file are added, but not those of models not found');
+      const list = await api('/api/system/backups');
+      assert(list.data.backups.some(x => x.name === done.data.backup && x.kind === 'before-import' && x.infoFile), `The before-import backup should be listed with its info file: ${JSON.stringify(list.data.backups)}`);
+    });
+
+    await check('Info import: replace sets the models in the file to what it says, and prints are still only added', async () => {
+      const file = JSON.parse(JSON.stringify(exported));
+      file.models.find(m => m.name === 'Gridfinity Bin').printHistory.push({ printedAt: '2026-12-02T10:00:00.000Z', material: 'Glow PLA', successful: false, notes: 'Warped' });
+      const done = await importInfo(file, 'replace', true);
+      assert(done.status === 200 && done.data.applied === true && done.data.mode === 'replace', `Replace failed: ${JSON.stringify(done.data)}`);
+      const ma = await model(a.id);
+      assert(ma.description === 'Original description' && tagNames(ma) === 'gridfinity|storage', `Replace should set the text and tags: ${ma.description} ${tagNames(ma)}`);
+      assert(ma.prints.length === 2 && ma.prints.some(p => p.notes === 'Warped' && !p.successful), `Replace should add the new print and keep the old one: ${JSON.stringify(ma.prints)}`);
+      assert(ma.name === 'Gridfinity Bin', 'An import never renames a model');
+    });
+
+    await check('Info import: a file that is not an info export, a bad mode and a non-admin are refused', async () => {
+      let r = await importInfo('not json at all', 'merge', false);
+      assert(r.status === 400, `Expected 400 for a non-JSON file, got ${r.status}`);
+      r = await importInfo({ hello: 'world' }, 'merge', false);
+      assert(r.status === 400, `Expected 400 for JSON that is not an info export, got ${r.status}`);
+      r = await importInfo(exported, 'wipe', true);
+      assert(r.status === 400, `Expected 400 for an unknown mode, got ${r.status}`);
+      const f = new FormData();
+      f.append('info', new Blob([JSON.stringify(exported)]), 'info.json');
+      assert((await asUploader('/api/system/info-import', { method: 'POST', body: f })).status === 403, 'A non-admin should not import info');
+    });
+
+    await check('Saved backups: defaults, the settings are checked, and only an admin may use them', async () => {
+      const r = await api('/api/system/backups');
+      const s = r.data.settings;
+      assert(r.status === 200 && s.enabled === false && s.hours === 24 && s.keep === 7, `Unexpected defaults ${JSON.stringify(s)}`);
+      assert(s.folderInUse === path.join(dataDir, 'backups'), `The default folder should be data/backups, got ${s.folderInUse}`);
+      const bad = [
+        [{ enabled: true, hours: 5, keep: 7, folder: '' }, /How often/],
+        [{ enabled: true, hours: 24, keep: 0, folder: '' }, /to keep/],
+        [{ enabled: true, hours: 24, keep: 7, folder: 'relative/path' }, /full path/],
+        [{ enabled: true, hours: 24, keep: 7, folder: path.join(dataDir, 'store', 'backups') }, /store/],
+        [{ enabled: true, hours: 24, keep: 7, folder: path.join(dataDir, 'uploads', 'x') }, /uploads/]
+      ];
+      for (const [body, re] of bad) {
+        const res = await api('/api/system/backups/settings', { method: 'PUT', body });
+        assert(res.status === 400 && re.test(res.data.error), `Expected 400 ${re} for ${JSON.stringify(body)}, got ${res.status} ${JSON.stringify(res.data)}`);
+      }
+      // The general settings route can't change the backup settings around the checks.
+      await api('/api/settings/system', { method: 'POST', body: { backup_folder: '/', backup_schedule_enabled: 'true' } });
+      assert((await api('/api/system/backups')).data.settings.enabled === false, 'POST /api/settings/system should not change the backup settings');
+      for (const [method, url] of [['GET', '/api/system/backups'], ['POST', '/api/system/backups'], ['PUT', '/api/system/backups/settings']]) {
+        assert((await asUploader(url, { method, body: method === 'GET' ? null : {} })).status === 403, `A non-admin should get 403 for ${method} ${url}`);
+      }
+    });
+
+    await check('Scheduled backups: the schedule saves a backup by itself in the folder chosen', async () => {
+      const before = (await api('/api/system/backups')).data.backups.filter(x => x.kind === 'backup').length;
+      let r = await api('/api/system/backups/settings', { method: 'PUT', body: { enabled: true, hours: 6, keep: 5, folder: elsewhere } });
+      assert(r.status === 200 && r.data.settings.enabled === true, `Could not turn the schedule on: ${JSON.stringify(r.data)}`);
+      const start = Date.now();
+      let list;
+      while (Date.now() - start < 8000) {
+        list = (await api('/api/system/backups')).data;
+        if (list.backups.filter(x => x.kind === 'backup').length > before) break;
+        await new Promise(res => setTimeout(res, 200));
+      }
+      assert(list.backups.filter(x => x.kind === 'backup').length > before, `No scheduled backup was saved: ${JSON.stringify(list.settings)}\n${server.logs().slice(-2000)}`);
+      assert(list.settings.lastAt && list.settings.lastFile, `The scheduled backup should be recorded: ${JSON.stringify(list.settings)}`);
+      r = await api('/api/system/backups/settings', { method: 'PUT', body: { enabled: false, hours: 6, keep: 2, folder: elsewhere } });
+      assert(r.status === 200 && r.data.settings.enabled === false, 'Could not turn the schedule off again');
+    });
+
+    let kept;
+    await check('Saved backups: Back Up Now saves a ZIP with its info file, and only LayerLoft\'s own older backups are deleted', async () => {
+      fs.mkdirSync(elsewhere, { recursive: true });
+      fs.writeFileSync(path.join(elsewhere, 'my-notes.txt'), 'not LayerLoft\'s');
+      fs.writeFileSync(path.join(elsewhere, 'layerloft-backup-old.zip'), 'a name LayerLoft did not give');
+      let r = await api('/api/system/backups/settings', { method: 'PUT', body: { enabled: false, hours: 24, keep: 2, folder: elsewhere } });
+      assert(r.status === 200 && r.data.settings.folderInUse === elsewhere, `Could not set the folder: ${JSON.stringify(r.data)}`);
+      for (let i = 0; i < 3; i++) {
+        r = await api('/api/system/backups', { method: 'POST' });
+        assert(r.status === 200 && r.data.backup && /^layerloft-backup-/.test(r.data.backup.name), `Back Up Now failed (${r.status}): ${JSON.stringify(r.data)}`);
+        await new Promise(res => setTimeout(res, 20));
+      }
+      const list = (await api('/api/system/backups')).data;
+      const own = list.backups.filter(x => x.kind === 'backup');
+      assert(own.length === 2, `Expected 2 kept backups, got ${own.length}: ${JSON.stringify(list.backups)}`);
+      assert(list.settings.lastFile === own[0].name && list.settings.lastAt, 'The last backup should be recorded');
+      const names = fs.readdirSync(elsewhere);
+      assert(names.includes('my-notes.txt') && names.includes('layerloft-backup-old.zip'), `Other files in the folder were deleted: ${names}`);
+      assert(names.filter(n => n.endsWith('-info.json')).length === 2, `Each kept backup should have its info file, and removed ones lose theirs: ${names}`);
+      kept = own[0].name;
+      const zip = await api(`/api/system/backups/${encodeURIComponent(kept)}`, { raw: true });
+      assert(zip.status === 200 && zip.data.slice(0, 2).toString() === 'PK', `The saved backup should download as a ZIP (${zip.status})`);
+      const AdmZip = require('adm-zip');
+      assert(new AdmZip(zip.data).getEntry('layerloft.db'), 'The saved backup should hold the database');
+      const info = await api(`/api/system/backups/${encodeURIComponent(own[0].infoFile)}`, { raw: true });
+      assert(info.status === 200 && JSON.parse(info.data.toString()).format === 'layerloft-info', 'The info file should download beside the backup');
+      for (const name of ['my-notes.txt', 'layerloft-backup-old.zip', '..%2F..%2Fdata%2Flayerloft.db', '%2Fetc%2Fpasswd']) {
+        assert((await api(`/api/system/backups/${name}`, { raw: true })).status === 404, `${name} should not be downloadable`);
+        assert((await api(`/api/system/backups/${name}`, { method: 'DELETE' })).status === 404, `${name} should not be deletable`);
+      }
+      assert((await asUploader(`/api/system/backups/${encodeURIComponent(kept)}`)).status === 403, 'A non-admin should not download a saved backup');
+    });
+
+    await check('Saved backups: one restores from the list, keeping the backup settings, and Delete removes it with its info file', async () => {
+      const later = (await api('/api/models', { method: 'POST', body: { name: 'Made After The Backup' } })).data;
+      await api('/api/system/backups/settings', { method: 'PUT', body: { enabled: false, hours: 12, keep: 3, folder: elsewhere } });
+      const r = await api(`/api/system/backups/${encodeURIComponent(kept)}/restore`, { method: 'POST', body: { mode: 'databaseOnly' } });
+      assert(r.status === 200 && r.data.success, `Restore failed (${r.status}): ${JSON.stringify(r.data)}`);
+      admin = await loginSession(server.baseUrl, 'bk_admin', 'Password123!');
+      assert((await api(`/api/models/${later.id}`)).status === 404, 'A model made after the backup should be gone after the restore');
+      const after = (await api('/api/system/backups')).data.settings;
+      assert(after.hours === 12 && after.keep === 3 && after.folderInUse === elsewhere && after.lastFile, `A restore should keep the backup settings in use: ${JSON.stringify(after)}`);
+      assert((await api(`/api/system/backups/${encodeURIComponent(kept)}/restore`, { method: 'POST', body: { mode: 'wholeStore' } })).status === 400, 'An unknown restore mode should be refused');
+      const del = await api(`/api/system/backups/${encodeURIComponent(kept)}`, { method: 'DELETE' });
+      assert(del.status === 200, `Delete failed (${del.status})`);
+      const names = fs.readdirSync(elsewhere);
+      assert(!names.includes(kept) && !names.includes(kept.replace(/\.zip$/, '-info.json')) && names.includes('my-notes.txt'), `Delete should remove only the backup and its info file: ${names}`);
+    });
+
+    await check('Saved backups: a failed backup is recorded and logged', async () => {
+      let r;
+      // A folder that can't be made (a file is in the way) gives a clear error, kept for the tab to show.
+      const blocked = path.join(tmpRoot, 'a-file');
+      fs.writeFileSync(blocked, 'x');
+      await api('/api/system/backups/settings', { method: 'PUT', body: { enabled: false, hours: 6, keep: 5, folder: path.join(blocked, 'backups') } });
+      r = await api('/api/system/backups', { method: 'POST' });
+      assert(r.status === 500 && /could not be saved/.test(r.data.error), `Expected the backup to fail: ${r.status} ${JSON.stringify(r.data)}`);
+      const s = (await api('/api/system/backups')).data.settings;
+      assert(s.lastError && s.lastErrorAt, `The failure should be recorded: ${JSON.stringify(s)}`);
+      const logs = await api('/api/system/logs');
+      assert(logs.data.some(l => /Backup failed/.test(l.message)), 'The failure should be in the system logs');
+    });
+  } catch (e) {
+    fail('Backup: server tests', e);
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 (async () => {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
@@ -6625,6 +6878,7 @@ async function runAiTests() {
   await runHashLibraryTests();
   await runStoreOnlyTests();
   await runAiTests();
+  await runBackupTests();
   await runE2ETests();
   await runModelSiteTests();
   await runUpdateScriptTests();

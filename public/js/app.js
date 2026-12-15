@@ -1986,6 +1986,159 @@ const App = {
     }
   },
 
+  /** Settings > Backup & Data Protection (#55): backups, schedule (#56) and info export (#54). */
+  async renderBackupSettingsTab(content) {
+    const panel = body => `
+      <div class="glass-panel">
+        <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>Backup &amp; Data Protection</div></div>
+        <div class="panel-body" id="backup-settings-body">${body}</div>
+      </div>`;
+    this.pendingInfoImport = null;
+    let data = null;
+    let loadError = '';
+    try { data = await API.getBackups(); } catch (err) { loadError = err.message || 'unknown error'; }
+    content.innerHTML = panel(UI.backupSettingsForm(data));
+    if (loadError) {
+      const el = document.getElementById('scheduled-backups');
+      if (el) el.insertAdjacentHTML('beforeend', `<div style="font-size:.8rem;color:var(--error)">Couldn't read the backup settings: ${UI.esc(loadError)}</div>`);
+    }
+    API.getStorageInfo()
+      .then(info => { const el = document.getElementById('backup-storage-info'); if (el) el.innerHTML = UI.storageInfo(info); })
+      .catch(err => { const el = document.getElementById('backup-storage-info'); if (el) el.innerHTML = UI.storageInfo({ error: err.message || 'unknown error' }); });
+  },
+
+  /** Redraws the schedule and the saved backups list without leaving the tab. */
+  async refreshBackupList() {
+    const data = await API.getBackups();
+    const form = document.getElementById('backup-schedule-form');
+    if (form) form.outerHTML = UI.backupScheduleForm(data);
+    const list = document.getElementById('saved-backups-list');
+    if (list) list.innerHTML = UI.savedBackupsList(data.backups || []);
+    return data;
+  },
+
+  async handleSaveBackupSchedule(e) {
+    e.preventDefault();
+    const form = e.target;
+    const body = {
+      enabled: form.querySelector('input[name="enabled"]').checked,
+      hours: Number(form.querySelector('select[name="hours"]').value),
+      keep: Number(form.querySelector('input[name="keep"]').value),
+      folder: form.querySelector('input[name="folder"]').value.trim()
+    };
+    try {
+      await API.saveBackupSettings(body);
+      this.toast(body.enabled ? 'Backup schedule saved' : 'Backup schedule saved (scheduled backups are off)', 'success');
+      await this.refreshBackupList();
+    } catch (err) {
+      this.toast(err.message || 'Failed to save the backup schedule', 'error');
+    }
+  },
+
+  async backupNow() {
+    const btn = document.getElementById('backup-now-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Backing up...'; }
+    try {
+      const res = await API.backupNow();
+      this.toast(res.message || 'Backup saved', 'success');
+      await this.refreshBackupList();
+    } catch (err) {
+      this.toast(err.message || 'The backup failed', 'error');
+      try { await this.refreshBackupList(); } catch (_) { /* keep the page as it is */ }
+    } finally {
+      const again = document.getElementById('backup-now-btn');
+      if (again) { again.disabled = false; again.textContent = 'Back Up Now'; }
+    }
+  },
+
+  async restoreSavedBackup(name) {
+    const picked = document.querySelector('input[name="restore-mode"]:checked');
+    const mode = picked ? picked.value : 'databaseOnly';
+    const what = mode === 'databaseAndStore'
+      ? 'This will overwrite your current database and thumbnails, and roll back the model info files in the store. Models added after this backup are moved into the store\'s .restored-away folder.'
+      : 'This will overwrite your current database and thumbnails. The model info files in the store are not changed.';
+    if (!confirm(`Are you sure you want to restore "${name}"? ${what}`)) return;
+    try {
+      this.toast('Restoring backup archive...', 'info');
+      const res = await API.restoreSavedBackup(name, mode);
+      this.toast(res.message || 'Backup restored successfully! Refreshing...', 'success');
+      setTimeout(() => window.location.reload(), res.store ? 4000 : 1500);
+    } catch (err) {
+      this.toast(err.message || 'Failed to restore backup', 'error');
+    }
+  },
+
+  async deleteSavedBackup(name) {
+    if (!confirm(`Delete the saved backup "${name}"? Its info file is deleted with it.`)) return;
+    try {
+      await API.deleteSavedBackup(name);
+      this.toast('Backup deleted');
+      await this.refreshBackupList();
+    } catch (err) {
+      this.toast(err.message || 'Failed to delete the backup', 'error');
+    }
+  },
+
+  infoImportMode() {
+    const picked = document.querySelector('input[name="info-import-mode"]:checked');
+    return picked ? picked.value : 'merge';
+  },
+
+  async sendInfoImport(apply) {
+    const file = this.pendingInfoImport;
+    if (!file) return null;
+    const formData = new FormData();
+    formData.append('mode', this.infoImportMode());
+    formData.append('apply', apply ? 'true' : 'false');
+    formData.append('info', file);
+    return API.infoImport(formData);
+  },
+
+  /** Picking a file only shows what would change; nothing is imported yet. */
+  async handleInfoImportFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    this.pendingInfoImport = file;
+    await this.previewInfoImport();
+  },
+
+  async previewInfoImport() {
+    const box = document.getElementById('info-import-preview');
+    if (!this.pendingInfoImport || !box) return;
+    box.innerHTML = '<div style="margin-top:12px;font-size:.8rem;color:var(--text-muted)">Reading the info file...</div>';
+    try {
+      const res = await this.sendInfoImport(false);
+      box.innerHTML = UI.infoImportSummary(res);
+    } catch (err) {
+      this.pendingInfoImport = null;
+      box.innerHTML = '';
+      this.toast(err.message || 'Failed to read the info file', 'error');
+    }
+  },
+
+  async applyInfoImport() {
+    const box = document.getElementById('info-import-preview');
+    const btn = document.getElementById('info-import-apply-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Importing...'; }
+    try {
+      const res = await this.sendInfoImport(true);
+      this.pendingInfoImport = null;
+      if (box) box.innerHTML = UI.infoImportSummary(res);
+      this.toast(res.message || 'Info imported', 'success');
+      try { await this.refreshBackupList(); } catch (_) { /* the list shows on the next visit */ }
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Import'; }
+      this.toast(err.message || 'The import failed', 'error');
+    }
+  },
+
+  cancelInfoImport() {
+    this.pendingInfoImport = null;
+    const box = document.getElementById('info-import-preview');
+    if (box) box.innerHTML = '';
+  },
+
   async handleBatchGenerateThumbnails() {
     try {
       this.toast('Checking models without thumbnails...', 'info');
@@ -3605,6 +3758,10 @@ const App = {
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 <span>System & Storage</span>
               </button>
+              <button class="settings-nav-btn" data-tab="backup">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                <span>Backup & Data Protection</span>
+              </button>
               <button class="settings-nav-btn" data-tab="ai">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>
                 <span>AI</span>
@@ -3749,6 +3906,8 @@ const App = {
             .then(info => { const el = document.getElementById('system-storage-info'); if (el) el.innerHTML = UI.storageInfo(info); })
             .catch(err => { const el = document.getElementById('system-storage-info'); if (el) el.innerHTML = UI.storageInfo({ error: err.message || 'unknown error' }); });
           this.refreshLibraryCheck();
+        } else if (tab === 'backup') {
+          await App.renderBackupSettingsTab(content);
         } else if (tab === 'ai') {
           await App.renderAiSettingsTab(content);
         } else if (tab === 'mcp') {
