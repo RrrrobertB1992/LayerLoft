@@ -1480,6 +1480,20 @@ async function runStaticAndUiChecks() {
     const printersHtml = UI.printersSettingsForm([]);
     assert(!printersHtml.includes('max-width: 580px;'), 'Expected Printers form to be full width without max-width: 580px');
 
+    // Printers: Edit (#57), bed size and an optional connection (#58).
+    assert(UI.printerBedText({ bed_width: 270, bed_depth: 270, bed_height: 270 }) === '270 × 270 × 270 mm', 'Bed size text is wrong');
+    assert(UI.printerBedText({ bed_width: 270, bed_depth: 270 }) === '', 'A bed size with a missing number should not be shown');
+    assert(/name="url"(?![^>]*required)/.test(printersHtml), 'The Moonraker URL must be optional on the printer form');
+    assert(/name="bed_width"/.test(printersHtml) && /name="bed_depth"/.test(printersHtml) && /name="bed_height"/.test(printersHtml), 'The printer form needs the bed size fields');
+    assert(UI.PRINTER_PRESETS.some(p => p.name === 'Snapmaker U1' && p.bed_width === 270), 'The printer presets need the Snapmaker U1');
+    const savedPrinter = { id: '17', name: 'Bed <only>', url: '', api_key: 'secret-key', bed_width: 220, bed_depth: 220, bed_height: 250 };
+    const listHtml = UI.printersSettingsForm([savedPrinter]);
+    assert(listHtml.includes('No network connection') && listHtml.includes('220 × 220 × 250 mm'), 'The printer list should show a printer without a URL and its bed size');
+    assert(listHtml.includes('App.editPrinter(') && listHtml.includes('Bed &lt;only&gt;'), 'Each printer needs an Edit button, and its name escaped');
+    const editHtml = UI.printersSettingsForm([savedPrinter], savedPrinter);
+    assert(/name="id" value="17"/.test(editHtml) && editHtml.includes('Save Printer') && editHtml.includes('value="220"'), 'The edit form should be filled in and keep the printer id');
+    assert(!editHtml.includes('secret-key') && editHtml.includes('Leave empty to keep the saved key'), 'The edit form must not show the saved API key');
+
     // 5. OIDC SSO Login Form rendering (Issue #84 guard)
     const oidcLoginHtml = UI.loginForm(false, { oidc_enabled: true, oidc_button_label: 'Pocket-ID SSO' });
     assert(oidcLoginHtml.includes('href="/api/auth/oidc/login"'), 'Expected SSO button link in login form when oidc_enabled (Issue #84)');
@@ -4340,6 +4354,27 @@ async function runStoreOnlyTests() {
       await api('/api/settings/system', { method: 'POST', body: { store_check_interval: '12' } });
       assert((await api('/api/store/check')).data.interval_hours === 12, 'The interval was not saved');
       assert((await api('/api/settings/system')).data.store_check_interval === '12', 'The settings API does not return the interval');
+    });
+
+    await check('Printers: the page may open each saved printer\'s websocket, and nothing else', async () => {
+      const before = (await api('/api/settings/system')).data.printers || '[]';
+      try {
+        const printers = [
+          { id: 'csp1', name: 'Plain', url: 'http://192.168.1.50:7125' },
+          { id: 'csp2', name: 'Secure', url: 'https://printer.example.com/' },
+          { id: 'csp3', name: 'Bed only', url: '', bed_width: 200, bed_depth: 200, bed_height: 200 },
+          { id: 'csp4', name: 'Odd', url: "javascript:alert(1)" },
+          { id: 'csp5', name: 'Not a URL', url: "x; script-src *" }
+        ];
+        assert((await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(printers) } })).status === 200, 'Saving the printers failed');
+        const csp = (await api('/api/settings/system')).headers.get('content-security-policy') || '';
+        const connect = (csp.split(';').find(d => d.trim().startsWith('connect-src')) || '').trim();
+        assert(/ ws:\/\/192\.168\.1\.50:7125( |$)/.test(connect), `The plain printer's websocket is not allowed: ${connect}`);
+        assert(/ wss:\/\/printer\.example\.com( |$)/.test(connect), `The https printer's websocket is not allowed: ${connect}`);
+        assert(!/javascript|script-src \*|\*/.test(connect) && csp.split(';').filter(d => d.trim().startsWith('script-src ')).length === 1, `A bad address got into the policy: ${csp}`);
+      } finally {
+        await api('/api/settings/system', { method: 'POST', body: { printers: before } });
+      }
     });
 
     await check('3MF project info: title, designer, license and description are read from the 3MF, as plain text, without changing the file', async () => {

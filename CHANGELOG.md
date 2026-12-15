@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.3.8 (December 15, 2026): Edit lock: only a model's owner or an admin can change it
+### 4.3.9 (December 15, 2026): Edit lock: only a model's owner or an admin can change it
 
 - **Edit lock ([#127](https://github.com/RrrrobertB1992/LayerLoft/pull/127)):** only the account that added a model, and admins, can change it, everywhere. Before, an uploader could delete a model with no owner or its files, change its Upright setting, add a version under anyone's model, and change or clear the category of any model with the Folders view's Category request. Logging and deleting prints now follow the same rule as the model page. A model with no owner (its account was deleted) is admin-only, and admins can hand any model to another account with the new **Change Owner** button on its page (`PUT /api/models/:id/owner`), which also saves the owner to meta.json. The page, its 3D viewer and the model cards use the same rule as the server, so a button only shows when the change is allowed (issue [#48](https://github.com/RrrrobertB1992/LayerLoft/issues/48)).
+
+### 4.3.8 (December 15, 2026): Edit printers, bed size and printers without a connection
+
+- **Edit printers, bed size and printers without a connection ([#128](https://github.com/RrrrobertB1992/LayerLoft/pull/128)):** each printer in **Settings > 3D Printers** has an **Edit** button that opens the same form filled in and keeps the printer's id; leaving the API key field empty keeps the saved key, and the sidebar widget reconnects after a save (issue [#57](https://github.com/RrrrobertB1992/LayerLoft/issues/57)). Printers get a bed size (width, depth and max height in mm) with presets for common printers, and the Moonraker URL is optional: a printer without one gets no sidebar widget and isn't offered in **Send to Printer** (issue [#58](https://github.com/RrrrobertB1992/LayerLoft/issues/58)). Deleting a printer removes its sidebar widget at once, a dropped printer connection no longer throws an error in the browser, and the sidebar widget can now reach the printers: the page's security policy blocked every printer's websocket before, so the widget never connected.
 
 ### 4.3.7 (December 15, 2026): AMF, glTF and PLY models, and STEP card pictures
 

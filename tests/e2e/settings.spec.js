@@ -53,7 +53,9 @@ test('adding and deleting tags, materials and printers stays on their tab', asyn
   await expect(activeTab).toHaveAttribute('data-tab', 'materials');
   await expect(content.locator('.settings-item-name', { hasText: 'E2E-MAT' })).toBeVisible();
 
-  // A printer, added and removed. Nothing connects to it until the page is loaded again.
+  // A printer, added and removed. Its sidebar widget connects at once; the test answers
+  // that connection, so no real printer is contacted.
+  await page.routeWebSocket(/\/websocket$/, () => {});
   await page.locator('.settings-nav-btn[data-tab="printers"]').click();
   const form = content.locator('form');
   await expect(form).toBeVisible();
