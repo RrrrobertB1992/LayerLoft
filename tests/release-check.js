@@ -3404,6 +3404,41 @@ async function runSmartCollectionTests() {
       assert(me.email === 'vic.new@test.local' && me.role === 'viewer', `The profile change should save and keep the viewer role, got ${JSON.stringify(me)}`);
     });
 
+    await check('Logins and API keys: the account\'s current role counts, and a deleted account\'s stop working (#118)', async () => {
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: 'smart_temp', email: 'smart_temp@test.local', password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register smart_temp failed: ${reg.status} ${JSON.stringify(reg.data)}`);
+      const tempId = (await as('admin', '/api/users')).data.find(u => u.username === 'smart_temp').id;
+      assert((await as('admin', `/api/users/${tempId}/role`, { method: 'PUT', body: { role: 'admin' } })).status === 200, 'Making smart_temp an admin failed');
+      sessions.temp = await loginSession(base, 'smart_temp', 'Password123!');
+      const key = (await as('temp', '/api/auth/api-key', { method: 'POST' })).data.api_key;
+      assert(key, 'smart_temp should get an API key');
+      const withKey = (endpoint, opts = {}) => fetch(`${base}${endpoint}`, { method: opts.method || 'GET', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: opts.body ? JSON.stringify(opts.body) : undefined }).then(r => r.status);
+      assert((await withKey('/api/users')) === 200, 'An admin\'s key should list the users');
+      assert((await as('temp', '/api/users')).status === 200, 'An admin\'s login should list the users');
+
+      // Made a viewer: the same key and login can't do an admin's or an uploader's work any more.
+      assert((await as('admin', `/api/users/${tempId}/role`, { method: 'PUT', body: { role: 'viewer' } })).status === 200, 'Making smart_temp a viewer failed');
+      assert((await withKey('/api/users')) === 403, 'The old admin key of a viewer should not list the users');
+      assert((await as('temp', '/api/users')).status === 403, 'The old login of a viewer should not list the users');
+      assert((await withKey('/api/projects', { method: 'POST', body: { name: 'Old Key Collection' } })) === 403, 'The old key of a viewer should not make a collection');
+      assert((await as('temp', '/api/models', { method: 'POST', body: { name: 'Old Login Model' } })).status === 403, 'The old login of a viewer should not add a model');
+      const me = await as('temp', '/api/auth/me');
+      assert(me.status === 200 && me.data.role === 'viewer', `The page should see the viewer role at once, got ${JSON.stringify(me.data)}`);
+      assert((await withKey('/api/models?limit=1')) === 200, 'A viewer\'s key still reads');
+
+      // Back to uploader: it can add a model again with the same key.
+      assert((await as('admin', `/api/users/${tempId}/role`, { method: 'PUT', body: { role: 'uploader' } })).status === 200, 'Making smart_temp an uploader failed');
+      assert((await withKey('/api/models', { method: 'POST', body: { name: 'Temp Key Model' } })) === 201, 'An uploader\'s key should add a model');
+
+      // Deleted: the key and the login stop working.
+      assert((await as('admin', `/api/users/${tempId}`, { method: 'DELETE' })).status === 200, 'Deleting smart_temp failed');
+      assert((await withKey('/api/auth/me')) === 401, 'A deleted account\'s key should be refused');
+      assert((await as('temp', '/api/auth/me')).status === 401, 'A deleted account\'s login should be refused');
+      assert((await withKey('/api/models', { method: 'POST', body: { name: 'Ghost Model' } })) === 401, 'A deleted account\'s key should add nothing');
+      // Everyone else carries on as before.
+      assert((await as('admin', '/api/users')).status === 200 && (await as('alice', '/api/auth/me')).data.username === 'smart_alice', 'Other accounts should be unaffected');
+    });
+
     await check('Smart collections: viewers never see a model they could not open, in the collection, its count or its ZIP', async () => {
       const bob = await as('bob', `/api/projects/${smartId}`);
       assert(bob.status === 200, `Bob should see the public smart collection, got ${bob.status}`);
@@ -3490,6 +3525,9 @@ async function runSmartCollectionTests() {
       assert((await as('bob', `/api/models/${bobBowl}/files`, { method: 'POST', body: bowlForm })).status === 201, 'Upload to Bob\'s bowl failed');
       fileOf[bobBowl] = (await as('bob', `/api/models/${bobBowl}`)).data.files[0].id;
       assert((await as('alice', `/api/projects/${alicePrivateId}/models`, { method: 'POST', body: { model_id: bobBowl } })).status === 200, 'Alice should be able to put Bob\'s bowl in her private collection');
+      // And a new model of Alice's, only in her private collection: the newest of all.
+      const newestSecret = await makeModel('alice', 'Alice Newest Secret', ['secret']);
+      assert((await as('alice', `/api/projects/${alicePrivateId}/models`, { method: 'POST', body: { model_id: newestSecret } })).status === 200, 'Alice should put her newest model in her private collection');
 
       const fetchAs = (who, endpoint, opts) => who ? as(who, endpoint, opts) : sessionFetch(base, null, endpoint, opts);
       // Who may open each model, by the model page; everything below must agree.
@@ -3508,10 +3546,19 @@ async function runSmartCollectionTests() {
         // #110: the Dashboard's recent models and prints.
         const stats = await fetchAs(w, '/api/stats');
         assert(stats.status === 200, `Stats for ${label} failed: ${stats.status}`);
+        // Only the 5 newest are listed, so earlier checks' models can push older ones out:
+        // check that each one listed opens for this account, the private one is left out,
+        // and the newest (Bob's bowl, made just now) is there for everyone who may open it.
         const recent = stats.data.recentModels.map(m => m.id);
-        for (const id of [secret, shared, bobBowl]) {
-          assert(recent.includes(id) === ids.includes(id), `Recent models for ${label}: model ${id} should be ${ids.includes(id) ? 'shown' : 'left out'}, got ${JSON.stringify(recent)}`);
+        for (const id of recent) {
+          assert(await opens(w, id), `Recent models for ${label} lists model ${id}, which ${label} can't open`);
         }
+        for (const id of [secret, shared, bobBowl]) {
+          if (!ids.includes(id)) assert(!recent.includes(id), `Recent models for ${label}: model ${id} should be left out, got ${JSON.stringify(recent)}`);
+        }
+        assert(recent.includes(bobBowl) === ids.includes(bobBowl), `Recent models for ${label}: Bob's bowl, made just now, should be ${ids.includes(bobBowl) ? 'shown' : 'left out'}, got ${JSON.stringify(recent)}`);
+        const seesNewest = ['admin', 'alice'].includes(who);
+        assert(recent.includes(newestSecret) === seesNewest, `Recent models for ${label}: Alice's newest private model should be ${seesNewest ? 'shown' : 'left out'}, got ${JSON.stringify(recent)}`);
         const printed = stats.data.recentPrints.map(p => p.model_id);
         assert(printed.includes(secret) === ids.includes(secret) && printed.includes(shared), `Recent prints for ${label} should follow the same rule, got ${JSON.stringify(printed)}`);
 

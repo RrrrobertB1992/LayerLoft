@@ -34,6 +34,20 @@ function getJwtSecret() {
   }
 }
 
+/**
+ * Checks a login token or API key and returns the account as it is now (#118): the
+ * role comes from the database, not from the token, so a lowered role counts at once
+ * and a deleted account's tokens stop working. Returns null for a token whose account
+ * no longer exists; throws for a token that isn't valid.
+ */
+function userFromToken(token) {
+  const decoded = jwt.verify(token, getJwtSecret());
+  if (!decoded || decoded.id == null) return null;
+  const account = get('SELECT id, username, role FROM users WHERE id = ?', [decoded.id]);
+  if (!account) return null;
+  return { ...decoded, id: account.id, username: account.username, role: account.role };
+}
+
 // The only changes a viewer account may make: its own profile, logging out and an API key.
 const VIEWER_MAY_POST = ['/api/auth/profile', '/api/auth/logout', '/api/auth/api-key'];
 
@@ -49,8 +63,8 @@ function authenticate(req, res, next) {
   if (!token) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
-    const secret = getJwtSecret();
-    const decoded = jwt.verify(token, secret);
+    const decoded = userFromToken(token);
+    if (!decoded) return res.status(401).json({ error: 'This account no longer exists' });
     
     // CSRF protection for state-changing methods (skip if using API token)
     if (!isApiToken && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) {
@@ -90,6 +104,7 @@ function requireUploader(req, res, next) {
 }
 
 module.exports = {
+  userFromToken,
   authenticate,
   requireAdmin,
   requireUploader,
