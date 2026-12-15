@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.3.4 (December 15, 2026): New hex nozzle logo
 
-- **New logo ([#123](https://github.com/RrrrobertB1992/LayerLoft/pull/123)):** LayerLoft has its own logo, a hexagon with a printer nozzle printing an L, in place of the GyroidVault key. It shows in the menu, the browser tab, the home screen icon and the welcome windows, and "Loft" next to it in the menu now has the logo's teal to purple gradient. The logo's source is `public/img/logo-icon.svg`. The old GyroidVault pictures in `public/img` that nothing used yet (`logo.png`, `logo-light.png`, `logo-dark.png`, `logo-full-raw.png`, `logo-icon-128.png`, `logo-icon-256.png` and `favicon-32.png`) now hold the new logo too, at their own sizes.
+- **New logo ([#123](https://github.com/RrrrobertB1992/LayerLoft/pull/123)):** LayerLoft has its own logo, a hexagon with a printer nozzle printing an L, in place of the GyroidVault key. It shows in the menu, the browser tab, the home screen icon and the welcome windows, and "Loft" next to it in the menu now has the logo's teal to purple gradient. The logo's source is `public/img/logo-icon.svg`. The old GyroidVault pictures in `public/img` that nothing used yet (`logo.png`, `logo-light.png`, `logo-dark.png`, `logo-full-raw.png`, `logo-icon-128.png`, `logo-icon-256.png` and `favicon-32.png`) now hold the new logo too, at the same pixel sizes as before. `favicon.ico` keeps all six sizes it had, from 16 to 256 pixels.
 
 ### 4.3.3 (December 15, 2026): Private collections everywhere, viewer API keys and MCP edits saved
 
