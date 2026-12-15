@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🖨️ **Edit printers, and printers with only a bed size:** each printer in **Settings > 3D Printers** has an **Edit** button, a bed size (with presets for common printers), and the Moonraker URL is optional, so a printer can be added just for its bed size. The sidebar printer status can now connect to the printers; the browser blocked it before.
 - 🧊 **More 3D file types:** AMF, GLB and glTF (with its `.bin` and texture files), and PLY models (meshes and point clouds) open in the 3D viewer and get grid pictures, with their own colors. STEP models now get grid pictures too.
 - 📱 **Open it from your phone anywhere:** the README now explains how to reach LayerLoft from your phone, at home or away, through Tailscale, with an address that doesn't change. See [Phone and remote access](#phone-and-remote-access).
 - 🎨 **A logo of its own:** LayerLoft's new logo, a printer nozzle printing an L in a hexagon, replaces the GyroidVault key in the menu, the browser tab and the home screen icon.
