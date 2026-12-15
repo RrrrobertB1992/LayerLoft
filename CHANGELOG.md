@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.3.2 (December 15, 2026): Safer MCP server, private collections on the Models page and test ports
 
-- **Private collections on the Models page (PR_104):** the Models page and its search listed models that are only in someone else's private collection, which then refused to open ("Access denied to private model"), and each card named the private collections it was in. The list now has only the models you may open, with the same rule as opening one: a model only in private collections is for admins, the owner of one of those collections and the model's owner. Cards name only public collections and your own, and the models of someone else's private collection can't be listed by its id (issue [#104](https://github.com/RrrrobertB1992/LayerLoft/issues/104)).
+- **Private collections on the Models page ([#108](https://github.com/RrrrobertB1992/LayerLoft/pull/108)):** the Models page and its search listed models that are only in someone else's private collection, which then refused to open ("Access denied to private model"), and each card named the private collections it was in. The list now has only the models you may open, with the same rule as opening one: a model only in private collections is for admins, the owner of one of those collections and the model's owner. Cards name only public collections and your own, and the models of someone else's private collection can't be listed by its id (issue [#104](https://github.com/RrrrobertB1992/LayerLoft/issues/104)).
 
 ### 4.3.1 (December 14, 2026): AI settings
 
