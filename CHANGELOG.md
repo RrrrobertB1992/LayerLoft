@@ -4,6 +4,8 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.2 (December 15, 2026): Safer MCP server, private collections on the Models page and test ports
+
 ### 4.3.1 (December 14, 2026): AI settings
 
 - **AI settings ([#94](https://github.com/RrrrobertB1992/LayerLoft/pull/94)):** **Settings > AI** (admins only) now sets up the AI providers for tag suggestions: an API key field for Gemini, Groq and OpenRouter (saved on the server, shown only masked, and it can be replaced or removed), the Ollama address and the model each provider uses, the order they are tried in (drag to sort, or use the arrows) with an on/off switch for each, and a **Test** button for each provider plus **Try them in order**, which shows the one message saying why each provider failed. A note says that free online providers may use what is sent (pictures, names and descriptions) to train their models, while Ollama keeps everything on your computer. Keys never show up in the logs or meta.json (issue [#61](https://github.com/RrrrobertB1992/LayerLoft/issues/61)).
