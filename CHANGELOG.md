@@ -4,11 +4,15 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.3.9 (December 15, 2026): Backup & Data Protection tab, scheduled backups and info export
+### 4.3.10 (December 15, 2026): Backup & Data Protection tab, scheduled backups and info export
 
 - **Backup & Data Protection tab ([#129](https://github.com/RrrrobertB1992/LayerLoft/pull/129)):** Settings has a new admin tab for backups (issue [#55](https://github.com/RrrrobertB1992/LayerLoft/issues/55)). **Download Backup** and **Restore Database** moved there from **System & Storage**, which now has a button that opens the new tab. A restore keeps the backup settings in use, so an old backup doesn't turn the schedule off. A restore of a file that isn't a ZIP now says so with a 400 answer instead of a server error.
 - **Scheduled backups ([#129](https://github.com/RrrrobertB1992/LayerLoft/pull/129)):** an admin can turn on a backup every 6, 12 or 24 hours or every week, keep from 1 to 365 (7 by default) and pick the folder (`data/backups` by default; a full path, not inside the store or the uploads folder) (issue [#56](https://github.com/RrrrobertB1992/LayerLoft/issues/56)). Each backup is the same ZIP as **Download Backup**, with a `-info.json` info export beside it. Only LayerLoft's own oldest scheduled backups are deleted; other files in the folder are never touched. **Back Up Now** saves one at once, the tab shows the last backup and the last error, and each saved backup can be downloaded, restored or deleted from a list. Off until an admin turns it on.
 - **Info export and import ([#129](https://github.com/RrrrobertB1992/LayerLoft/pull/129)):** **Export Info** downloads the categories, tags, materials, collections (with smart collection rules) and each model's category, tags, collections, description, print tips, creator, license, source link, custom fields and print history as a readable JSON file (issue [#54](https://github.com/RrrrobertB1992/LayerLoft/issues/54)). **Import Info** shows what would change first, then merges (adds only, and fills in only empty fields) or replaces the info of the models in the file. Prints are only ever added, model names and files are never changed, and a `layerloft-before-import-` backup of the database is saved before each import.
+
+### 4.3.9 (December 15, 2026): Fedora firewall step in the Tailscale guide
+
+- **Fedora firewall step in the Tailscale guide ([#132](https://github.com/RrrrobertB1992/LayerLoft/pull/132)):** the README's [Phone and remote access](README.md#phone-and-remote-access) section has a new part for when the page doesn't load on the phone: type `http://` in full (Firefox can switch to `https://` and show `SSL_ERROR_RX_RECORD_TOO_LONG`), `tailscale ping` can work while the firewall still blocks web pages, and on Linux with firewalld, put the `tailscale0` interface in the home network's firewall zone (`FedoraWorkstation` on Fedora Workstation).
 
 ### 4.3.8 (December 15, 2026): Edit printers, bed size and printers without a connection
 
