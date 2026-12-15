@@ -1497,10 +1497,42 @@ async function runStaticAndUiChecks() {
 // ─── Shared helpers for tests that start their own server ───────────────────
 
 /**
+ * A port that was free a moment ago, picked by the system (#105). The tests' servers
+ * no longer use fixed ports, so two copies of the tests (for example two branches
+ * checked out side by side) can run at the same time.
+ */
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const s = http.createServer();
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+    s.on('error', reject);
+  });
+}
+
+/** Whether a LayerLoft child process says it is listening on this port (its own log line). */
+function listensOn(logs, port) {
+  return new RegExp(`LayerLoft running on http://\\S+:${port}\\b`).test(logs);
+}
+
+/**
  * Starts the real server in a child process with its own data and library folders.
- * Returns { baseUrl, logs(), stop(), exited }.
+ * Without a port, it picks a free one, and tries another if that one was taken in
+ * the meantime. It only counts as started once this child process says it listens
+ * on the port, so a test never talks to another copy's server by mistake.
+ * Returns { baseUrl, port, logs(), stop(), exited }.
  */
 async function startTestServer({ dataDir, libDir, port, extraEnv = {} }) {
+  if (port) return startTestServerOn({ dataDir, libDir, port, extraEnv });
+  let server;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    server = await startTestServerOn({ dataDir, libDir, port: await findFreePort(), extraEnv });
+    if (server.ready || !/EADDRINUSE|in use/.test(server.logs())) return server;
+    await server.stop();
+  }
+  return server;
+}
+
+async function startTestServerOn({ dataDir, libDir, port, extraEnv = {} }) {
   const proc = spawn(process.execPath, [path.join(ROOT_DIR, 'server/index.js')], {
     cwd: ROOT_DIR,
     env: {
@@ -1525,10 +1557,12 @@ async function startTestServer({ dataDir, libDir, port, extraEnv = {} }) {
   exited.then(code => { exitCode = code; });
   while (Date.now() - start < 8000) {
     if (exitCode !== undefined) break;
-    try {
-      const r = await fetch(`${baseUrl}/healthz`);
-      if (r.ok) { ready = true; break; }
-    } catch (e) {}
+    if (listensOn(logs, port)) {
+      try {
+        const r = await fetch(`${baseUrl}/healthz`);
+        if (r.ok) { ready = true; break; }
+      } catch (e) {}
+    }
     await new Promise(r => setTimeout(r, 150));
   }
 
@@ -1538,7 +1572,7 @@ async function startTestServer({ dataDir, libDir, port, extraEnv = {} }) {
       await Promise.race([exited, new Promise(r => setTimeout(r, 3000))]);
     }
   };
-  return { baseUrl, ready, logs: () => logs, stop, exited, get exitCode() { return exitCode; } };
+  return { baseUrl, port, ready, logs: () => logs, stop, exited, get exitCode() { return exitCode; } };
 }
 
 /** Logs in and returns { cookie, csrfToken } for use with sessionFetch. */
@@ -1565,6 +1599,42 @@ async function sessionFetch(baseUrl, session, endpoint, { method = 'GET', body =
   const res = await fetch(`${baseUrl}${endpoint}`, { method, headers, body: payload });
   const data = raw ? Buffer.from(await res.arrayBuffer()) : await res.json().catch(() => ({}));
   return { status: res.status, data, headers: res.headers };
+}
+
+// ─── TEST SERVERS ON FREE PORTS (#105) ──────────────────────────────────────
+
+async function runTestServerPortTests() {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-ports-'));
+  const dirs = name => {
+    const dataDir = path.join(tmpRoot, name, 'data');
+    const libDir = path.join(tmpRoot, name, 'library');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.mkdirSync(libDir, { recursive: true });
+    return { dataDir, libDir };
+  };
+  const servers = [];
+  try {
+    await check('Test servers: two can run at the same time, each on a free port of its own, so two copies of the tests don\'t clash (#105)', async () => {
+      const [a, b] = await Promise.all([startTestServer(dirs('a')), startTestServer(dirs('b'))]);
+      servers.push(a, b);
+      assert(a.ready && b.ready, `Both servers should start. Logs:\n${a.logs()}\n${b.logs()}`);
+      assert(a.port !== b.port, `The two servers should get different ports, both got ${a.port}`);
+      for (const server of [a, b]) {
+        const r = await fetch(`${server.baseUrl}/healthz`);
+        assert(r.ok, `${server.baseUrl}/healthz answered ${r.status}`);
+      }
+    });
+
+    await check('Test servers: a server whose port is already taken never counts as started, so a test can\'t talk to the other one by mistake', async () => {
+      const taken = servers[0];
+      const clash = await startTestServer({ ...dirs('c'), port: taken.port });
+      servers.push(clash);
+      assert(!clash.ready, `A server on a port another one already uses should not count as started. Logs:\n${clash.logs()}`);
+    });
+  } finally {
+    for (const server of servers) await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
 }
 
 // ─── 2. DATABASE MIGRATIONS ─────────────────────────────────────────────────
@@ -1762,7 +1832,7 @@ async function runMigrationTests() {
     const legacyBytes = Buffer.from(buildLegacyDb().export());
     fs.writeFileSync(path.join(dataDir, 'layerloft.db'), legacyBytes);
 
-    const server = await startTestServer({ dataDir, libDir, port: 3497 });
+    const server = await startTestServer({ dataDir, libDir });
     try {
       assert(server.ready, `Server did not start on the legacy database. Logs:\n${server.logs()}`);
       const session = await loginSession(server.baseUrl, 'legacy_admin', 'Password123!');
@@ -1784,7 +1854,7 @@ async function runMigrationTests() {
     assert(getSchemaVersion(upgraded) === latestVersion(), `Saved database should be at version ${latestVersion()}, got ${getSchemaVersion(upgraded)}`);
 
     // Starting again must not run migrations or make another backup
-    const server2 = await startTestServer({ dataDir, libDir, port: 3497 });
+    const server2 = await startTestServer({ dataDir, libDir });
     try {
       assert(server2.ready, `Server did not restart. Logs:\n${server2.logs()}`);
       assert(!/Applying database migration/.test(server2.logs()), 'No migrations should run on the second start');
@@ -1807,7 +1877,7 @@ async function runMigrationTests() {
     const bytes = Buffer.from(db.export());
     fs.writeFileSync(path.join(dataDir, 'layerloft.db'), bytes);
 
-    const server = await startTestServer({ dataDir, libDir, port: 3496 });
+    const server = await startTestServer({ dataDir, libDir });
     try {
       assert(!server.ready, 'Server should not start on a database from a newer version');
       const code = await Promise.race([server.exited, new Promise(r => setTimeout(() => r('timeout'), 5000))]);
@@ -1951,7 +2021,8 @@ async function runHashLibraryTests() {
   const storeDir = path.join(libDir, 'store');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(libDir, { recursive: true });
-  const port = 3495;
+  // One port for the whole suite: the tests restart the server and keep using `base`.
+  const port = await findFreePort();
   const env = { STORE_PATH: storeDir };
   let server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
   const base = server.baseUrl;
@@ -3112,7 +3183,7 @@ async function runSmartCollectionTests() {
   const libDir = path.join(tmpRoot, 'library');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(libDir, { recursive: true });
-  const server = await startTestServer({ dataDir, libDir, port: 3488 });
+  const server = await startTestServer({ dataDir, libDir });
   const base = server.baseUrl;
   const sessions = {};
   const as = (who, endpoint, opts) => sessionFetch(base, sessions[who], endpoint, opts);
@@ -3290,7 +3361,8 @@ async function runStoreOnlyTests() {
   const libDir = path.join(tmpRoot, 'library');
   const storeDir = path.join(dataDir, 'store');
   fs.mkdirSync(dataDir, { recursive: true });
-  const port = 3494;
+  // One port for the whole suite: the tests restart the server and keep using `base`.
+  const port = await findFreePort();
   const env = {};
   let server = await startTestServer({ dataDir, libDir, port, extraEnv: env });
   const base = server.baseUrl;
@@ -4057,7 +4129,7 @@ async function runModelSiteTests() {
   const libDir = path.join(tmpRoot, 'library');
   fs.mkdirSync(dataDir, { recursive: true });
   const directRequests = mock.requests.length;
-  const server = await startTestServer({ dataDir, libDir, port: 3489, extraEnv: { THINGIVERSE_API_URL: mock.url } });
+  const server = await startTestServer({ dataDir, libDir, extraEnv: { THINGIVERSE_API_URL: mock.url } });
   const base = server.baseUrl;
   let admin;
   const api = (endpoint, opts, session = admin) => sessionFetch(base, session, endpoint, opts);
@@ -4225,7 +4297,7 @@ async function runE2ETests() {
   fs.writeFileSync(path.join(tmpLibDir, 'Left Behind', 'left_behind.stl'), 'solid lb\nendsolid lb\n');
   const libSnapshotAtStart = snapshotTree(tmpLibDir);
 
-  const testPort = 3498;
+  const testPort = await findFreePort();
   const baseUrl = `http://127.0.0.1:${testPort}`;
 
   const serverProc = spawn(process.execPath, [path.join(ROOT_DIR, 'server/index.js')], {
@@ -4247,10 +4319,13 @@ async function runE2ETests() {
   const waitReady = async () => {
     const start = Date.now();
     while (Date.now() - start < 8000) {
-      try {
-        const r = await fetch(`${baseUrl}/healthz`);
-        if (r.ok) return;
-      } catch (e) {}
+      // Only this run's own server counts, not another copy's on the same port.
+      if (listensOn(serverLogs, testPort)) {
+        try {
+          const r = await fetch(`${baseUrl}/healthz`);
+          if (r.ok) return;
+        } catch (e) {}
+      }
       await new Promise(r => setTimeout(r, 150));
     }
     throw new Error(`Server did not start within 8s. Logs:\n${serverLogs}`);
@@ -5629,7 +5704,7 @@ async function runAiTests() {
   fs.mkdirSync(libDir, { recursive: true });
   let answer = { tags: ['GRIDFINITY', 'storage bin'], category: 'organizers' };
   const ollama = await startMockAi(({ url }) => (url === '/api/chat' ? ollamaAnswer(answer) : null));
-  const server = await startTestServer({ dataDir, libDir, port: 3493 });
+  const server = await startTestServer({ dataDir, libDir });
   const SECRET = 'AIzaTEST_SECRET_KEY_9f8e7d';
   try {
     assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
@@ -5868,6 +5943,7 @@ async function runAiTests() {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
   await runStaticAndUiChecks();
+  await runTestServerPortTests();
   await runMigrationTests();
   await runHashLibraryTests();
   await runStoreOnlyTests();
