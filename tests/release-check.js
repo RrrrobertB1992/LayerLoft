@@ -4814,6 +4814,48 @@ async function runModelSiteTests() {
     }
   });
 
+  await check('Add from link: every request names LayerLoft, and the bot check in front of Thingiverse is told apart from a real refusal, a wrong token and a missing thing', async () => {
+    assert(/^LayerLoft\/\d+\.\d+\.\d+ /.test(modelSites.USER_AGENT), `User-Agent: ${modelSites.USER_AGENT}`);
+    const api = 'https://api.thingiverse.com';
+    assert(modelSites.downloadHeaders(`${api}/files/1/download`, api, 'tok')['User-Agent'] === modelSites.USER_AGENT
+      && modelSites.downloadHeaders('https://cdn.thingiverse.com/a.stl', api, 'tok')['User-Agent'] === modelSites.USER_AGENT, 'A download goes without LayerLoft\'s name');
+
+    // Node's own fetch, as the 4.3 release sent it, gets the bot check's page.
+    const plain = await fetch(`${mock.url}/things/4242`, { headers: { Authorization: `Bearer ${mock.token}` } });
+    const plainBody = await plain.text();
+    assert(plain.status === 403 && /Just a moment/.test(plainBody), `The stand-in let Node's own fetch through: ${plain.status}`);
+    assert(modelSites.isBotCheck(plain), 'The bot check\'s page is not recognized');
+    const json403 = new Response('{"error":"Forbidden"}', { status: 403, headers: { 'Content-Type': 'application/json' } });
+    const html404 = new Response('<html></html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
+    assert(!modelSites.isBotCheck(json403) && !modelSites.isBotCheck(html404), 'A real refusal or a missing page was taken for the bot check');
+
+    const client = modelSites.thingiverseClient({ token: mock.token, baseUrl: mock.url });
+    const before = mock.requests.length;
+    const thing = await client.getThing('4242');
+    assert(thing && thing.name === 'Cable Clip', `A public thing was not read: ${JSON.stringify(thing)}`);
+    assert(mock.requests.slice(before).every(q => q.userAgent === modelSites.USER_AGENT), `A request went without LayerLoft's name: ${JSON.stringify(mock.requests.slice(before))}`);
+
+    const errorOf = async promise => { try { await promise; } catch (e) { return e; } return null; };
+    const blocked = await errorOf(client.getThing('9191'));
+    assert(blocked && blocked.status === 502 && /bot protection/.test(blocked.message) && !/private/.test(blocked.message), `Bot check: ${blocked && blocked.status} ${blocked && blocked.message}`);
+    const refused = await errorOf(client.getThing('9090'));
+    assert(refused && refused.status === 403 && /private/.test(refused.message) && /only visible to its creator/.test(refused.message), `Refusal: ${refused && refused.message}`);
+    const filesRefused = await errorOf(client.getFiles('6060'));
+    assert(filesRefused && filesRefused.status === 403 && /signed in/.test(filesRefused.message) && !/Thingiverse said/.test(filesRefused.message), `Files refusal: ${filesRefused && filesRefused.message}`);
+    const wrongToken = await errorOf(modelSites.thingiverseClient({ token: 'a-wrong-token-1234', baseUrl: mock.url }).getThing('4242'));
+    assert(wrongToken && wrongToken.status === 502 && /turned down the App Token/.test(wrongToken.message) && /Client ID/.test(wrongToken.message) && !wrongToken.message.includes('a-wrong-token-1234'), `Wrong token: ${wrongToken && wrongToken.message}`);
+    const missing = await errorOf(client.getThing('4040'));
+    assert(missing && missing.status === 404 && /no thing at this link/.test(missing.message), `Missing: ${missing && missing.message}`);
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-dl-'));
+    try {
+      const dlBlocked = await errorOf(modelSites.downloadFile(`${mock.url}/things/9191`, path.join(tmp, 'b.stl'), { apiBase: mock.url }));
+      assert(dlBlocked && /bot protection/.test(dlBlocked.message), `Download bot check: ${dlBlocked && dlBlocked.message}`);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-modelsites-'));
   const dataDir = path.join(tmpRoot, 'data');
   const libDir = path.join(tmpRoot, 'library');
@@ -4885,6 +4927,7 @@ async function runModelSiteTests() {
       assert(JSON.stringify(skippedNames) === JSON.stringify(['cable_clip.skp', 'setup.exe.stl']), `Skipped: ${JSON.stringify(r.data.skipped)}`);
       assert(r.data.skipped.every(s => typeof s.reason === 'string' && s.reason), 'A skipped file has no reason');
       assert(thingRequests().slice(before).every(q => q.authorization === `Bearer ${mock.token}`), 'A call to the API went without the token');
+      assert(thingRequests().slice(before).every(q => q.userAgent === modelSites.USER_AGENT), 'A call to Thingiverse went without LayerLoft\'s name');
       assert(!mock.requests.some(q => /skp|setup/.test(q.path)) && !thingRequests().some(q => q.path === '/files/103/download' || q.path === '/files/104/download'), 'A skipped file was downloaded');
 
       const m = await api(`/api/models/${clipId}`);
@@ -4927,7 +4970,9 @@ async function runModelSiteTests() {
         ['5050', 403, /private/],
         ['6060', 403, /signed in/],
         ['7070', 422, /no files LayerLoft can add.*design\.skp/],
-        ['8080', 502, /isn't https.*Nothing was added/]
+        ['8080', 502, /isn't https.*Nothing was added/],
+        ['9090', 403, /private.*only visible to its creator/],
+        ['9191', 502, /bot protection/]
       ];
       for (const [id, status, re] of cases) {
         const r = await api('/api/model-sites/import', { method: 'POST', body: { url: `https://www.thingiverse.com/thing:${id}` } });

@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.13 (December 15, 2026): Add from link gets past Thingiverse's bot check
+
+- **Add from link works again on public Thingiverse things ([#135](https://github.com/RrrrobertB1992/LayerLoft/pull/135)):** a bot check in front of Thingiverse's API turned away LayerLoft's requests, because they carried Node's own client name, and LayerLoft showed that as "it may be private, or only for people signed in to Thingiverse". Every request to Thingiverse (the API and the file downloads) now names LayerLoft. When the bot check still stops a request, the message says so and that it says nothing about the thing or the token; a real refusal from Thingiverse now quotes Thingiverse's own reason, and a turned-down App Token reminds you that it has to be the App Token, not the Client ID or the Client Secret.
+
 ### 4.3.12 (December 15, 2026): Bed check: which printers a model fits on
 
 - **Bed check ([#131](https://github.com/RrrrobertB1992/LayerLoft/pull/131)):** a model's page has a **Printer Fit** panel that says, for each 3D file (STL, 3MF, OBJ, STEP, AMF, glTF and PLY), which of your printers it fits on, using the bed sizes from **Settings > 3D Printers**: it fits, it fits turned 90° on the bed, it's too tall or too big, or, for a 3MF whose whole plate is too big but whose largest object fits, "fits, but not all at once: print the objects in batches". A file is measured in the browser with the 3D viewer's own loaders the first time its page opens, after its up axis, and the size is saved with the file (database and meta.json); the file itself is never changed. Turning a file upright the other way measures it again. The Models page has a **Fits on** filter that lists the models whose 3D files all fit a printer, with a **Measure now** button for files not measured yet, and smart collections have a **Fits on printer** rule (issue [#59](https://github.com/RrrrobertB1992/LayerLoft/issues/59)).
