@@ -13,6 +13,7 @@
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
 - 🧊 **More 3D file types:** AMF, GLB and glTF (with its `.bin` and texture files), and PLY models (meshes and point clouds) open in the 3D viewer and get grid pictures, with their own colors. STEP models now get grid pictures too.
+
 - 🎨 **A logo of its own:** LayerLoft's new logo, a printer nozzle printing an L in a hexagon, replaces the GyroidVault key in the menu, the browser tab and the home screen icon.
 - 🛡️ **Private collections and roles hold everywhere:** a model only in someone else's private collection no longer shows on the Dashboard or in Folders, and its files follow the model page's rule. A change of role, or a deleted account, counts at once for logins and API keys, and viewers can make a read-only API key for the MCP server.
 - 🔑 **The MCP server needs an API key:** AI tools that connect over HTTP (the SSE or JSON-RPC endpoint) now send a LayerLoft API key, made under **Profile > API & Integrations**, and see and change only what that account may. See **Settings > MCP** for the setup.
@@ -90,7 +91,7 @@ Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANG
 
 ## Quick Start
 
-LayerLoft runs directly on Node.js (20 or newer). See [Installation](#installation-without-docker) below. Docker images are not published for LayerLoft.
+LayerLoft runs directly on Node.js (20 or newer). See [Installation](#installation-without-docker) below. A Docker image is also published for each release (`ghcr.io/rrrrobertb1992/layerloft`), and `docker-compose.yml` uses it. To open LayerLoft from your phone, see [Phone and remote access](#phone-and-remote-access).
 
 ---
 
@@ -145,6 +146,69 @@ Two scripts do the same in one command each (Node.js 20+ required):
 `update.sh` first stops a LayerLoft server that is running from this folder, gently (SIGTERM), so it saves the database before it stops. It finds the server through `layerloft.pid` in the data folder, or else through the port, and only ever stops a process that is LayerLoft's own server: anything else is left running. If the server hasn't stopped after 30 seconds, nothing is updated. Without `--start` it reminds you to start LayerLoft again.
 
 `update.sh` never touches your own commits or your `data/` folder. Uncommitted changes in tracked files are put aside with `git stash`, and the script tells you how to get them back. `start.sh` reads `PORT`, `STORE_PATH` and the other settings from `.env` or the environment.
+
+---
+
+## Phone and remote access
+
+LayerLoft has no phone app, and it doesn't need one: it works in your phone's web browser. On your home Wi-Fi you can open the computer's local address, such as `http://192.168.1.20:3000`, but that address can change when the router hands out a new one, and it doesn't work away from home.
+
+[Tailscale](https://tailscale.com) gives your computer and your phone a private network of their own. Each device gets a name and a `100.x.y.z` address that stay the same wherever the devices are, so the same LayerLoft address works at home, on mobile data and on any other Wi-Fi. The free plan is enough. Nothing in LayerLoft needs to change.
+
+### 1. Install Tailscale on the LayerLoft computer
+
+On Linux (Fedora, Ubuntu, Debian, Raspberry Pi OS and others), Tailscale's install script sets it up:
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+```
+
+`tailscale up` prints a link. Open it and sign in to create your Tailscale account (or use the one you have). For Windows and macOS, use the installer from [tailscale.com/download](https://tailscale.com/download). See [Install Tailscale on Linux](https://tailscale.com/docs/install/linux) for other ways to install it.
+
+This works the same whether LayerLoft runs with Node.js (`npm start` or `./start.sh`) or in Docker: install Tailscale on the computer itself, not inside the container.
+
+### 2. Install Tailscale on your phone
+
+Install the Tailscale app from the App Store or Google Play and sign in to the **same** Tailscale account. Leave it connected (the switch in the app is on).
+
+### 3. Open LayerLoft on your phone
+
+Use the computer's Tailscale name with LayerLoft's port:
+
+```
+http://<computer-name>:3000
+```
+
+`<computer-name>` is the computer's name in the Tailscale app or on the **Machines** page of the [Tailscale admin console](https://login.tailscale.com/admin/machines). The name works through Tailscale's MagicDNS, which is on by default for accounts made since October 2022 (otherwise turn it on in the admin console's **DNS** page). Instead of the name, you can also use the computer's `100.x.y.z` Tailscale address; `tailscale ip -4` on the computer prints it.
+
+Use your own port if it isn't 3000: the `PORT` in your `.env`, or with the Docker Compose file the port on the left of `ports:` (3457 unless you set `PORT`).
+
+If the page doesn't load on the phone but does on the computer, the computer's firewall may be blocking the port. Allow LayerLoft's port in it, or use `tailscale serve` below.
+
+### 4. Optional: an HTTPS address
+
+`tailscale serve` gives LayerLoft an HTTPS address that only your own Tailscale devices can open:
+
+```bash
+tailscale serve --bg 3000
+```
+
+LayerLoft is then at `https://<computer-name>.<your-tailnet>.ts.net` (the command prints the address). The first time, Tailscale asks you to turn on HTTPS certificates for your account and shows a link to do it. `--bg` keeps it running in the background, also after a restart. If the command says access is denied, run it with `sudo`. To stop it, run `tailscale serve reset`. See [tailscale serve](https://tailscale.com/docs/reference/tailscale-cli/serve) for more.
+
+### 5. Optional: a home screen shortcut
+
+Open LayerLoft in the phone's browser, then use **Add to Home Screen** (Safari: the Share button; Chrome: the ⋮ menu). LayerLoft then opens from an icon like an app. It is still the web page, so Tailscale has to be connected and the computer has to be on with LayerLoft running.
+
+### Keep LayerLoft private
+
+- Don't open LayerLoft's port on your router or put it on the open internet. Tailscale already lets in only the devices signed in to your account, so nothing has to be opened to the internet.
+- Don't use `tailscale funnel` for LayerLoft: unlike `tailscale serve`, Funnel makes the address public to anyone on the internet.
+- Every person who opens LayerLoft still logs in with their own LayerLoft account.
+
+### Without Tailscale
+
+At home only, you can give the computer a fixed local address instead: most routers have a setting called a DHCP reservation (or static lease) that always gives the same device the same IP. Then `http://<that address>:3000` keeps working on your home Wi-Fi, but not away from home.
 
 ---
 
