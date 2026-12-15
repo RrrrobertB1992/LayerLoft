@@ -6,7 +6,7 @@ const { read3mfProjectInfo, list3mfPictures, read3mfPicture } = require('../util
 
 const { get, all, run } = require('../database');
 const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, canEditModel } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny } = require('../middleware/security');
@@ -309,7 +309,7 @@ router.delete('/:id', authenticate, (req, res) => {
     if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot delete data' });
     const file = get('SELECT f.*, m.user_id as model_owner, m.content_hash as model_hash FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
     if (!file) return res.status(404).json({ error: 'File not found' });
-    if (req.user.role !== 'admin' && file.model_owner && file.model_owner !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!canEditModel(req.user, { user_id: file.model_owner })) return res.status(403).json({ error: 'Forbidden' });
     if (file.model_hash && file.content_hash === file.model_hash && !file.is_archive_entry) {
       return res.status(409).json({ error: 'This is the file the model is identified by in the hash store. Delete the whole model instead.' });
     }
@@ -349,7 +349,7 @@ router.put('/:id/up-axis', authenticate, (req, res) => {
     if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot change models' });
     const file = get('SELECT f.*, m.user_id as model_owner, m.content_hash as model_hash FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
     if (!file) return res.status(404).json({ error: 'File not found' });
-    if (req.user.role !== 'admin' && file.model_owner && file.model_owner !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!canEditModel(req.user, { user_id: file.model_owner })) return res.status(403).json({ error: 'Forbidden' });
     if (!['stl', '3mf', 'obj', 'step'].includes(file.file_type)) return res.status(400).json({ error: 'Only a 3D model file has an up axis' });
     const value = req.body ? req.body.up_axis : undefined;
     if (value !== 'y' && value !== 'z' && value !== null) return res.status(400).json({ error: "up_axis must be 'y', 'z' or null" });

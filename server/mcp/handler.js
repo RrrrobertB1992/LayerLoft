@@ -2,6 +2,7 @@ const { all, get, run } = require('../database');
 const { getFileUrl, getSlicerLinks } = require('../utils/modelHelpers');
 const { smartCollectionWhere, storedSmartRules, isSmartCollection } = require('../utils/smartRules');
 const { viewableModelCondition } = require('../utils/modelFilters');
+const { canEditModel } = require('../middleware/auth');
 
 /*
  * Who is asking (#103). Every tool runs as an account, with the same rules as the web
@@ -291,10 +292,10 @@ async function handleToolCall(name, args = {}, user = null) {
       const id = Number(args.model_id);
       const model = get('SELECT id, user_id, content_hash FROM models WHERE id = ?', [id]);
       if (!model) throw new Error(`Model #${id} not found`);
-      // The same rule as the model page's Edit (PUT /api/models/:id): admins, and the
-      // account that added the model. Viewers change nothing.
+      // The edit lock (#48), as on the model page: admins, and the account that added
+      // the model. Viewers change nothing, and a model with no owner is admin-only.
       if (user.role === 'viewer') throw new Error('Viewer accounts cannot change models');
-      if (!isAdmin(user) && model.user_id !== user.id) throw new Error("Only the model's owner or an admin can change it");
+      if (!canEditModel(user, model)) throw new Error("Only the model's owner or an admin can change it");
 
       if (args.name !== undefined) {
         run('UPDATE models SET name = ? WHERE id = ?', [args.name.trim(), id]);
