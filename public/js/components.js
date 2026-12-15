@@ -265,7 +265,7 @@ const UI = {
       ? `<span class="badge badge-category" style="background:${this.esc(m.category_color)}20;color:${this.esc(m.category_color)};border:1px solid ${this.esc(m.category_color)}33;cursor:pointer" onclick="event.stopPropagation();App.navigate('/models?category=${m.category_id}')" title="Filter by category: ${this.escapeHtml(m.category_name)}">${this.esc(m.category_name)}</span>`
       : '';
     const canManage = App.currentUser && App.currentUser.role !== 'viewer';
-    const canEdit = App.currentUser?.role === 'admin' || (canManage && m.user_id === App.currentUser?.id);
+    const canEdit = this.canEditModel(m);
     const collectionButtons = !opts.smartCollection;
     const plusBtn = canEdit && collectionButtons ? `<button class="btn btn-ghost btn-xs btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to project" style="margin-top:-4px;margin-right:-8px;padding:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>` : '';
 
@@ -673,7 +673,7 @@ const UI = {
   },
 
   modelDetail(model, hasPrinters = false) {
-    const canEdit = App.currentUser?.role === 'admin' || (App.currentUser?.role !== 'viewer' && model.user_id === App.currentUser?.id);
+    const canEdit = this.canEditModel(model);
     const cat = model.category_name
       ? `<span class="badge badge-category" style="background:${this.esc(model.category_color)}20;color:${this.esc(model.category_color)};border:1px solid ${this.esc(model.category_color)}33;cursor:pointer" onclick="App.navigate('/models?category=${model.category_id}')" title="Filter by category: ${this.escapeHtml(model.category_name)}">${this.esc(model.category_name)}</span>`
       : '';
@@ -1043,6 +1043,11 @@ const UI = {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             Edit
           </button>
+          ${App.currentUser?.role === 'admin' ? `
+          <button class="btn btn-secondary btn-sm" onclick="App.showChangeOwner(${model.id})" title="Hand this model to another account">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+            Change Owner
+          </button>` : ''}
           <button class="btn btn-danger btn-sm" onclick="App.confirmDeleteModel(${model.id})">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
             Delete
@@ -1305,6 +1310,34 @@ const UI = {
         <div class="form-actions">
           <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
           <button type="submit" class="btn btn-primary">Log Print</button>
+        </div>
+      </form>`;
+  },
+
+  // Admins hand a model to another account (#48). users: the accounts from /api/users.
+  changeOwnerForm(model = {}, users = []) {
+    const current = (users || []).find(u => Number(u.id) === Number(model.user_id));
+    const currentText = current
+      ? `It belongs to <strong>${this.escapeHtml(current.username)}</strong> now.`
+      : 'It has no owner now, so only admins can change it.';
+    const options = (users || []).map(u =>
+      `<option value="${Number(u.id)}" ${current && Number(u.id) === Number(current.id) ? 'selected' : ''}>${this.escapeHtml(u.username)}${u.role === 'viewer' ? ' (viewer, can\'t change models)' : ''}</option>`
+    ).join('');
+    return `
+      <form id="change-owner-form" onsubmit="App.handleChangeOwner(event, ${Number(model.id)})">
+        <div style="margin-bottom:16px;color:var(--text-secondary);font-size:.875rem">
+          Only the account that owns a model, and admins, can change it. ${currentText}
+        </div>
+        <div class="form-group">
+          <label class="form-label">New owner</label>
+          <select class="form-select" name="user_id" required>
+            ${current ? '' : '<option value="" selected disabled>Choose an account</option>'}
+            ${options}
+          </select>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Change Owner</button>
         </div>
       </form>`;
   },
@@ -2969,6 +3002,17 @@ const UI = {
           </div>
         </form>
       </div>`;
+  },
+
+  // Can the signed-in user change this model? The edit lock (#48), the same rule as
+  // canEditModel in server/middleware/auth.js: admins change any model, an uploader
+  // only the models their account added. A model with no owner is admin-only.
+  canEditModel(model) {
+    const u = App.currentUser;
+    if (!u || !model) return false;
+    if (u.role === 'admin') return true;
+    if (u.role === 'viewer') return false;
+    return model.user_id != null && u.id != null && Number(model.user_id) === Number(u.id);
   },
 
   // Can the signed-in user change this collection? Only its owner or an admin.

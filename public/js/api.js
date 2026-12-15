@@ -233,6 +233,13 @@ const API = {
       body: JSON.stringify({ up_axis: upAxis })
     });
   },
+  // Admins only (#48): hands a model to another account.
+  changeModelOwner(modelId, userId) {
+    return this.request(`/api/models/${modelId}/owner`, {
+      method: 'PUT',
+      body: JSON.stringify({ user_id: userId })
+    });
+  },
   setPreviewFile(modelId, fileId) {
     return this.request(`/api/models/${modelId}/preview-file`, {
       method: 'PUT',

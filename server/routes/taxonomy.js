@@ -3,7 +3,7 @@ const router = express.Router();
 const crypto = require('crypto');
 
 const { get, all, run } = require('../database');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, canEditModel } = require('../middleware/auth');
 const { safeInt } = require('../middleware/security');
 const { getFileUrl, mtlFilesForObj, gltfFilesFor, upAxisOf } = require('../utils/modelHelpers');
 const store = require('../utils/store');
@@ -129,9 +129,7 @@ router.post('/shares', authenticate, (req, res) => {
 
     const model = get('SELECT id, user_id FROM models WHERE id=?', [modelId]);
     if (!model) return res.status(404).json({ error: 'Model not found' });
-    if (req.user.role !== 'admin' && model.user_id !== req.user.id) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+    if (!canEditModel(req.user, model)) return res.status(403).json({ error: 'Forbidden' });
 
     const slug = crypto.randomBytes(6).toString('hex');
     const days = (expires_days !== undefined && expires_days !== null && expires_days !== '') 
@@ -179,6 +177,8 @@ router.delete('/prints/:id', authenticate, (req, res) => {
   try {
     const p = get('SELECT * FROM print_history WHERE id=?', [Number(req.params.id)]);
     if (!p) return res.status(404).json({ error: 'Not found' });
+    // The model page only offers this to whoever may change the model (#48).
+    if (!canEditModel(req.user, get('SELECT user_id FROM models WHERE id=?', [p.model_id]))) return res.status(403).json({ error: 'Forbidden' });
     run('DELETE FROM print_history WHERE id=?', [p.id]);
     run("UPDATE models SET updated_at=datetime('now') WHERE id=?", [p.model_id]);
     res.json({ success: true });

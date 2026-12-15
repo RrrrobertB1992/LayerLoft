@@ -8,19 +8,15 @@ const express = require('express');
 const router = express.Router();
 
 const { get, run } = require('../database');
-const { authenticate, requireAdmin } = require('../middleware/auth');
+const { authenticate, requireAdmin, canEditModel } = require('../middleware/auth');
 const aiSuggestions = require('../utils/aiSuggestions');
 const logger = require('../utils/logger');
-
-function canEdit(user, model) {
-  return Boolean(user && (user.role === 'admin' || (user.role !== 'viewer' && model.user_id && model.user_id === user.id)));
-}
 
 /** Loads the model of :id and checks that the user may change it. */
 function editableModel(req, res) {
   const model = get('SELECT * FROM models WHERE id = ?', [Number(req.params.id)]);
   if (!model) { res.status(404).json({ error: 'Model not found' }); return null; }
-  if (!canEdit(req.user, model)) { res.status(403).json({ error: 'Forbidden' }); return null; }
+  if (!canEditModel(req.user, model)) { res.status(403).json({ error: 'Forbidden' }); return null; }
   return model;
 }
 

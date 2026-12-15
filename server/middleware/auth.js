@@ -1,6 +1,8 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { get, run } = require('../database');
+// The edit lock (#48), kept in a file of its own with no other code, so the tests can load it.
+const { canEditModel } = require('../utils/editLock');
 
 let cachedSecret = null;
 
@@ -104,6 +106,7 @@ function requireUploader(req, res, next) {
 }
 
 module.exports = {
+  canEditModel,
   userFromToken,
   authenticate,
   requireAdmin,
