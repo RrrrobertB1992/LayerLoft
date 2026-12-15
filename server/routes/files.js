@@ -10,7 +10,8 @@ const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny } = require('../middleware/security');
-const { getSettingBool, getZipEntryBuffer, removeOwnUpload, upAxisOf, clearSnapshotThumbnail } = require('../utils/modelHelpers');
+const { getSettingBool, getZipEntryBuffer, removeOwnUpload, upAxisOf, clearSnapshotThumbnail, getFileUrl } = require('../utils/modelHelpers');
+const BedCheck = require('../../public/js/bed-check.js');
 const { viewableModelCondition } = require('../utils/modelFilters');
 
 // A model's files follow the same rule as the model page (#113): a model only in
@@ -358,6 +359,8 @@ router.put('/:id/up-axis', authenticate, (req, res) => {
     try { metadata = JSON.parse(file.metadata || '{}') || {}; } catch (e) { metadata = {}; }
     if (typeof metadata !== 'object' || Array.isArray(metadata)) metadata = {};
     if (value === null) delete metadata.upAxis; else metadata.upAxis = value;
+    // The size was measured the old way up; the model page measures it again (#59).
+    delete metadata.size;
     // Saved as {} rather than NULL when empty, so meta.json drops an old upAxis too.
     run('UPDATE files SET metadata=? WHERE id=?', [JSON.stringify(metadata), file.id]);
 
@@ -366,6 +369,73 @@ router.put('/:id/up-axis', authenticate, (req, res) => {
     if (file.model_hash) require('../utils/store').syncMetaFromDb(file.model_id);
     res.json({ up_axis: upAxisOf(file.id), thumbnail_cleared });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to save the up axis' }); }
+});
+
+// ─── GET /api/files/unmeasured ────────────────────────────────────────────────
+// The bed check (#59): 3D files this account may change that have no size yet, so
+// the Models page's "Measure now" button can measure them in the browser. At most
+// `limit` files (up to 200) come back; total says how many there are.
+router.get('/unmeasured', authenticate, (req, res) => {
+  try {
+    if (req.user.role === 'viewer') return res.json({ total: 0, files: [] });
+    const types = BedCheck.SIZED_TYPES.map(() => '?').join(',');
+    const conds = [
+      'm.parent_id IS NULL',
+      `lower(f.file_type) IN (${types})`,
+      "json_extract(CASE WHEN json_valid(f.metadata) THEN f.metadata ELSE '{}' END, '$.size') IS NULL"
+    ];
+    const params = [...BedCheck.SIZED_TYPES];
+    if (req.user.role !== 'admin') {
+      conds.push('(m.user_id IS NULL OR m.user_id = ?)');
+      params.push(req.user.id);
+    }
+    const where = conds.join(' AND ');
+    const total = get(`SELECT COUNT(*) as n FROM files f JOIN models m ON f.model_id = m.id WHERE ${where}`, params).n;
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 200));
+    const rows = all(`SELECT f.* FROM files f JOIN models m ON f.model_id = m.id WHERE ${where} ORDER BY f.id LIMIT ?`, [...params, limit]);
+    res.json({
+      total,
+      files: rows.map(f => ({
+        id: f.id,
+        model_id: f.model_id,
+        file_type: String(f.file_type).toLowerCase(),
+        original_name: f.original_name || f.filename,
+        url: getFileUrl(f),
+        up_axis: upAxisOf(f)
+      }))
+    });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to list the files to measure' }); }
+});
+
+// ─── PUT /api/files/:id/size ──────────────────────────────────────────────────
+// The bed check (#59): a 3D file's size in mm, measured by the model page's viewer
+// the first time it opens, after the file's up axis: { x, y, z } and, for a file with
+// several objects, `largest` (the biggest one). up_axis is the up axis it was measured
+// with, so a size measured before an Upright change isn't saved over the new one.
+// Only the database and the model's meta.json change, never the file itself.
+router.put('/:id/size', authenticate, (req, res) => {
+  try {
+    if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot change models' });
+    const file = get('SELECT f.*, m.user_id as model_owner, m.content_hash as model_hash FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
+    if (!file) return res.status(404).json({ error: 'File not found' });
+    if (req.user.role !== 'admin' && file.model_owner && file.model_owner !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!BedCheck.SIZED_TYPES.includes(file.file_type)) return res.status(400).json({ error: 'Only a 3D model file has a size' });
+    const body = req.body || {};
+    const size = BedCheck.cleanSize(body);
+    if (!size) return res.status(400).json({ error: 'The size needs x, y and z in mm, each above 0' });
+    if (body.largest !== undefined && body.largest !== null && !size.largest) return res.status(400).json({ error: 'The largest object needs x, y and z in mm, each above 0' });
+    const measuredUp = body.up_axis === undefined ? null : body.up_axis;
+    if (measuredUp !== 'y' && measuredUp !== 'z' && measuredUp !== null) return res.status(400).json({ error: "up_axis must be 'y', 'z' or null" });
+    if (measuredUp !== upAxisOf(file)) return res.status(409).json({ error: 'The file was turned upright another way since it was measured' });
+
+    let metadata = {};
+    try { metadata = JSON.parse(file.metadata || '{}') || {}; } catch (e) { metadata = {}; }
+    if (typeof metadata !== 'object' || Array.isArray(metadata)) metadata = {};
+    metadata.size = size;
+    run('UPDATE files SET metadata=? WHERE id=?', [JSON.stringify(metadata), file.id]);
+    if (file.model_hash) require('../utils/store').syncMetaFromDb(file.model_id);
+    res.json({ size });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to save the size' }); }
 });
 
 // ─── POST /api/files/:id/send-to-printer ──────────────────────────────────────

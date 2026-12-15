@@ -300,8 +300,11 @@ async function runStaticAndUiChecks() {
   // AI tag suggestions (#60) add their own API calls, templates and handlers.
   const aiCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/ai-tags.js'), 'utf8');
 
+  // The bed check (#59), shared with the server.
+  const bedCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/bed-check.js'), 'utf8');
+
   vm.createContext(sandbox);
-  vm.runInContext(`${apiCode}\n${compCode}\n${appCode}\n${aiCode}\nthis.__API = API; this.__UI = UI; this.__App = App;`, sandbox);
+  vm.runInContext(`${apiCode}\n${bedCode}\n${compCode}\n${appCode}\n${aiCode}\nthis.__API = API; this.__UI = UI; this.__App = App;`, sandbox);
 
   const { __API: API, __UI: UI, __App: App } = sandbox;
   App.currentUser = { id: 1, username: 'admin', email: 'admin@example.com', role: 'admin' };
@@ -560,6 +563,41 @@ async function runStaticAndUiChecks() {
       App.currentUser = savedUser;
       App.cache = savedCache;
       App.smartDraft = savedDraft;
+    }
+  });
+
+  await check('Bed check (#59): the Printer Fit panel, the "Fits on" filter and the smart rule', () => {
+    const savedCache = App.cache;
+    try {
+      const printers = [{ id: 'p1', name: 'Snap <U1>', bed_width: 270, bed_depth: 270, bed_height: 270 }, { id: 'p2', name: 'Mini', bed_width: 180, bed_depth: 180, bed_height: 180 }];
+      App.cache = { ...(App.cache || {}), printers };
+      const files = [
+        { id: 1, file_type: 'stl', original_name: 'big<part>.stl', size: { x: 200, y: 100, z: 50 } },
+        { id: 2, file_type: '3mf', original_name: 'plate.3mf', size: { x: 300, y: 200, z: 20, largest: { x: 100, y: 90, z: 20 } } },
+        { id: 3, file_type: 'obj', original_name: 'tall.obj', size: null },
+        { id: 4, file_type: 'image', original_name: 'photo.png' }
+      ];
+      const panel = UI.bedCheckPanel(files, printers, { measuring: [3] });
+      assert(panel.includes('Printer Fit') && panel.includes('big&lt;part&gt;.stl') && panel.includes('Snap &lt;U1&gt;') && !panel.includes('Snap <U1>'), 'Expected the panel with escaped names');
+      assert(panel.includes('200.0 × 100.0 × 50.0 mm') && /Doesn't fit on <strong>Mini<\/strong>: too big for the bed/.test(panel), 'Expected the size and a printer it is too big for');
+      assert(/Fits on <strong>Mini<\/strong>, but not all at once: print the objects in batches/.test(panel) && panel.includes('largest object 100.0 × 90.0 × 20.0 mm'), 'Expected the batches message for a plate whose largest object fits');
+      assert(/Fits on <strong>Snap &lt;U1&gt;<\/strong><\/li>/.test(panel), 'Expected a plain fit on the big printer');
+      assert(panel.includes('Measuring…') && !panel.includes('photo.png'), 'Expected a file being measured, and no picture');
+      assert(UI.bedCheckPanel(files, [], {}) === '' && UI.bedCheckPanel([files[3]], printers, {}) === '', 'Expected no panel without printers (for non-admins) or 3D files');
+      assert(UI.bedCheckPanel(files, [], { isAdmin: true }).includes('Settings &gt; 3D Printers'), 'Expected an admin to be told where to add bed sizes');
+
+      const toolbar = UI.toolbar([], [], [], 'all');
+      assert(toolbar.includes('id="filter-fits"') && toolbar.includes('<option value="p1" >Fits on Snap &lt;U1&gt;</option>'), 'Expected the "Fits on" filter with the printers');
+      assert(UI.fitsFilterSelect('gone').includes('Fits on (removed printer)'), 'A removed printer in the address should still show');
+      App.cache = { ...App.cache, printers: [] };
+      assert(!UI.toolbar([], [], [], 'all').includes('filter-fits'), 'No "Fits on" filter without printers that have a bed size');
+      App.cache = { ...App.cache, printers };
+      const rule = UI.smartRuleRow({ field: 'fitsOn', op: 'is', value: 'p2' }, 0);
+      assert(/<option value="p2" selected>Mini<\/option>/.test(rule), 'Expected the smart rule to offer the printers');
+      assert(UI.smartRulesSummary({ match: 'all', rules: [{ field: 'fitsOn', op: 'is', value: 'p1' }, { field: 'fitsOn', op: 'is', value: 'x' }] }) === 'All of: Fits on printer is Snap <U1>; Fits on printer is (removed printer)', 'Unexpected smart rule summary');
+      assert(App.defaultSmartValue('printer') === 'p1', 'A new "Fits on printer" rule should start with the first printer');
+    } finally {
+      App.cache = savedCache;
     }
   });
 
@@ -2353,6 +2391,64 @@ async function runHashLibraryTests() {
       assert(left.length === 2 && left.includes(path.basename(shot2.data.thumbnail)) && left.includes('thumb_1700000000000_keep01.png'), `Expected the new picture and the slicer picture only, got ${left.join(', ')}`);
     });
 
+    await check('Bed check (#59): a 3D file\'s size is saved (database and meta.json, the file untouched), and "Fits on" finds the models that fit', async () => {
+      const stlText = 'solid bed\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 100 0 0\nvertex 0 50 30\nendloop\nendfacet\nendsolid bed\n';
+      const res = await importFiles([['Bed/bed-part.stl', stlText]], { name: 'Bed Check Part' });
+      assert(res.data.status === 'imported', JSON.stringify(res.data));
+      const id = res.data.model_id;
+      const dir = hashDir(res.data.hash);
+      const stlRow = (await api(`/api/models/${id}`)).data.files.find(f => f.file_type === 'stl');
+      assert(stlRow && stlRow.size === null, `A new 3D file should have no size yet, got ${JSON.stringify(stlRow && stlRow.size)}`);
+
+      const saved = await api(`/api/files/${stlRow.id}/size`, { method: 'PUT', body: { x: 100, y: 50, z: 30.004, up_axis: null } });
+      assert(saved.status === 200 && JSON.stringify(saved.data.size) === JSON.stringify({ x: 100, y: 50, z: 30 }), `Saving the size failed: ${saved.status} ${JSON.stringify(saved.data)}`);
+      assert(JSON.stringify((await api(`/api/models/${id}`)).data.files.find(f => f.id === stlRow.id).size) === JSON.stringify({ x: 100, y: 50, z: 30 }), 'The model page should show the saved size');
+      const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+      const entry = meta.files.find(f => f.path === 'files/Bed/bed-part.stl');
+      assert(entry && entry.metadata && entry.metadata.size && entry.metadata.size.x === 100, `meta.json should keep the size, got ${JSON.stringify(entry)}`);
+      assert(fs.readFileSync(path.join(dir, 'files/Bed/bed-part.stl'), 'utf8') === stlText, 'The STL file itself must not change');
+
+      // Measured the other way up than the file is set: not saved.
+      assert((await api(`/api/files/${stlRow.id}/size`, { method: 'PUT', body: { x: 1, y: 1, z: 1, up_axis: 'y' } })).status === 409, 'A size measured with another up axis should be refused');
+      assert((await api(`/api/files/${stlRow.id}/size`, { method: 'PUT', body: { x: 0, y: 1, z: 1 } })).status === 400, 'A size of 0 should be refused');
+      assert((await api(`/api/files/${stlRow.id}/size`, { method: 'PUT', body: { x: 1, y: 1, z: 1, largest: { x: 'a' } } })).status === 400, 'A wrong largest object should be refused');
+      const png = (await api(`/api/models/${coneId}`)).data.files.find(f => f.file_type === 'image');
+      assert((await api(`/api/files/${png.id}/size`, { method: 'PUT', body: { x: 1, y: 1, z: 1 } })).status === 400, 'A picture has no size');
+      const anon = await fetch(`${base}/api/files/${stlRow.id}/size`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ x: 1, y: 1, z: 1 }) });
+      assert(anon.status === 401, `A guest should not save a size, got ${anon.status}`);
+
+      const before = (await api('/api/settings/system')).data.printers || '[]';
+      try {
+        const printers = [
+          { id: 'p-small', name: 'Small', bed_width: 80, bed_depth: 80, bed_height: 80 },
+          { id: 'p-turn', name: 'Narrow <b>', bed_width: 60, bed_depth: 120, bed_height: 40, url: 'http://127.0.0.1:9', api_key: 'secret-key' },
+          { id: 'p-nobed', name: 'No bed', url: 'http://127.0.0.1:9' }
+        ];
+        assert((await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(printers) } })).status === 200, 'Saving the printers failed');
+        const beds = await fetch(`${base}/api/printers`).then(r => r.json());
+        assert(beds.length === 3 && beds[1].name === 'Narrow <b>' && beds[1].bed_width === 60 && beds[1].has_connection === true && beds[2].bed_width === null, `Unexpected printer list: ${JSON.stringify(beds)}`);
+        assert(!JSON.stringify(beds).includes('secret-key') && !JSON.stringify(beds).includes('127.0.0.1'), 'The printer list must not show the Moonraker address or API key');
+
+        const fitIds = async printerId => (await api(`/api/models?limit=500&fits=${encodeURIComponent(printerId)}`)).data.models.map(m => m.id);
+        // 100 × 50 × 30 fits the 60 × 120 bed turned 90°, but not the 80 × 80 one.
+        assert((await fitIds('p-turn')).includes(id), 'The part should fit the narrow printer turned 90°');
+        assert(!(await fitIds('p-small')).includes(id), 'The part is too big for the small printer');
+        assert(!(await fitIds('p-nobed')).includes(id) && (await fitIds('p-gone')).length === 0, 'A printer with no bed size, or one that is gone, fits nothing');
+        assert(!(await fitIds('p-turn')).includes(coneId), 'A model whose files are not measured yet should not be listed');
+
+        const unmeasured = (await api('/api/files/unmeasured')).data;
+        assert(unmeasured.total >= 1 && !unmeasured.files.some(f => f.id === stlRow.id) && unmeasured.files.every(f => f.url && ['stl', '3mf', 'obj', 'step'].includes(f.file_type)), `Unexpected files to measure: ${JSON.stringify(unmeasured).slice(0, 300)}`);
+
+        // Turned the other way up: measured again, so it's no longer listed until then.
+        assert((await api(`/api/files/${stlRow.id}/up-axis`, { method: 'PUT', body: { up_axis: 'y' } })).status === 200, 'Setting Y-up failed');
+        assert((await api(`/api/models/${id}`)).data.files.find(f => f.id === stlRow.id).size === null, 'Changing the up axis should clear the size');
+        assert(!(await fitIds('p-turn')).includes(id), 'A file waiting to be measured again should not count as fitting');
+        assert((await api('/api/files/unmeasured')).data.files.some(f => f.id === stlRow.id && f.up_axis === 'y'), 'The file should be listed to measure again, with its up axis');
+      } finally {
+        await api('/api/settings/system', { method: 'POST', body: { printers: before } });
+      }
+    });
+
     await check('Shared page: an OBJ comes with its .mtl colors and its up axis, readable with the share link', async () => {
       const objText = 'mtllib kite.mtl\nusemtl red\nv 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n';
       const res = await importFiles([['Kite/kite.obj', objText], ['Kite/kite.mtl', 'newmtl red\nKd 1 0 0\n']], { name: 'Shared Kite' });
@@ -3029,6 +3125,79 @@ async function runHashLibraryTests() {
 }
 
 // ─── SMART COLLECTIONS (#53) ────────────────────────────────────────────────
+
+async function runBedCheckTests() {
+  console.log('\n\x1b[1m[Bed check] Which printers a model fits on (#59)\x1b[0m');
+  const BedCheck = require('../public/js/bed-check.js');
+  const initSqlJs = require('sql.js');
+  const SQL = await initSqlJs();
+  const { runMigrations, MIGRATIONS } = require('../server/migrations');
+  const { fitsOnBed } = require('../server/utils/modelFilters');
+  const { validateSmartRules, SmartRulesError } = require('../server/utils/smartRules');
+
+  await check('Bed check: the whole plate, turned 90°, too tall, too big, and the largest object printed in batches', () => {
+    const mk4 = { bed_width: 250, bed_depth: 210, bed_height: 220 };
+    const fit = (size, printer) => JSON.stringify(BedCheck.fileFit(size, printer));
+    assert(fit({ x: 250, y: 210, z: 220 }, mk4) === '{"status":"fits","rotated":false}', 'A part the size of the bed fits');
+    assert(fit({ x: 250.004, y: 100, z: 10 }, mk4) === '{"status":"fits","rotated":false}', 'Rounding in the measurement should not make a part miss');
+    assert(fit({ x: 200, y: 240, z: 10 }, mk4) === '{"status":"fits","rotated":true}', 'A part that fits turned 90° should say so');
+    assert(fit({ x: 100, y: 100, z: 221 }, mk4) === '{"status":"tooTall","rotated":false}', 'A part taller than the printer is too tall');
+    assert(fit({ x: 260, y: 100, z: 10 }, mk4) === '{"status":"tooBig","rotated":false}', 'A part wider than the bed either way is too big');
+    assert(fit({ x: 400, y: 300, z: 50, largest: { x: 120, y: 80, z: 50 } }, mk4) === '{"status":"batches","rotated":false}', 'A plate whose largest object fits is printed in batches');
+    assert(fit({ x: 400, y: 300, z: 50, largest: { x: 300, y: 80, z: 50 } }, mk4) === '{"status":"tooBig","rotated":false}', 'A plate whose largest object is too big does not fit');
+    assert(fit({ x: 10, y: 10, z: 10 }, { bed_width: 100 }) === '{"status":"unknown","rotated":false}', 'A printer with no full bed size cannot be checked');
+    assert(fit(null, mk4) === '{"status":"unknown","rotated":false}', 'A file with no size cannot be checked');
+    assert(BedCheck.cleanSize({ x: -1, y: 2, z: 3 }) === null && BedCheck.cleanSize({ x: '5', y: 2, z: 3, largest: { x: 0 } }).largest === undefined, 'Sizes must be numbers above 0');
+    const files = [{ file_type: 'stl', size: { x: 10, y: 10, z: 10 } }, { file_type: 'png' }];
+    assert(BedCheck.modelFit(files, mk4) === 'fits', 'A picture has no size and does not count');
+    assert(BedCheck.modelFit([...files, { file_type: '3mf', size: null }], mk4) === 'unknown', 'A 3D file not measured yet leaves the model unknown');
+    assert(BedCheck.modelFit([...files, { file_type: 'obj', size: { x: 300, y: 10, z: 10 } }], mk4) === 'no', 'One 3D file that does not fit means the model does not');
+    assert(BedCheck.sizeText({ x: 120, y: 80.25, z: 45 }) === '120.0 × 80.3 × 45.0 mm', BedCheck.sizeText({ x: 120, y: 80.25, z: 45 }));
+  });
+
+  await check('Bed check: the "Fits on" filter and smart rule find exactly the models the model page says fit', () => {
+    const createTables = fs.readFileSync(path.join(ROOT_DIR, 'server/database.js'), 'utf8').match(/CREATE TABLE IF NOT EXISTS[\s\S]*?\n\s*\)/g);
+    const db = new SQL.Database();
+    for (const stmt of createTables) db.run(stmt);
+    runMigrations(db, { migrations: MIGRATIONS });
+    const models = [
+      [{ type: 'stl', size: { x: 100, y: 50, z: 30 } }],
+      [{ type: 'stl', size: { x: 50, y: 100, z: 30 } }, { type: 'image' }],
+      [{ type: '3mf', size: { x: 400, y: 300, z: 30, largest: { x: 90, y: 90, z: 30 } } }],
+      [{ type: '3mf', size: { x: 400, y: 300, z: 30, largest: { x: 200, y: 90, z: 30 } } }],
+      [{ type: 'obj', size: { x: 10, y: 10, z: 250 } }],
+      [{ type: 'stl', size: { x: 10, y: 10, z: 10 } }, { type: 'step', size: null }],
+      [{ type: 'stl', size: { x: 10, y: 10, z: 10 } }, { type: 'STL', size: { x: 10, y: 10, z: 10 }, meta: 'not json' }],
+      [{ type: 'image' }],
+      [{ type: 'gcode' }, { type: 'stl', size: { x: 120, y: 120, z: 120 } }]
+    ];
+    const beds = [{ x: 120, y: 120, z: 120 }, { x: 100, y: 60, z: 40 }, { x: 60, y: 100, z: 250 }, { x: 400, y: 300, z: 300 }];
+    models.forEach((files, i) => {
+      db.run('INSERT INTO models (name) VALUES (?)', [`M${i}`]);
+      const id = i + 1;
+      files.forEach(f => db.run('INSERT INTO files (model_id, filename, original_name, file_type, metadata) VALUES (?, ?, ?, ?, ?)', [id, 'f', 'f', f.type, f.meta || JSON.stringify(f.size ? { size: f.size, upAxis: 'z' } : {})]));
+    });
+    for (const bed of beds) {
+      const printer = { bed_width: bed.x, bed_depth: bed.y, bed_height: bed.z };
+      const expected = models.map((files, i) => {
+        const list = files.map(f => ({ file_type: f.type.toLowerCase(), size: f.meta ? null : f.size }));
+        return BedCheck.modelFit(list, printer) === 'fits' ? i + 1 : null;
+      }).filter(Boolean);
+      const cond = fitsOnBed(bed);
+      const res = db.exec(`SELECT m.id FROM models m WHERE ${cond.sql} ORDER BY m.id`, cond.params);
+      const got = res.length ? res[0].values.map(r => r[0]) : [];
+      assert(JSON.stringify(got) === JSON.stringify(expected), `Bed ${JSON.stringify(bed)}: the filter found [${got}], the model page says [${expected}]`);
+    }
+
+    const ok = validateSmartRules({ match: 'all', rules: [{ field: 'fitsOn', op: 'is', value: '1734300000000' }] });
+    assert(ok.rules[0].value === '1734300000000', 'A printer id should be kept as text');
+    for (const value of ['', 'a b', "x'; DROP TABLE models; --", 5.5, null, 'x'.repeat(41)]) {
+      let refused = false;
+      try { validateSmartRules({ rules: [{ field: 'fitsOn', op: 'is', value }] }); } catch (e) { refused = e instanceof SmartRulesError; }
+      assert(refused, `A printer value of ${JSON.stringify(value)} should be refused`);
+    }
+  });
+}
 
 async function runSmartCollectionTests() {
   console.log('\n\x1b[1m[Smart collections] Rules, migration 7 and the collection routes\x1b[0m');
@@ -6269,6 +6438,7 @@ async function runAiTests() {
   await runModelSiteTests();
   await runUpdateScriptTests();
   await runSmartCollectionTests();
+  await runBedCheckTests();
   const elapsed = ((Date.now() - start) / 1000).toFixed(2);
 
   console.log(`\n\x1b[1mSummary:\x1b[0m \x1b[32m${passed} passed\x1b[0m, \x1b[31m${failed} failed\x1b[0m (${elapsed}s)`);

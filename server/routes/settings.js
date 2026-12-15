@@ -281,6 +281,37 @@ router.post('/settings/system', authenticate, (req, res) => {
   }
 });
 
+// ─── PRINTER BEDS ───────────────────────────────────────────────────────────
+// The saved printers' names and bed sizes, for the bed check on the model page and
+// the "Fits on" filter (#59). Anyone who can see the models may read it; the
+// Moonraker address and API key stay in the admin-only settings. Empty when the
+// Printers module is turned off.
+router.get('/printers', (req, res) => {
+  try {
+    const toggle = get("SELECT value FROM system_settings WHERE key = 'enable_printers'");
+    if (toggle && !(toggle.value === 'true' || toggle.value === '1')) return res.json([]);
+    const row = get("SELECT value FROM system_settings WHERE key = 'printers'");
+    let printers = [];
+    try { printers = JSON.parse((row && row.value) || '[]'); } catch (e) { printers = []; }
+    if (!Array.isArray(printers)) printers = [];
+    const BedCheck = require('../../public/js/bed-check.js');
+    res.json(printers.filter(p => p && p.id != null).map(p => {
+      const bed = BedCheck.bedOf(p);
+      return {
+        id: String(p.id),
+        name: String(p.name || 'Printer'),
+        bed_width: bed ? bed.x : null,
+        bed_depth: bed ? bed.y : null,
+        bed_height: bed ? bed.z : null,
+        has_connection: Boolean(p.url)
+      };
+    }));
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Failed to read the printers' });
+  }
+});
+
 // ─── BLOCKED IPS ────────────────────────────────────────────────────────────
 router.get('/system/blocked-ips', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });

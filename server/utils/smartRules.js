@@ -30,7 +30,7 @@ const BYTES_PER_MB = 1024 * 1024;
 /**
  * The fields a rule can use, each with its operators. `value` says what the value
  * must be: id (a whole number above 0), text, fileType, megabytes, days, date,
- * boolean, or none (the operator takes no value).
+ * boolean, printer (a saved printer's id), or none (the operator takes no value).
  */
 const FIELDS = {
   category: {
@@ -83,6 +83,10 @@ const FIELDS = {
   },
   printed: {
     is: { value: 'boolean', sql: v => (v ? FILTERS.printed() : FILTERS.notPrinted()) }
+  },
+  // The bed check (#59): models that fit one of the saved printers.
+  fitsOn: {
+    is: { value: 'printer', sql: v => FILTERS.fitsOnPrinter(v) }
   },
   // The whole text of the Models page search box, typed filters (tag:, cat:...) included,
   // read exactly as the search reads it. "Save search as smart collection" uses it.
@@ -142,6 +146,11 @@ function cleanValue(kind, value, what) {
       const d = typeof value === 'string' ? value.trim() : '';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(`${d}T00:00:00Z`))) refuse(`${what} needs a date (YYYY-MM-DD)`);
       return d;
+    }
+    case 'printer': {
+      const id = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) refuse(`${what} needs a printer from the list`);
+      return id;
     }
     case 'boolean':
       if (value === true || value === 'true') return true;

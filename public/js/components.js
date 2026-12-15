@@ -1064,6 +1064,7 @@ const UI = {
         <div>
           ${gcodeHtml}
           ${threeMfInfoHtml}
+          <div class="glass-panel" id="bed-check-panel" style="margin-bottom:16px;display:none"></div>
           <div class="glass-panel">
             <div class="panel-header">
               <div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print History</div>
@@ -1382,6 +1383,7 @@ const UI = {
           <option value="true">Printed</option>
           <option value="false">Not Printed</option>
         </select>
+        ${this.fitsFilterSelect()}
         <select class="filter-select" id="filter-sort" onchange="App.handleFilter()">
           <option value="updated">Last Updated</option>
           <option value="created">Date Created</option>
@@ -3020,6 +3022,67 @@ const UI = {
       </form>`;
   },
 
+  /**
+   * The model page's "Printer Fit" panel (#59): for each 3D file, which printers it
+   * fits on. files are the model's files with their `size` (null until measured),
+   * printers the printers with a bed size. measuring: ids of files being measured now;
+   * failed: ids of files that could not be measured. Returns '' when there is nothing to show.
+   */
+  bedCheckPanel(files, printers, { measuring = [], failed = [], isAdmin = false } = {}) {
+    const sized = (typeof BedCheck !== 'undefined' ? BedCheck.sizedFiles(files) : []).slice(0, 20);
+    if (!sized.length) return '';
+    if (!printers.length && !isAdmin) return '';
+    const icon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 14V8l5-4 5 4v6"/></svg>';
+    const header = `<div class="panel-header"><div class="panel-title">${icon}Printer Fit</div></div>`;
+    if (!printers.length) {
+      return `${header}<div class="panel-body"><p class="bed-check-empty" style="margin:0;color:var(--text-muted);font-size:.85rem">Add your printers' bed sizes in Settings &gt; 3D Printers to see which ones this model fits on.</p></div>`;
+    }
+    const line = (file, p) => {
+      const fit = BedCheck.fileFit(file.size, p);
+      const name = this.esc(p.name);
+      if (fit.status === 'fits') return `<li class="bed-fit bed-fit-yes" data-printer-id="${this.esc(p.id)}"><span style="color:var(--accent-green,#10b981)">✓</span> Fits on <strong>${name}</strong>${fit.rotated ? ', turned 90° on the bed' : ''}</li>`;
+      if (fit.status === 'batches') return `<li class="bed-fit bed-fit-batches" data-printer-id="${this.esc(p.id)}"><span style="color:var(--accent-yellow,#fbbf24)">◐</span> Fits on <strong>${name}</strong>, but not all at once: print the objects in batches${fit.rotated ? ' (the largest one turned 90°)' : ''}</li>`;
+      const why = fit.status === 'tooTall' ? 'too tall' : 'too big for the bed';
+      return `<li class="bed-fit bed-fit-no" data-printer-id="${this.esc(p.id)}"><span style="color:var(--accent-red,#ef4444)">✕</span> Doesn't fit on <strong>${name}</strong>: ${why}</li>`;
+    };
+    const blocks = sized.map(f => {
+      const name = this.esc(f.original_name || f.filename || 'File');
+      let body;
+      if (f.size && BedCheck.cleanSize(f.size)) {
+        const box = BedCheck.cleanSize(f.size);
+        const largest = box.largest ? `, largest object ${BedCheck.sizeText(box.largest)}` : '';
+        body = `<div class="bed-check-size" style="font-size:.8rem;color:var(--text-muted)">${BedCheck.sizeText(box)}${largest}</div>
+          <ul style="list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:.85rem">${printers.map(p => line(f, p)).join('')}</ul>`;
+      } else if (failed.includes(f.id)) {
+        body = '<div class="bed-check-size" style="font-size:.8rem;color:var(--text-muted)">Could not measure this file.</div>';
+      } else if (measuring.includes(f.id)) {
+        body = '<div class="bed-check-size" style="font-size:.8rem;color:var(--text-muted)">Measuring…</div>';
+      } else {
+        body = '<div class="bed-check-size" style="font-size:.8rem;color:var(--text-muted)">Not measured yet.</div>';
+      }
+      return `<div class="bed-check-file" data-file-id="${Number(f.id)}" style="padding:10px 16px;border-bottom:1px solid var(--border)">
+          <div style="font-weight:600;font-size:.85rem;word-break:break-all">${name}</div>
+          ${body}
+        </div>`;
+    }).join('');
+    return `${header}<div class="panel-body no-pad">${blocks}</div>`;
+  },
+
+  /**
+   * The Models page's "Fits on" filter (#59): the printers with a bed size. Only
+   * shown when there is one. `current` is a printer id from the address, which
+   * still shows when that printer was removed.
+   */
+  fitsFilterSelect(current = '') {
+    const printers = ((typeof App !== 'undefined' && App.cache && App.cache.printers) || []);
+    if (!printers.length && !current) return '';
+    const opts = printers.map(p => `<option value="${this.esc(p.id)}" ${String(p.id) === String(current) ? 'selected' : ''}>Fits on ${this.esc(p.name)}</option>`);
+    if (current && !printers.some(p => String(p.id) === String(current))) opts.unshift(`<option value="${this.esc(current)}" selected>Fits on (removed printer)</option>`);
+    return `<select class="filter-select" id="filter-fits" onchange="App.handleFilter()" title="Models whose 3D files fit a printer's bed" aria-label="Fits on printer">
+          <option value="">Any Printer</option>${opts.join('')}
+        </select>`;
+  },
+
   // ─── Smart collections (#53) ──────────────────────────────────────────────
   // The fields a smart collection's rules can use, with their operators. Each
   // operator is [id, label, value kind]. The server checks the same list.
@@ -3036,6 +3099,7 @@ const UI = {
       { id: 'uploader', label: 'Uploader account', ops: [['is', 'is', 'user'], ['isNot', 'is not', 'user']] },
       { id: 'customField', label: 'Custom field', key: true, ops: [['contains', 'contains', 'text'], ['is', 'is', 'text'], ['isSet', 'is filled in', 'none'], ['isNotSet', 'is empty', 'none']] },
       { id: 'printed', label: 'Has a printed log', ops: [['is', 'is', 'boolean']] },
+      { id: 'fitsOn', label: 'Fits on printer', ops: [['is', 'is', 'printer']] },
       { id: 'search', label: 'Search text', ops: [['matches', 'finds the model', 'text']] }
     ];
   },
@@ -3070,6 +3134,8 @@ const UI = {
       }
       case 'fileType': return `<select ${attrs} onchange="${set}">${options(this.smartFileTypes.map(t => [t, t.toUpperCase()]), value)}</select>`;
       case 'boolean': return `<select ${attrs} onchange="${set}">${options([['true', 'yes'], ['false', 'no']], value)}</select>`;
+      // The printers with a bed size (#59). A printer removed since still shows, so it can be changed.
+      case 'printer': return `<select ${attrs} onchange="${set}">${options((cache.printers || []).map(p => [p.id, p.name]), value, '(removed printer)')}</select>`;
       case 'megabytes': return `<input type="number" min="0" step="any" ${attrs} value="${this.esc(value)}" placeholder="MB" oninput="${set}">`;
       case 'days': return `<input type="number" min="1" step="1" ${attrs} value="${this.esc(value)}" placeholder="days" oninput="${set}">`;
       case 'date': return `<input type="date" ${attrs} value="${this.esc(value)}" onchange="${set}">`;
@@ -3151,6 +3217,10 @@ const UI = {
         value = name === '(deleted)' && !(cache.users || []).length ? `account #${r.value}` : name;
       }
       else if (op[2] === 'boolean') value = r.value ? 'yes' : 'no';
+      else if (op[2] === 'printer') {
+        const printer = (cache.printers || []).find(p => String(p.id) === String(r.value));
+        value = printer ? printer.name : '(removed printer)';
+      }
       const label = field.key ? `${field.label} "${r.key}"` : field.label;
       return `${label} ${op[1]}${op[2] === 'none' ? '' : ` ${value}`}`;
     }).filter(Boolean);

@@ -36,7 +36,7 @@ const BROWSER_GLOBALS = new Set([
   'Float32Array', 'Float64Array', 'ArrayBuffer', 'DataView', 'TextEncoder', 'TextDecoder',
   'XMLHttpRequest', 'WebSocket', 'Worker',
   // LayerLoft frontend globals
-  'API', 'UI', 'App', 'Viewer', 'lucide', 'THREE', 'OcctImportJs', 'bootstrap', 'GCodePreview', 'fflate'
+  'API', 'UI', 'App', 'Viewer', 'BedCheck', 'lucide', 'THREE', 'OcctImportJs', 'bootstrap', 'GCodePreview', 'fflate'
 ]);
 
 class Scope {

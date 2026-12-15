@@ -211,6 +211,16 @@ const API = {
       body: JSON.stringify({ up_axis: upAxis })
     });
   },
+  // The bed check (#59): save a 3D file's measured size, with the up axis it was measured with.
+  setFileSize(fileId, size, upAxis) {
+    return this.request(`/api/files/${fileId}/size`, {
+      method: 'PUT',
+      body: JSON.stringify({ ...size, up_axis: upAxis || null })
+    });
+  },
+  // The saved printers' names and bed sizes, for anyone who can see the models (#59).
+  getPrinterBeds() { return this.request('/api/printers'); },
+  getUnmeasuredFiles() { return this.request('/api/files/unmeasured'); },
   setPreviewFile(modelId, fileId) {
     return this.request(`/api/models/${modelId}/preview-file`, {
       method: 'PUT',

@@ -9,7 +9,8 @@ const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate, requireUploader } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny, safeUrl } = require('../middleware/security');
-const { getFileUrl, getThumbUrl, mtlFilesForObj, upAxisOf, clearSnapshotThumbnail, SNAPSHOT_RE, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
+const { getFileUrl, getThumbUrl, mtlFilesForObj, upAxisOf, sizeOf, clearSnapshotThumbnail, SNAPSHOT_RE, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
+const { SIZED_TYPES: BED_CHECK_TYPES } = require('../../public/js/bed-check.js');
 // AI tag suggestions for new uploads (#60): only kept for the model page, never applied.
 const aiSuggestions = require('../utils/aiSuggestions');
 
@@ -214,7 +215,9 @@ router.get('/:id', (req, res) => {
       // The viewer colors an OBJ from the .mtl file it names.
       ...(f.file_type === 'obj' ? { mtl_files: mtlFilesForObj(f.id) } : {}),
       // The up axis set with the viewer's Upright button, or null for the file type's default.
-      up_axis: upAxisOf(f)
+      up_axis: upAxisOf(f),
+      // The measured size for the bed check (#59), or null until the page measures it.
+      ...(BED_CHECK_TYPES.includes(f.file_type) ? { size: sizeOf(f) } : {})
     }));
     model.prints = all('SELECT ph.*,mat.name as material_name, u.username as printer_name FROM print_history ph LEFT JOIN materials mat ON ph.material_id=mat.id LEFT JOIN users u ON ph.user_id=u.id WHERE ph.model_id=? ORDER BY ph.printed_at DESC', [model.id]);
     model.tags = all('SELECT t.id,t.name FROM tags t JOIN model_tags mt ON mt.tag_id=t.id WHERE mt.model_id=?', [model.id]);

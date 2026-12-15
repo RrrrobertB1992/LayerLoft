@@ -564,6 +564,8 @@ const App = {
       // change that reloads the cache (new, renamed or deleted categories, and the
       // ones automatic sorting adds) without a page reload.
       this.renderSidebarCategories();
+      // The printers' bed sizes, for the bed check and the "Fits on" filter (#59).
+      await this.loadPrinterBeds();
       
       // Only try to fetch users if logged in
       if (this.currentUser) {
@@ -574,6 +576,17 @@ const App = {
         this.loadAiStatus();
       }
     } catch (e) { console.error('Cache load failed:', e); }
+  },
+
+  /** The printers with a bed size, in App.cache.printers (#59). */
+  async loadPrinterBeds() {
+    try {
+      const list = await API.getPrinterBeds();
+      this.cache.printers = (Array.isArray(list) ? list : []).filter(p => typeof BedCheck !== 'undefined' && BedCheck.bedOf(p));
+    } catch (e) {
+      this.cache.printers = this.cache.printers || [];
+    }
+    return this.cache.printers;
   },
 
   async loadViewMode() {
@@ -820,7 +833,7 @@ const App = {
   // ─── Models List ──────────────────────────────────────────────────────
   async renderModels(params = {}) {
     // check if we should show folder view instead (only when no search/category/tag/format filter is active)
-    const hasActiveFilter = !!(params.search || params.category || params.tag || (params.format && params.format !== 'all') || params.user || params.printed || params.project_id);
+    const hasActiveFilter = !!(params.search || params.category || params.tag || (params.format && params.format !== 'all') || params.user || params.printed || params.fits || params.project_id);
     if (this.libraryViewMode === 'folder' && this.isFeatureEnabled('enable_browse') && !hasActiveFilter) {
       return this.renderBrowse(params.path || '');
     }
@@ -835,6 +848,7 @@ const App = {
         <div><h1 class="page-title">Models</h1><p class="page-subtitle">Manage your 3D model library</p></div>
       </div>
       ${toolbar}
+      ${params.fits ? '<div id="fits-note" class="fits-note" style="margin:-4px 0 14px;font-size:.85rem;color:var(--text-muted)"></div>' : ''}
       <div id="models-grid"><div class="model-grid">${'<div class="model-card"><div class="model-card-thumb"><div class="skeleton" style="width:100%;height:100%"></div></div><div class="model-card-body"><div class="skeleton" style="width:70%;height:18px;margin-bottom:8px"></div><div class="skeleton" style="width:40%;height:14px"></div></div></div>'.repeat(6)}</div></div>`;
 
     // Restore filter values
@@ -848,6 +862,12 @@ const App = {
     if (params.tag) document.getElementById('filter-tag').value = params.tag;
     if (params.user) document.getElementById('filter-user').value = params.user;
     if (params.printed) document.getElementById('filter-printed').value = params.printed;
+    if (params.fits) {
+      // A printer removed since the address was made still shows, as "(removed printer)".
+      const fitsSelect = document.getElementById('filter-fits');
+      if (fitsSelect) fitsSelect.outerHTML = UI.fitsFilterSelect(params.fits);
+      else document.getElementById('filter-printed')?.insertAdjacentHTML('afterend', UI.fitsFilterSelect(params.fits));
+    }
     if (params.sort) document.getElementById('filter-sort').value = params.sort;
     if (params.limit) {
       const limitSelect = document.getElementById('filter-limit');
@@ -863,7 +883,75 @@ const App = {
     }
 
     this.updateSaveSearchButton();
+    if (params.fits) this.loadFitsNote(params);
     await this.fetchAndRenderModels(params);
+  },
+
+  /**
+   * The line under the toolbar while "Fits on" is picked (#59): models whose 3D files
+   * aren't measured yet aren't listed, and whoever may change them can measure them now.
+   */
+  async loadFitsNote(params) {
+    const el = document.getElementById('fits-note');
+    if (!el) return;
+    const canMeasure = this.currentUser && this.currentUser.role !== 'viewer';
+    let total = 0;
+    if (canMeasure) {
+      try { total = (await API.getUnmeasuredFiles()).total || 0; } catch (e) { total = 0; }
+    }
+    if (!el.isConnected) return;
+    if (total > 0) {
+      el.innerHTML = `${total === 1 ? '1 3D file hasn\'t' : `${total} 3D files haven't`} been measured yet, so ${total === 1 ? 'its model isn\'t' : 'their models aren\'t'} listed. <button type="button" class="btn btn-secondary btn-xs" id="measure-files-btn" onclick="App.measureUnmeasuredFiles()">Measure now</button>`;
+    } else {
+      el.textContent = canMeasure
+        ? 'Models are listed when all their 3D files fit this printer, whole or in batches.'
+        : 'Models are listed when all their 3D files fit this printer. A file is measured the first time someone who can change its model opens it.';
+    }
+  },
+
+  /** Measures every 3D file that has no size yet, in this browser, then lists the models again (#59). */
+  async measureUnmeasuredFiles() {
+    const el = document.getElementById('fits-note');
+    if (!el || this.measuringFiles || typeof Viewer === 'undefined' || !Viewer.measureFile) return;
+    this.measuringFiles = true;
+    let done = 0;
+    let failed = 0;
+    const tried = new Set();
+    let total = 0;
+    try {
+      for (;;) {
+        const res = await API.getUnmeasuredFiles();
+        const files = res.files;
+        if (!total) total = res.total || 0;
+        const todo = (files || []).filter(f => !tried.has(f.id));
+        if (!todo.length) break;
+        for (const f of todo) {
+          tried.add(f.id);
+          if (!el.isConnected) return;
+          el.textContent = `Measuring ${f.original_name} (${done + failed + 1} of ${Math.max(total, done + failed + 1)})…`;
+          try {
+            const size = BedCheck.cleanSize(await Viewer.measureFile(f));
+            if (!size) throw new Error('No size');
+            await API.setFileSize(f.id, size, f.up_axis);
+            done++;
+          } catch (e) {
+            console.warn(`[Bed check] Could not measure ${f.original_name}: ${e.message}`);
+            failed++;
+          }
+        }
+      }
+    } catch (e) {
+      this.toast(e.message || 'Could not measure the files', 'error');
+    } finally {
+      this.measuringFiles = false;
+    }
+    if (!el.isConnected) return;
+    this.toast(failed ? `Measured ${done} files. ${failed} could not be measured.` : `Measured ${done} ${done === 1 ? 'file' : 'files'}`, failed ? 'error' : 'success');
+    const params = Object.fromEntries(new URLSearchParams((window.location.hash.split('?')[1]) || ''));
+    el.textContent = '';
+    await this.fetchAndRenderModels(params);
+    if (failed) el.textContent = `${failed} ${failed === 1 ? 'file' : 'files'} could not be measured, so ${failed === 1 ? 'its model isn\'t' : 'their models aren\'t'} listed.`;
+    else this.loadFitsNote(params);
   },
 
   // ─── Folder Browser ─────────────────────────────────────────────────
@@ -1461,6 +1549,7 @@ const App = {
     const tag = document.getElementById('filter-tag')?.value;
     const user = document.getElementById('filter-user')?.value;
     const printed = document.getElementById('filter-printed')?.value;
+    const fits = document.getElementById('filter-fits')?.value;
     const sort = document.getElementById('filter-sort')?.value;
     const limit = document.getElementById('filter-limit')?.value;
 
@@ -1476,11 +1565,12 @@ const App = {
     if (this.currentFormatFilter && this.currentFormatFilter !== 'all') params.set('format', this.currentFormatFilter);
     if (user) params.set('user', user);
     if (printed) params.set('printed', printed);
+    if (fits) params.set('fits', fits);
     if (sort && sort !== 'updated') params.set('sort', sort);
     if (limit && limit !== '24') params.set('limit', limit);
     params.set('page', '1');
 
-    const hasActiveFilter = !!(search || category || tag || (this.currentFormatFilter && this.currentFormatFilter !== 'all') || user || printed);
+    const hasActiveFilter = !!(search || category || tag || (this.currentFormatFilter && this.currentFormatFilter !== 'all') || user || printed || fits);
     if (this.libraryViewMode === 'folder' && this.isFeatureEnabled('enable_browse') && !hasActiveFilter) {
       this.browseSort = sort || 'name';
       this.renderBrowse(this.currentBrowsePath);
@@ -1496,6 +1586,7 @@ const App = {
     const tag = document.getElementById('filter-tag')?.value;
     const user = document.getElementById('filter-user')?.value;
     const printed = document.getElementById('filter-printed')?.value;
+    const fits = document.getElementById('filter-fits')?.value;
     const sort = document.getElementById('filter-sort')?.value;
     const limit = document.getElementById('filter-limit')?.value;
 
@@ -1505,6 +1596,7 @@ const App = {
     if (this.currentFormatFilter && this.currentFormatFilter !== 'all') params.set('format', this.currentFormatFilter);
     if (user) params.set('user', user);
     if (printed) params.set('printed', printed);
+    if (fits) params.set('fits', fits);
     if (sort && sort !== 'updated') params.set('sort', sort);
     if (limit && limit !== '24') params.set('limit', limit);
     params.set('page', pageNumber);
@@ -1822,6 +1914,7 @@ const App = {
       if (old) this.closePrinterSocket(old.id);
       this.initPrinters();
       this.toast(old ? 'Printer saved' : 'Printer added');
+      this.loadPrinterBeds();
       this.renderSettings('printers');
     } catch(err) { this.toast(err.message, 'error'); }
   },
@@ -1860,6 +1953,7 @@ const App = {
       this.closePrinterSocket(id);
       this.initPrinters();
       this.toast('Printer removed');
+      this.loadPrinterBeds();
       this.renderSettings('printers', { editPrinterId: keepEditing });
     } catch(err) { this.toast(err.message, 'error'); }
   },
@@ -2554,6 +2648,7 @@ const App = {
     if (kind === 'user') return first(UI.smartRuleUsers());
     if (kind === 'fileType') return UI.smartFileTypes[0];
     if (kind === 'boolean') return 'true';
+    if (kind === 'printer') return first(this.cache.printers);
     return '';
   },
 
@@ -2683,6 +2778,7 @@ const App = {
     const tag = val('filter-tag');
     const user = val('filter-user');
     const printed = val('filter-printed');
+    const fits = val('filter-fits');
     const format = this.currentFormatFilter && this.currentFormatFilter !== 'all' ? this.currentFormatFilter : '';
     if (search) rules.push({ field: 'search', op: 'matches', value: search });
     if (category) rules.push(category === 'uncategorized' ? { field: 'category', op: 'isEmpty' } : { field: 'category', op: 'is', value: category });
@@ -2690,6 +2786,7 @@ const App = {
     if (format) rules.push({ field: 'fileType', op: 'is', value: format });
     if (user) rules.push({ field: 'uploader', op: 'is', value: user });
     if (printed === 'true' || printed === 'false') rules.push({ field: 'printed', op: 'is', value: printed });
+    if (fits) rules.push({ field: 'fitsOn', op: 'is', value: fits });
     return rules;
   },
 
@@ -2903,6 +3000,7 @@ const App = {
 
       // Kept so a file's own Preview button can show it with its colors and up axis.
       this.detailModel = model;
+      this.loadBedCheck(model);
       if (previewCadFile && typeof Viewer !== 'undefined') {
         const stlUrl = `${previewCadFile.url || '/uploads/'+previewCadFile.filename}?t=${Date.now()}`;
         setTimeout(async () => {
@@ -2941,6 +3039,67 @@ const App = {
     } catch (err) {
       this.toast(err.message, 'error');
     }
+  },
+
+  /**
+   * Fills the model page's "Printer Fit" panel (#59). A 3D file with no size yet is
+   * measured here, one at a time, with the viewer's own loaders; the size is saved
+   * when this account may change the model, so the "Fits on" filter and smart rule
+   * find it. Only the size is saved: the file itself is never changed.
+   */
+  async loadBedCheck(model) {
+    const panel = () => document.getElementById('bed-check-panel');
+    if (!panel() || typeof BedCheck === 'undefined') return;
+    const printers = this.cache.printers || await this.loadPrinterBeds();
+    const state = { measuring: [], failed: [], isAdmin: Boolean(this.currentUser && this.currentUser.role === 'admin') };
+    // A newer call (another page, or an Upright change) takes over from this one.
+    const run = this.bedCheckRun = {};
+    const current = () => this.bedCheckRun === run && this.detailModel === model && panel();
+    const draw = () => {
+      const el = panel();
+      if (!current()) return false;
+      const html = UI.bedCheckPanel(model.files || [], printers, state);
+      el.innerHTML = html;
+      el.style.display = html ? 'block' : 'none';
+      return true;
+    };
+    if (!draw() || !printers.length || typeof Viewer === 'undefined' || !Viewer.measureFile) return;
+    const canEdit = this.detailViewerMeta(model, {}).canEdit;
+    const todo = BedCheck.sizedFiles(model.files).filter(f => !BedCheck.cleanSize(f.size)).slice(0, 20);
+    if (!todo.length) return;
+    // Let the 3D viewer load its file first.
+    await new Promise(r => setTimeout(r, 800));
+    for (const file of todo) {
+      if (!current()) return;
+      state.measuring = [file.id];
+      draw();
+      const upAxis = file.up_axis || null;
+      try {
+        const size = await Viewer.measureFile({ url: file.url || `/uploads/${file.filename}`, file_type: file.file_type, up_axis: upAxis, mtl_files: file.mtl_files || [] });
+        if (!current()) return;
+        // Turned upright another way while it was measured: measure it again later.
+        if ((file.up_axis || null) !== upAxis) continue;
+        file.size = BedCheck.cleanSize(size);
+        if (!file.size) throw new Error('No size');
+        if (canEdit) {
+          try {
+            const res = await API.setFileSize(file.id, file.size, upAxis);
+            if (res && res.size) file.size = res.size;
+          } catch (e) { /* shown anyway; measured again next time */ }
+        }
+      } catch (e) {
+        console.warn(`[Bed check] Could not measure ${file.original_name || file.id}: ${e.message}`);
+        state.failed.push(file.id);
+      }
+    }
+    state.measuring = [];
+    draw();
+  },
+
+  /** Measures a file again after its up axis changed (the viewer's Upright button). */
+  refreshBedCheck(file) {
+    if (file) file.size = null;
+    if (this.detailModel && document.getElementById('bed-check-panel')) this.loadBedCheck(this.detailModel);
   },
 
   /** Fills the model page's "3MF Project Info" panel from the 3MF files themselves. */
