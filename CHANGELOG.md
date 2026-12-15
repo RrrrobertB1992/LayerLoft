@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.5 (December 15, 2026): Unraid template workflow removed
+
+- **Unraid template workflow removed ([#125](https://github.com/RrrrobertB1992/LayerLoft/pull/125)):** the GitHub workflow that updated an Unraid template in a separate `unraid-templates` repository each time a release was published came from GyroidVault and pointed at an `unraid-templates` repository that isn't set up for LayerLoft, so it would fail on every release. It is removed; the Docker image is still built and published for each `v*` tag. Adding an Unraid template back is issue [#124](https://github.com/RrrrobertB1992/LayerLoft/issues/124).
+
 ### 4.3.4 (December 15, 2026): New hex nozzle logo
 
 - **New logo ([#123](https://github.com/RrrrobertB1992/LayerLoft/pull/123)):** LayerLoft has its own logo, a hexagon with a printer nozzle printing an L, in place of the GyroidVault key. It shows in the menu, the browser tab, the home screen icon and the welcome windows, and "Loft" next to it in the menu now has the logo's teal to purple gradient. The logo's source is `public/img/logo-icon.svg`. The old GyroidVault pictures in `public/img` that nothing used yet (`logo.png`, `logo-light.png`, `logo-dark.png`, `logo-full-raw.png`, `logo-icon-128.png`, `logo-icon-256.png` and `favicon-32.png`) now hold the new logo too, each at the size its name says (`logo-icon-128.png` and `logo-icon-256.png` were 512 before). `favicon.ico` holds the sizes browsers use for a favicon: 16, 32 and 48 pixels.
