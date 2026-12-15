@@ -373,19 +373,23 @@ const App = {
   async initPrinters() {
     if (!this.currentUser || this.currentUser.role !== 'admin') return;
     try {
-      const config = await API.getSystemSettings();
-      if (!config.printers) return;
-      const printers = JSON.parse(config.printers);
-      if (!printers || printers.length === 0) return;
-      
       const container = document.getElementById('nav-printers-widget');
       if (!container) return;
-      
+      const config = await API.getSystemSettings();
+      let printers = [];
+      try { if (config.printers) printers = JSON.parse(config.printers) || []; } catch(e){}
+      // Only printers with a Moonraker address get a status widget (issue #58).
+      printers = printers.filter(p => p && p.url);
+
       this.printerSockets = this.printerSockets || {};
       this.printerStatus = this.printerStatus || {};
-      
+
+      // Close the connection of a printer that was removed or lost its address.
+      const ids = new Set(printers.map(p => String(p.id)));
+      Object.keys(this.printerSockets).forEach(id => { if (!ids.has(id)) this.closePrinterSocket(id); });
+
       container.innerHTML = printers.map(p => `
-        <div id="printer-widget-${p.id}" class="sidebar-printer-card">
+        <div id="printer-widget-${UI.esc(p.id)}" class="sidebar-printer-card">
           <div class="sidebar-printer-header">
             <span style="display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis">
               <span class="status-dot" style="width:6px;height:6px;border-radius:50%;background:var(--text-muted);display:inline-block;flex-shrink:0"></span>
@@ -398,10 +402,23 @@ const App = {
           </div>
         </div>
       `).join('');
-      
+
       printers.forEach(p => {
-        if (this.printerSockets[p.id]) return;
-        
+        const existing = this.printerSockets[p.id];
+        if (existing) {
+          // Still connected: show it as connected again on the new widget.
+          if (existing.readyState === WebSocket.OPEN) {
+            const widget = document.getElementById(`printer-widget-${p.id}`);
+            if (widget) {
+              const dot = widget.querySelector('.status-dot');
+              if (dot) dot.style.background = 'var(--accent-green)';
+              const temps = widget.querySelector('.sidebar-printer-temps');
+              if (temps) temps.style.display = 'flex';
+            }
+          }
+          return;
+        }
+
         try {
           const wsUrl = new URL('/websocket', p.url);
           wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -469,15 +486,26 @@ const App = {
             if(widget) {
               const dot = widget.querySelector('.status-dot');
               if (dot) dot.style.background = 'var(--error)';
-              widget.querySelector('.printer-temps').style.display = 'none';
+              const temps = widget.querySelector('.sidebar-printer-temps');
+              if (temps) temps.style.display = 'none';
             }
-            delete this.printerSockets[p.id];
+            if (this.printerSockets[p.id] === ws) delete this.printerSockets[p.id];
           };
         } catch(e) {
           console.error('Failed to connect to printer WS', p.url, e);
         }
       });
     } catch(err) { console.error('Failed to init printers', err); }
+  },
+
+  /** Closes a printer's sidebar connection without marking its widget as failed. */
+  closePrinterSocket(id) {
+    const ws = this.printerSockets && this.printerSockets[id];
+    if (!ws) return;
+    ws.onclose = null;
+    ws.onmessage = null;
+    try { ws.close(); } catch(e) {}
+    delete this.printerSockets[id];
   },
 
   async checkUpdates() {
@@ -1749,37 +1777,90 @@ const App = {
     } catch(e) { this.toast(e.message, 'error'); }
   },
 
-    async handleAddPrinter(e) {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const newPrinter = { 
-        id: Date.now().toString(), 
-        name: fd.get('name'), 
-        url: fd.get('url').replace(/\/$/, ''),
-        api_key: fd.get('api_key') || ''
-      };
-    
+  /** The saved printers, from the 'printers' system setting. */
+  async loadPrinters() {
+    const config = await API.getSystemSettings();
+    let printers = [];
+    try { if (config.printers) printers = JSON.parse(config.printers) || []; } catch(e){}
+    return Array.isArray(printers) ? printers : [];
+  },
+
+  // Add a printer, or save the one being edited under its own id (issues #57 and #58).
+  async handleSavePrinter(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const id = fd.get('id') ? String(fd.get('id')) : null;
+    const name = String(fd.get('name') || '').trim();
+    const url = String(fd.get('url') || '').trim().replace(/\/+$/, '');
+    const newKey = String(fd.get('api_key') || '');
+    const sizes = ['bed_width', 'bed_depth', 'bed_height'].map(k => String(fd.get(k) || '').trim());
+    if (!name) return this.toast('Give the printer a name.', 'error');
+    const filled = sizes.filter(v => v !== '').length;
+    if (filled > 0 && filled < 3) return this.toast('Fill in the bed width, depth and max height, or leave all three empty.', 'error');
+    const bed = sizes.map(Number);
+    if (filled === 3 && bed.some(v => !Number.isFinite(v) || v <= 0)) return this.toast('The bed size has to be numbers above 0 mm.', 'error');
+    if (!url && filled === 0) return this.toast('Add a Moonraker URL, a bed size, or both.', 'error');
+
     try {
-      const config = await API.getSystemSettings();
-      let printers = [];
-      try { if (config.printers) printers = JSON.parse(config.printers); } catch(e){}
-      printers.push(newPrinter);
-      await API.saveSystemSettings({ printers: JSON.stringify(printers) });
-      this.toast('Printer added');
+      const printers = await this.loadPrinters();
+      const old = id ? printers.find(p => String(p.id) === id) : null;
+      if (id && !old) return this.toast('That printer was removed. Add it again.', 'error');
+      const printer = old ? { ...old } : { id: Date.now().toString() };
+      printer.name = name;
+      printer.url = url;
+      // An empty key field keeps the saved key, so it never has to be shown again.
+      if (newKey) printer.api_key = newKey;
+      else if (!old || fd.get('remove_api_key') === 'true') printer.api_key = '';
+      if (filled === 3) {
+        [printer.bed_width, printer.bed_depth, printer.bed_height] = bed;
+      } else {
+        delete printer.bed_width; delete printer.bed_depth; delete printer.bed_height;
+      }
+      const next = old ? printers.map(p => (String(p.id) === id ? printer : p)) : [...printers, printer];
+      await API.saveSystemSettings({ printers: JSON.stringify(next) });
+      // Reconnect the edited printer's sidebar widget, in case its address changed.
+      if (old) this.closePrinterSocket(old.id);
+      this.initPrinters();
+      this.toast(old ? 'Printer saved' : 'Printer added');
       this.renderSettings('printers');
     } catch(err) { this.toast(err.message, 'error'); }
+  },
+
+  editPrinter(id) {
+    this.renderSettings('printers', { editPrinterId: id }).then(() => {
+      const box = document.getElementById('printer-form-box');
+      if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const nameInput = document.querySelector('#printer-form input[name="name"]');
+      if (nameInput) nameInput.focus();
+    });
+  },
+
+  cancelEditPrinter() {
+    this.renderSettings('printers');
+  },
+
+  // Fills in the bed size (and the name, if it is empty) from a printer preset.
+  applyPrinterPreset(select) {
+    const preset = UI.PRINTER_PRESETS[Number(select.value)];
+    const form = select.form;
+    if (!preset || !form) return;
+    form.elements.bed_width.value = preset.bed_width;
+    form.elements.bed_depth.value = preset.bed_depth;
+    form.elements.bed_height.value = preset.bed_height;
+    if (!form.elements.name.value.trim()) form.elements.name.value = preset.name;
   },
 
   async deletePrinter(id) {
     if (!confirm('Remove this printer?')) return;
     try {
-      const config = await API.getSystemSettings();
-      let printers = [];
-      try { if (config.printers) printers = JSON.parse(config.printers); } catch(e){}
-      printers = printers.filter(p => p.id !== id);
+      let printers = await this.loadPrinters();
+      printers = printers.filter(p => String(p.id) !== String(id));
+      const keepEditing = this.editingPrinterId && this.editingPrinterId !== String(id) ? this.editingPrinterId : null;
       await API.saveSystemSettings({ printers: JSON.stringify(printers) });
+      this.closePrinterSocket(id);
+      this.initPrinters();
       this.toast('Printer removed');
-      this.renderSettings('printers');
+      this.renderSettings('printers', { editPrinterId: keepEditing });
     } catch(err) { this.toast(err.message, 'error'); }
   },
 
@@ -2960,8 +3041,9 @@ const App = {
       const model = await API.getModel(id);
       const config = await API.getSystemSettings().catch(() => ({}));
       let printers = [];
-      try { if (config.printers) printers = JSON.parse(config.printers); } catch(e){}
-      const hasPrinters = printers.length > 0;
+      try { if (config.printers) printers = JSON.parse(config.printers) || []; } catch(e){}
+      // Only a printer with a Moonraker address can be sent files (issue #58).
+      const hasPrinters = printers.some(p => p && p.url);
 
       this.el.innerHTML = `
         ${UI.modelDetail(model, hasPrinters)}`;
@@ -3453,8 +3535,10 @@ const App = {
     }
   },
 
-  async renderSettings(initialTab = 'categories') {
+  // editPrinterId opens the 3D Printers tab with that printer's form filled in (issue #57).
+  async renderSettings(initialTab = 'categories', { editPrinterId = null } = {}) {
     const isAdmin = this.currentUser?.role === 'admin';
+    this.editingPrinterId = editPrinterId ? String(editPrinterId) : null;
 
     this.el.innerHTML = `
       <div class="page-header" style="margin-bottom:20px">
@@ -3574,13 +3658,13 @@ const App = {
           const mats = await API.getMaterials();
           content.innerHTML = `<div class="settings-grid">${UI.settingsPanel('Materials', mats, 'materials')}</div>`;
         } else if (tab === 'printers') {
-          const config = await API.getSystemSettings();
-          let printers = [];
-          try { if (config.printers) printers = JSON.parse(config.printers); } catch(e){}
+          const printers = await this.loadPrinters();
+          const editing = this.editingPrinterId ? printers.find(p => String(p.id) === this.editingPrinterId) || null : null;
+          if (!editing) this.editingPrinterId = null;
           content.innerHTML = `
             <div class="glass-panel">
-              <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>3D Printers (Moonraker)</div></div>
-              <div class="panel-body">${UI.printersSettingsForm(printers)}</div>
+              <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>3D Printers</div></div>
+              <div class="panel-body">${UI.printersSettingsForm(printers, editing)}</div>
             </div>`;
         } else if (tab === 'security') {
           const config = await API.getSystemSettings();
@@ -3709,8 +3793,8 @@ const App = {
       } catch (e) { console.error(e); }
     };
 
-    navBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
-    switchTab(initialTab);
+    navBtns.forEach(btn => btn.addEventListener('click', () => { this.editingPrinterId = null; switchTab(btn.dataset.tab); }));
+    await switchTab(initialTab);
   },
 
   // ─── Actions ──────────────────────────────────────────────────────────
@@ -4102,10 +4186,12 @@ const App = {
     try {
       const config = await API.getSystemSettings();
       let printers = [];
-      try { if (config.printers) printers = JSON.parse(config.printers); } catch(e){}
+      try { if (config.printers) printers = JSON.parse(config.printers) || []; } catch(e){}
+      // A printer without a Moonraker address can't be sent files (issue #58).
+      printers = printers.filter(p => p && p.url);
       
       if (printers.length === 0) {
-        return this.toast('No printers configured. Go to Settings > Printers.', 'error');
+        return this.toast('No printers with a Moonraker URL. Add one in Settings > 3D Printers.', 'error');
       }
       
       if (printers.length === 1) {

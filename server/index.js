@@ -45,6 +45,27 @@ const aiRoutes = require('./routes/ai');
 
 const app = express();
 
+// The websocket origins of the saved printers (ws://host:port or wss://...),
+// for the Content-Security-Policy. Only plain origins are passed on.
+function printerSocketSources() {
+  try {
+    const row = get("SELECT value FROM system_settings WHERE key = 'printers'");
+    const printers = JSON.parse((row && row.value) || '[]');
+    const origins = new Set();
+    for (const p of Array.isArray(printers) ? printers : []) {
+      if (!p || typeof p.url !== 'string' || !p.url) continue;
+      let u;
+      try { u = new URL(p.url); } catch (e) { continue; }
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
+      const origin = `${u.protocol === 'https:' ? 'wss:' : 'ws:'}//${u.host}`;
+      if (/^wss?:\/\/[A-Za-z0-9.\-:[\]]+$/.test(origin)) origins.add(origin);
+    }
+    return [...origins].join(' ');
+  } catch (e) {
+    return '';
+  }
+}
+
 // ─── Security & Parsing Middleware ─────────────────────────────────────────
 
 app.use(helmet({
@@ -57,7 +78,9 @@ app.use(helmet({
       styleSrcAttr: ["'unsafe-inline'"],
       fontSrc: ["'self'", "https:", "data:", "blob:", "chrome-extension:", "moz-extension:"],
       imgSrc: ["'self'", "data:", "blob:", "https:"],
-      connectSrc: ["'self'", "https://api.github.com", "blob:", "data:"],
+      // The sidebar printer widget talks to each printer's Moonraker websocket
+      // straight from the browser, so the saved printers' addresses are allowed.
+      connectSrc: ["'self'", "https://api.github.com", "blob:", "data:", () => printerSocketSources()],
       workerSrc: ["'self'", "blob:"],
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
