@@ -3192,7 +3192,7 @@ const UI = {
         <div class="panel-body">
           <div style="display:flex;gap:24px;align-items:flex-start;margin-bottom:24px;flex-wrap:wrap">
             <div style="display:flex;align-items:center;justify-content:center">
-              <img src="/img/logo-icon.png?v=35" alt="LayerLoft" style="width:84px;height:84px;object-fit:contain;filter:drop-shadow(0 6px 18px rgba(37,99,235,0.4)) drop-shadow(0 2px 6px rgba(56,189,248,0.25))">
+              <img src="/img/logo-icon.png?v=36" alt="LayerLoft" style="width:84px;height:84px;object-fit:contain;filter:drop-shadow(0 6px 18px rgba(37,99,235,0.4)) drop-shadow(0 2px 6px rgba(56,189,248,0.25))">
             </div>
             <div style="flex:1">
               <h3 style="margin:0 0 4px 0;font-size:1.4rem;background:var(--accent-gradient);-webkit-background-clip:text;-webkit-text-fill-color:transparent">LayerLoft</h3>
@@ -3341,7 +3341,7 @@ const UI = {
         <!-- Hero Header with Official Logo -->
         <div style="text-align:center;padding:10px 10px 18px;position:relative">
           <div style="position:relative;margin-bottom:16px;display:inline-block">
-            <img src="/img/logo-icon.png?v=35" alt="LayerLoft" width="94" height="94" style="display:block;margin:0 auto;filter:drop-shadow(0 8px 24px rgba(37,99,235,0.4)) drop-shadow(0 2px 8px rgba(56,189,248,0.3));object-fit:contain">
+            <img src="/img/logo-icon.png?v=36" alt="LayerLoft" width="94" height="94" style="display:block;margin:0 auto;filter:drop-shadow(0 8px 24px rgba(37,99,235,0.4)) drop-shadow(0 2px 8px rgba(56,189,248,0.3));object-fit:contain">
           </div>
 
           <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px">
