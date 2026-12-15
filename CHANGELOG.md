@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.3.2 (December 15, 2026): Safer MCP server, private collections on the Models page and test ports
 
-- **Unit tests on free ports (PR_105):** `npm test` started its test servers on fixed ports, so two copies running at once (or another program on the same port) made many checks fail. Each test server now picks a free port, tries again if that port is taken in the meantime, and only counts itself as started when its own server says it is listening there. A new check starts two servers at once to prove it (issue [#105](https://github.com/RrrrobertB1992/LayerLoft/issues/105)).
+- **Unit tests on free ports ([#109](https://github.com/RrrrobertB1992/LayerLoft/pull/109)):** `npm test` started its test servers on fixed ports, so two copies running at once (or another program on the same port) made many checks fail. Each test server now picks a free port, tries again if that port is taken in the meantime, and only counts itself as started when its own server says it is listening there. A new check starts two servers at once to prove it (issue [#105](https://github.com/RrrrobertB1992/LayerLoft/issues/105)).
 
 ### 4.3.1 (December 14, 2026): AI settings
 
