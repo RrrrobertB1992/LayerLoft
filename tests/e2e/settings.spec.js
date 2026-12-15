@@ -114,7 +114,8 @@ test('the MCP tab asks for an API key, and only a logged-in caller gets an answe
   await expect(content.locator('#mcp-test-status')).toContainText('MCP Server Connection Successful');
 
   // Without a login or an API key, the MCP server answers nothing and changes nothing.
-  const anonymous = await playwright.request.newContext({ baseURL: page.url().split('#')[0] });
+  // A new context gets the admin's login from the config unless it's given an empty one.
+  const anonymous = await playwright.request.newContext({ baseURL: page.url().split('#')[0], storageState: { cookies: [], origins: [] } });
   try {
     const res = await anonymous.post('/api/mcp', { data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_collections', arguments: {} } } });
     expect(res.status()).toBe(401);
