@@ -4186,6 +4186,27 @@ async function runStoreOnlyTests() {
       assert((await api('/api/settings/system')).data.store_check_interval === '12', 'The settings API does not return the interval');
     });
 
+    await check('Printers: the page may open each saved printer\'s websocket, and nothing else', async () => {
+      const before = (await api('/api/settings/system')).data.printers || '[]';
+      try {
+        const printers = [
+          { id: 'csp1', name: 'Plain', url: 'http://192.168.1.50:7125' },
+          { id: 'csp2', name: 'Secure', url: 'https://printer.example.com/' },
+          { id: 'csp3', name: 'Bed only', url: '', bed_width: 200, bed_depth: 200, bed_height: 200 },
+          { id: 'csp4', name: 'Odd', url: "javascript:alert(1)" },
+          { id: 'csp5', name: 'Not a URL', url: "x; script-src *" }
+        ];
+        assert((await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(printers) } })).status === 200, 'Saving the printers failed');
+        const csp = (await api('/api/settings/system')).headers.get('content-security-policy') || '';
+        const connect = (csp.split(';').find(d => d.trim().startsWith('connect-src')) || '').trim();
+        assert(/ ws:\/\/192\.168\.1\.50:7125( |$)/.test(connect), `The plain printer's websocket is not allowed: ${connect}`);
+        assert(/ wss:\/\/printer\.example\.com( |$)/.test(connect), `The https printer's websocket is not allowed: ${connect}`);
+        assert(!/javascript|script-src \*|\*/.test(connect) && csp.split(';').filter(d => d.trim().startsWith('script-src ')).length === 1, `A bad address got into the policy: ${csp}`);
+      } finally {
+        await api('/api/settings/system', { method: 'POST', body: { printers: before } });
+      }
+    });
+
     await check('3MF project info: title, designer, license and description are read from the 3MF, as plain text, without changing the file', async () => {
       const desc = '&lt;p&gt;A &lt;b&gt;bun&lt;/b&gt; &amp;amp; friends&lt;/p&gt;&lt;ul&gt;&lt;li&gt;FDM&lt;/li&gt;&lt;li&gt;resin&lt;/li&gt;&lt;/ul&gt;&lt;img src="https://example.com/x.png"&gt;';
       const zip = new AdmZip();

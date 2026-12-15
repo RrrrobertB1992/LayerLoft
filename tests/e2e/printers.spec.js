@@ -9,6 +9,14 @@ async function savedPrinters(page) {
   return JSON.parse((body && body.printers) || '[]');
 }
 
+// If the test fails halfway, take its printers away again, so the next
+// tests don't try to reach them.
+test.afterEach(async ({ page }) => {
+  const left = await savedPrinters(page);
+  const kept = left.filter(p => !/^E2E /.test(p.name || ''));
+  if (kept.length !== left.length) await api(page, 'POST', '/api/settings/system', { printers: JSON.stringify(kept) });
+});
+
 test('a printer can be added with a bed size only, then edited', async ({ page }) => {
   // Fake Moonraker printers: every connection is recorded and gets a temperature.
   const connections = [];
@@ -59,6 +67,7 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await form.locator('input[name="api_key"]').fill('e2e-key');
   await form.getByRole('button', { name: 'Save Printer' }).click();
   await expect(toasts(page)).toContainText('Printer saved');
+  await expect(content.locator('.printer-item', { hasText: 'E2E Bed Only' })).toContainText('127.0.0.1:9');
   const before = (await savedPrinters(page)).find(p => p.name === 'E2E Bed Only');
   expect(before).toMatchObject({ url: 'http://127.0.0.1:9', api_key: 'e2e-key', bed_width: 270, bed_depth: 270, bed_height: 270 });
 
@@ -79,11 +88,11 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await form.locator('input[name="bed_depth"]').fill('220');
   await form.locator('input[name="bed_height"]').fill('250');
   await form.getByRole('button', { name: 'Save Printer' }).click();
-  await expect(toasts(page)).toContainText('Printer saved');
+  // The first save's toast can still be showing, so wait for the list to change.
+  await expect(content.locator('.printer-item', { hasText: 'E2E Edited' })).toContainText('220 × 220 × 250 mm');
   const after = (await savedPrinters(page)).find(p => p.id === before.id);
   // Same id, the key kept, the address without its last slash.
   expect(after).toMatchObject({ name: 'E2E Edited', url: 'http://127.0.0.2:9', api_key: 'e2e-key', bed_width: 220, bed_depth: 220, bed_height: 250 });
-  await expect(content.locator('.printer-item', { hasText: 'E2E Edited' })).toContainText('220 × 220 × 250 mm');
 
   // The widget reconnects to the new address.
   await expect(widget).toContainText('E2E Edited');
