@@ -3388,6 +3388,44 @@ async function runSmartCollectionTests() {
       assert((await as('bob', `/api/projects/${smartId}`, { method: 'PUT', body: { name: 'Taken' } })).status === 403, 'Bob should not edit the admin\'s smart collection');
     });
 
+    // #104: the Models page lists only the models the account may open, as opening each one does.
+    await check('Models page: a model only in someone else\'s private collection is not listed, and their private collections are not named', async () => {
+      const secret = made['Alice Secret Vase'];
+      const shared = made['Alice Shared Vase'];
+      const list = async (who, query = '') => {
+        const r = who ? await as(who, `/api/models?limit=200${query}`) : await sessionFetch(base, null, `/api/models?limit=200${query}`);
+        assert(r.status === 200, `Listing models as ${who || 'a guest'} failed: ${r.status} ${JSON.stringify(r.data)}`);
+        return r.data;
+      };
+      for (const who of ['bob', null]) {
+        const data = await list(who);
+        const ids = data.models.map(m => m.id);
+        assert(!ids.includes(secret), `${who || 'A guest'} should not see the model that is only in Alice's private collection`);
+        assert(ids.includes(shared), `${who || 'A guest'} should see the model that is in a public collection too`);
+        assert(data.totalItems === ids.length, `The total should count only the listed models: ${data.totalItems} vs ${ids.length}`);
+        const sharedCard = data.models.find(m => m.id === shared);
+        assert(!sharedCard.projects.some(p => p.id === alicePrivateId), `${who || 'A guest'} should not see the name of Alice's private collection on a card`);
+        // The search, and each model's own page, give the same answer.
+        const search = await list(who, `&search=${encodeURIComponent('Vase')}`);
+        assert(!search.models.some(m => m.id === secret) && search.models.some(m => m.id === shared), `${who || 'A guest'}'s search should leave out only the private model`);
+        for (const id of [secret, shared, made['Smart Benchy']]) {
+          const open = who ? await as(who, `/api/models/${id}`) : await sessionFetch(base, null, `/api/models/${id}`);
+          assert((open.status === 200) === ids.includes(id), `Model ${id}: opening it gives ${open.status}, but the list ${ids.includes(id) ? 'shows' : 'hides'} it`);
+        }
+        // The models of Alice's private collection are not listed by its id either.
+        const byCollection = who ? await as(who, `/api/models?project_id=${alicePrivateId}`) : await sessionFetch(base, null, `/api/models?project_id=${alicePrivateId}`);
+        assert(byCollection.status === 403, `${who || 'A guest'} should not list Alice's private collection, got ${byCollection.status}`);
+      }
+      // Alice and the admin still see it, with her private collection named.
+      for (const who of ['alice', 'admin']) {
+        const data = await list(who);
+        const card = data.models.find(m => m.id === secret);
+        assert(card && card.projects.some(p => p.id === alicePrivateId), `${who} should see Alice's private model with its collection`);
+        const byCollection = await as(who, `/api/models?project_id=${alicePrivateId}`);
+        assert(byCollection.status === 200 && byCollection.data.models.some(m => m.id === secret), `${who} should list Alice's private collection, got ${byCollection.status}`);
+      }
+    });
+
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
       const benchy = made['Smart Benchy'];
       const tries = [

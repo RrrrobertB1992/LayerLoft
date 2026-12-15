@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 
 const { get, all, run } = require('../database');
-const { modelListConditions } = require('../utils/modelFilters');
+const { modelListConditions, viewableModelCondition } = require('../utils/modelFilters');
 const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate, requireUploader } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
@@ -33,6 +33,21 @@ router.get('/', (req, res) => {
     
     // The filters are shared with smart collections (#53), so both find the same models.
     const { conds, params } = modelListConditions(req.query);
+    // Only the models this account may open (#104): a model that is only in private
+    // collections is listed for admins, the owner of one of those collections and the
+    // model's owner, the same rule as opening it (GET /api/models/:id).
+    const access = viewableModelCondition(req.user);
+    if (access) {
+      conds.push(access.sql);
+      params.push(...access.params);
+    }
+    // A private collection's models are listed only for its owner and admins, as its page is.
+    if (req.query.project_id) {
+      const collection = get('SELECT visibility, user_id FROM projects WHERE id=?', [Number(req.query.project_id)]);
+      if (collection && collection.visibility === 'private' && !(req.user && (req.user.role === 'admin' || collection.user_id === req.user.id))) {
+        return res.status(403).json({ error: 'Forbidden: Private project' });
+      }
+    }
 
     let countQuery = 'SELECT COUNT(m.id) as total FROM models m';
     if (conds.length) {
@@ -77,7 +92,9 @@ router.get('/', (req, res) => {
         tagsByModel[t.model_id].push({ id: t.id, name: t.name });
       });
 
-      const allProjects = all(`SELECT pm.model_id, p.id, p.name, p.visibility FROM projects p JOIN project_models pm ON pm.project_id=p.id WHERE pm.model_id IN (${placeholders})`, modelIds);
+      // Someone else's private collections are left out, as on the model page.
+      const allProjects = all(`SELECT pm.model_id, p.id, p.name, p.visibility, p.user_id FROM projects p JOIN project_models pm ON pm.project_id=p.id WHERE pm.model_id IN (${placeholders})`, modelIds)
+        .filter(p => p.visibility === 'public' || (req.user && (req.user.role === 'admin' || p.user_id === req.user.id)));
       allProjects.forEach(p => {
         if (!projectsByModel[p.model_id]) projectsByModel[p.model_id] = [];
         projectsByModel[p.model_id].push({ id: p.id, name: p.name, visibility: p.visibility });
