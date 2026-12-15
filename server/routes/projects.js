@@ -7,7 +7,19 @@ const { get, all, run } = require('../database');
 const { UPLOADS_DIR } = require('../config');
 const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
-const { getFileUrl, getThumbUrl, mtlFilesForObj, upAxisOf } = require('../utils/modelHelpers');
+const { getFileUrl, getThumbUrl, mtlFilesForObj, gltfFilesFor, PREVIEW_FILE_TYPES, upAxisOf } = require('../utils/modelHelpers');
+
+// The 3D file types a card can draw, as an SQL list: 'stl','3mf',...
+const PREVIEW_TYPES_SQL = PREVIEW_FILE_TYPES.map(t => `'${t}'`).join(',');
+// The types after STL, 3MF and OBJ, in the order a card's preview is picked.
+const OTHER_PREVIEW_TYPES = PREVIEW_FILE_TYPES.filter(t => !['stl', '3mf', 'obj'].includes(t));
+
+/** A model's newest AMF, glTF, PLY or STEP file (in that order of type), or null. */
+function otherPreviewFile(modelId) {
+  const rank = OTHER_PREVIEW_TYPES.map((t, i) => `WHEN '${t}' THEN ${i}`).join(' ');
+  return get(`SELECT id, filename, library_path, file_type, is_archive_entry FROM files WHERE model_id=? AND file_type IN (${OTHER_PREVIEW_TYPES.map(t => `'${t}'`).join(',')})
+    ORDER BY CASE file_type ${rank} END, uploaded_at DESC LIMIT 1`, [modelId]) || null;
+}
 const { SmartRulesError, validateSmartRules, smartCollectionWhere, storedSmartRules, isSmartCollection } = require('../utils/smartRules');
 
 // Only a collection's owner and admins may change which models are in it.
@@ -156,19 +168,19 @@ router.get('/:id', authenticate, (req, res) => {
       (SELECT COUNT(*) FROM print_history WHERE model_id=m.id) as print_count,
       (SELECT GROUP_CONCAT(DISTINCT file_type) FROM files WHERE model_id=m.id) as file_types,
       COALESCE(
-        (SELECT filename FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf','obj')),
+        (SELECT filename FROM files WHERE id=m.preview_file_id AND file_type IN (${PREVIEW_TYPES_SQL})),
         (SELECT filename FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_file,
       COALESCE(
-        (SELECT library_path FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf','obj')),
+        (SELECT library_path FROM files WHERE id=m.preview_file_id AND file_type IN (${PREVIEW_TYPES_SQL})),
         (SELECT library_path FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_library_path,
       COALESCE(
-        (SELECT id FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf','obj')),
+        (SELECT id FROM files WHERE id=m.preview_file_id AND file_type IN (${PREVIEW_TYPES_SQL})),
         (SELECT id FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_file_id,
       COALESCE(
-        (SELECT file_type FROM files WHERE id=m.preview_file_id AND file_type IN ('stl','3mf','obj')),
+        (SELECT file_type FROM files WHERE id=m.preview_file_id AND file_type IN (${PREVIEW_TYPES_SQL})),
         (SELECT file_type FROM files WHERE model_id=m.id AND file_type='stl' ORDER BY uploaded_at DESC LIMIT 1)
       ) as stl_file_type,
       (SELECT filename FROM files WHERE model_id=m.id AND file_type='3mf' ORDER BY uploaded_at DESC LIMIT 1) as mf_file,
@@ -182,17 +194,23 @@ router.get('/:id', authenticate, (req, res) => {
     project.models = project.models.map(m => {
       let stl_url = null;
       // The id is needed for files inside a ZIP, which are streamed by id.
+      // A model with no STL, 3MF or OBJ: its newest AMF, glTF, PLY or STEP file, in that order.
+      const other = !m.stl_file && !m.mf_file && !m.obj_file ? otherPreviewFile(m.id) : null;
       if (m.stl_file) {
         stl_url = getFileUrl({ id: m.stl_file_id, filename: m.stl_file, library_path: m.stl_library_path });
       } else if (m.mf_file) {
         stl_url = getFileUrl({ id: m.mf_file_id, filename: m.mf_file, library_path: m.mf_library_path });
       } else if (m.obj_file) {
         stl_url = getFileUrl({ id: m.obj_file_id, filename: m.obj_file, library_path: m.obj_library_path });
+      } else if (other) {
+        stl_url = getFileUrl(other);
       }
-      const previewType = m.stl_file ? m.stl_file_type : (m.mf_file ? '3mf' : (m.obj_file ? 'obj' : null));
+      const previewType = m.stl_file ? m.stl_file_type : (m.mf_file ? '3mf' : (m.obj_file ? 'obj' : (other ? other.file_type : null)));
       // An OBJ preview gets the .mtl files it can take its colors from.
-      const previewFileId = m.stl_file ? m.stl_file_id : (m.mf_file ? m.mf_file_id : (m.obj_file ? m.obj_file_id : null));
+      const previewFileId = m.stl_file ? m.stl_file_id : (m.mf_file ? m.mf_file_id : (m.obj_file ? m.obj_file_id : (other ? other.id : null)));
       const mtl_files = previewType === 'obj' ? mtlFilesForObj(previewFileId) : [];
+      // A .gltf preview gets the .bin files and pictures it keeps its parts in.
+      const gltf_files = previewType === 'gltf' ? gltfFilesFor(previewFileId) : [];
       // The up axis set for the preview file with the Upright button, if any.
       const up_axis = previewFileId ? upAxisOf(previewFileId) : null;
       // Thumbnails of library and hash-store models are stored next to the model, not in uploads.
@@ -206,6 +224,7 @@ router.get('/:id', authenticate, (req, res) => {
         // The card picks the 3D loader from this: a file inside a ZIP has no extension in its URL.
         stl_file_type: previewType,
         mtl_files,
+        gltf_files,
         up_axis,
         stl_url,
         has_printed: (m.print_count || 0) > 0,

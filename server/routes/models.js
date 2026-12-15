@@ -9,9 +9,11 @@ const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate, requireUploader, requireAdmin, canEditModel } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny, safeUrl } = require('../middleware/security');
-const { getFileUrl, getThumbUrl, mtlFilesForObj, upAxisOf, clearSnapshotThumbnail, SNAPSHOT_RE, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
+const { getFileUrl, getThumbUrl, mtlFilesForObj, gltfFilesFor, PREVIEW_FILE_TYPES, upAxisOf, clearSnapshotThumbnail, SNAPSHOT_RE, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
 // AI tag suggestions for new uploads (#60): only kept for the model page, never applied.
 const aiSuggestions = require('../utils/aiSuggestions');
+// The 3D file types a card can draw, as an SQL list: 'stl','3mf',...
+const PREVIEW_TYPES_SQL = PREVIEW_FILE_TYPES.map(t => `'${t}'`).join(',');
 
 // ─── GET /api/models ──────────────────────────────────────────────────────────
 router.get('/', (req, res) => {
@@ -79,9 +81,8 @@ router.get('/', (req, res) => {
     const projectsByModel = {};
     const fileStatsByModel = {};
     const printCountByModel = {};
-    const stlByModel = {};
-    const mfByModel = {};
-    const objByModel = {};
+    // Each model's newest 3D file of each type, for its card's preview.
+    const newestByModelAndType = {};
     const previewFileById = {};
 
     if (modelIds.length) {
@@ -106,12 +107,11 @@ router.get('/', (req, res) => {
       const printCounts = all(`SELECT model_id, COUNT(*) as print_count FROM print_history WHERE model_id IN (${placeholders}) GROUP BY model_id`, modelIds);
       printCounts.forEach(r => { printCountByModel[r.model_id] = r.print_count; });
 
-      // Most-recent stl/3mf/obj per model, in one pass (newest-first)
-      const previewCandidates = all(`SELECT id, model_id, filename, library_path, file_type, is_archive_entry, uploaded_at FROM files WHERE model_id IN (${placeholders}) AND file_type IN ('stl','3mf','obj') ORDER BY uploaded_at DESC`, modelIds);
+      // The newest 3D file of each type per model, in one pass (newest-first)
+      const previewCandidates = all(`SELECT id, model_id, filename, library_path, file_type, is_archive_entry, uploaded_at FROM files WHERE model_id IN (${placeholders}) AND file_type IN (${PREVIEW_TYPES_SQL}) ORDER BY uploaded_at DESC`, modelIds);
       previewCandidates.forEach(f => {
-        if (f.file_type === 'stl' && !stlByModel[f.model_id]) stlByModel[f.model_id] = f;
-        if (f.file_type === '3mf' && !mfByModel[f.model_id]) mfByModel[f.model_id] = f;
-        if (f.file_type === 'obj' && !objByModel[f.model_id]) objByModel[f.model_id] = f;
+        const byType = newestByModelAndType[f.model_id] || (newestByModelAndType[f.model_id] = {});
+        if (!byType[f.file_type]) byType[f.file_type] = f;
         previewFileById[f.id] = f;
       });
 
@@ -119,36 +119,29 @@ router.get('/', (req, res) => {
       const previewIds = [...new Set(rawModels.map(m => m.preview_file_id).filter(id => id != null && !previewFileById[id]))];
       if (previewIds.length) {
         const pPlaceholders = previewIds.map(() => '?').join(',');
-        const extraPreview = all(`SELECT id, filename, library_path, file_type, is_archive_entry FROM files WHERE id IN (${pPlaceholders}) AND file_type IN ('stl','3mf','obj')`, previewIds);
+        const extraPreview = all(`SELECT id, filename, library_path, file_type, is_archive_entry FROM files WHERE id IN (${pPlaceholders}) AND file_type IN (${PREVIEW_TYPES_SQL})`, previewIds);
         extraPreview.forEach(f => { previewFileById[f.id] = f; });
       }
     }
 
     const models = rawModels.map(m => {
+      // The chosen preview file, else the newest file of the first type in
+      // PREVIEW_FILE_TYPES the model has (STL, then 3MF, OBJ, AMF, glTF, PLY, STEP).
       const preview = m.preview_file_id != null ? previewFileById[m.preview_file_id] : null;
-      const stlFallback = stlByModel[m.id];
-      const previewFile = preview || stlFallback;
-      const mfEntry = mfByModel[m.id];
-      // An OBJ is used only when the model has no STL or 3MF (or it is the chosen preview file).
-      const objEntry = objByModel[m.id];
-
+      const byType = newestByModelAndType[m.id] || {};
+      const fallbackType = PREVIEW_FILE_TYPES.find(t => byType[t]);
       // Pass the whole file row: a file inside a ZIP is streamed by its id.
+      const previewRow = preview || (fallbackType ? byType[fallbackType] : null);
       let stl_url = null;
       let stl_file_type = null;
-      let previewRow = null;
-      if (previewFile) {
-        previewRow = previewFile;
-      } else if (mfEntry) {
-        previewRow = mfEntry;
-      } else if (objEntry) {
-        previewRow = objEntry;
-      }
       if (previewRow) {
         stl_url = getFileUrl(previewRow);
         stl_file_type = previewRow.file_type;
       }
       // An OBJ preview gets the .mtl files it can take its colors from.
       const mtl_files = stl_file_type === 'obj' ? mtlFilesForObj(previewRow.id) : [];
+      // A .gltf preview gets the .bin files and pictures it keeps its parts in.
+      const gltf_files = stl_file_type === 'gltf' ? gltfFilesFor(previewRow.id) : [];
       // The up axis set for the preview file with the Upright button, if any.
       const up_axis = previewRow ? upAxisOf(previewRow) : null;
       
@@ -164,6 +157,7 @@ router.get('/', (req, res) => {
         // The card picks the 3D loader from this: a file inside a ZIP has no extension in its URL.
         stl_file_type,
         mtl_files,
+        gltf_files,
         up_axis,
         file_count: fstats ? fstats.file_count : 0,
         file_types: fstats && fstats.file_types ? [...new Set(fstats.file_types.split(','))] : [],
@@ -213,6 +207,8 @@ router.get('/:id', (req, res) => {
       url: getFileUrl(f),
       // The viewer colors an OBJ from the .mtl file it names.
       ...(f.file_type === 'obj' ? { mtl_files: mtlFilesForObj(f.id) } : {}),
+      // The viewer reads a .gltf's separate .bin files and pictures from these.
+      ...(f.file_type === 'gltf' ? { gltf_files: gltfFilesFor(f.id) } : {}),
       // The up axis set with the viewer's Upright button, or null for the file type's default.
       up_axis: upAxisOf(f)
     }));
@@ -364,7 +360,7 @@ router.put('/:id/preview-file', authenticate, (req, res) => {
         }
       }
       run('UPDATE models SET thumbnail=? WHERE id=?', [thumbName, id]);
-    } else if (file.file_type === 'stl' || file.file_type === '3mf' || file.file_type === 'obj') {
+    } else if (PREVIEW_FILE_TYPES.includes(file.file_type)) {
       run('UPDATE models SET thumbnail=NULL WHERE id=?', [id]);
     }
 
