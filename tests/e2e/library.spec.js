@@ -1,6 +1,6 @@
 // Adding models, their cards and pictures, the 3D viewer, tags, categories,
 // custom fields and search.
-const { test, expect, expectNoBrowserErrors, toasts, modal, createModel, expectViewerLoaded } = require('./support/test');
+const { test, expect, expectNoBrowserErrors, toasts, modal, createModel, expectViewerLoaded, api, preparePage, BASE_URL } = require('./support/test');
 
 /** Waits for a model card's picture (from the server or drawn in the browser) to load. */
 async function expectCardPicture(page, modelId) {
@@ -115,4 +115,33 @@ test('a slow dashboard does not draw over the page opened after it', async ({ pa
   await expect(page.locator('#models-grid')).toBeVisible();
   await expect(page.locator('.page-title')).not.toHaveText('Dashboard');
   expectNoBrowserErrors(page);
+});
+
+// A model that is only in a private collection is not on the Models page for anyone
+// who can't open it (#104), and its search finds nothing.
+test('the Models page leaves out a model that is only in a private collection for a guest', async ({ page, browser }) => {
+  await page.goto('/#/dashboard');
+  const shown = await api(page, 'POST', '/api/models', { name: 'E2E Public Pot' });
+  const hidden = await api(page, 'POST', '/api/models', { name: 'E2E Private Pot' });
+  expect(shown.status).toBe(201);
+  expect(hidden.status).toBe(201);
+  const collection = await api(page, 'POST', '/api/projects', { name: 'E2E Private Pots', description: '', visibility: 'private' });
+  expect(collection.status).toBeLessThan(300);
+  expect((await api(page, 'POST', `/api/projects/${collection.body.id}/models`, { model_id: hidden.body.id })).status).toBe(200);
+
+  // The admin sees both.
+  await page.goto('/#/models');
+  await expect(page.locator(`#models-grid .model-card[data-model-id="${hidden.body.id}"]`)).toBeVisible();
+
+  // A guest, in a browser of their own, sees only the public one.
+  const guestContext = await browser.newContext({ baseURL: BASE_URL });
+  try {
+    const guest = await preparePage(await guestContext.newPage());
+    await guest.goto('/#/models');
+    await expect(guest.locator(`#models-grid .model-card[data-model-id="${shown.body.id}"]`)).toBeVisible();
+    await expect(guest.locator(`#models-grid .model-card[data-model-id="${hidden.body.id}"]`)).toHaveCount(0);
+    expectNoBrowserErrors(guest);
+  } finally {
+    await guestContext.close();
+  }
 });
