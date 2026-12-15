@@ -3260,21 +3260,105 @@ async function runSmartCollectionTests() {
       assert(names.some(n => n.endsWith('benchy.stl')), `The ZIP should hold the Benchy's file, has: ${names.join(', ')}`);
     });
 
-    await check('Smart collections: the MCP server lists a smart collection with the models its rules find, as a guest sees them', async () => {
-      const call = async (id, name, args) => {
-        const res = await as('admin', '/api/mcp', { method: 'POST', body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } } });
+    await check('Smart collections: the MCP server lists a smart collection with the models its rules find, as the account asking sees them', async () => {
+      const call = async (who, id, name, args) => {
+        const res = await as(who, '/api/mcp', { method: 'POST', body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } } });
         assert(res.status === 200 && res.data.result, `MCP ${name} failed: ${res.status} ${JSON.stringify(res.data)}`);
         return JSON.parse(res.data.result.content[0].text);
       };
-      // Benchy, Alice Shared Vase and Smart New Multicolor; not Alice Secret Vase, which is only in her private collection.
-      const expected = [made['Smart Benchy'], made['Alice Shared Vase'], made['Smart New Multicolor']];
-      const listed = await call(91, 'list_collections', {});
-      const entry = listed.collections.find(c => c.id === smartId);
-      assert(entry && entry.is_smart === true && entry.model_count === expected.length, `MCP list_collections should count ${expected.length} models in the smart collection, got ${JSON.stringify(entry)}`);
-      assert(!('smart_rules' in entry), 'MCP list_collections should not pass on the stored rules text');
-      const one = await call(92, 'get_collection', { collection_id: smartId });
-      same(one.models.map(m => m.id).sort((a, b) => a - b), [...expected].sort((a, b) => a - b), 'MCP get_collection for the smart collection');
-      assert(one.is_smart === true && one.model_count === expected.length, `MCP get_collection should say it is smart and count its models, got ${JSON.stringify(one)}`);
+      // The admin sees all four; Bob not Alice Secret Vase, which is only in her private collection.
+      const all4 = [made['Smart Benchy'], made['Alice Secret Vase'], made['Alice Shared Vase'], made['Smart New Multicolor']];
+      const forBob = [made['Smart Benchy'], made['Alice Shared Vase'], made['Smart New Multicolor']];
+      for (const [who, expected] of [['admin', all4], ['bob', forBob]]) {
+        const listed = await call(who, 91, 'list_collections', {});
+        const entry = listed.collections.find(c => c.id === smartId);
+        assert(entry && entry.is_smart === true && entry.model_count === expected.length, `MCP list_collections should count ${expected.length} models in the smart collection for ${who}, got ${JSON.stringify(entry)}`);
+        assert(!('smart_rules' in entry), 'MCP list_collections should not pass on the stored rules text');
+        const one = await call(who, 92, 'get_collection', { collection_id: smartId });
+        same(one.models.map(m => m.id).sort((a, b) => a - b), [...expected].sort((a, b) => a - b), `MCP get_collection for the smart collection, as ${who}`);
+        assert(one.is_smart === true && one.model_count === expected.length, `MCP get_collection should say it is smart and count its models, got ${JSON.stringify(one)}`);
+      }
+    });
+
+    // #103: the MCP server needs an account and follows its rules, as the web pages do.
+    await check('MCP server: needs a login or an API key, and the account\'s own rules apply (private collections, who may change a model)', async () => {
+      const rpc = (id, method, params) => ({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) });
+      const tool = (id, name, args) => rpc(id, 'tools/call', { name, arguments: args });
+      const withKey = async (key, body, endpoint = '/api/mcp') => {
+        const res = await fetch(`${base}${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify(body) });
+        return { status: res.status, data: await res.json().catch(() => ({})) };
+      };
+      const result = r => {
+        assert(r.status === 200 && r.data.result, `MCP call failed: ${r.status} ${JSON.stringify(r.data)}`);
+        const text = r.data.result.content[0].text;
+        return r.data.result.isError ? { error: text } : JSON.parse(text);
+      };
+
+      // No account: every endpoint refuses, and nothing is changed.
+      for (const endpoint of ['/api/mcp', '/api/mcp/messages']) {
+        const anon = await withKey(null, tool(1, 'update_model', { model_id: made['Smart Benchy'], name: 'Hacked' }), endpoint);
+        assert(anon.status === 401, `${endpoint} without an account should be refused, got ${anon.status} ${JSON.stringify(anon.data)}`);
+      }
+      const sse = await fetch(`${base}/api/mcp/sse`);
+      assert(sse.status === 401, `The SSE endpoint without an account should be refused, got ${sse.status}`);
+      try { await sse.body?.cancel(); } catch (e) {}
+      assert((await withKey('not-a-key', rpc(2, 'tools/list'))).status === 401, 'A wrong API key should be refused');
+      assert((await as('admin', '/api/models/' + made['Smart Benchy'])).data.name === 'Smart Benchy', 'A refused MCP call must not change the model');
+      // A logged-in browser needs its CSRF token, as on the other pages.
+      const noCsrf = await sessionFetch(base, { cookie: sessions.bob.cookie }, '/api/mcp', { method: 'POST', body: rpc(3, 'ping') });
+      assert(noCsrf.status === 403, `A login cookie without the CSRF token should be refused, got ${noCsrf.status}`);
+      assert((await as('bob', '/api/mcp', { method: 'POST', body: rpc(4, 'ping') })).status === 200, 'A logged-in browser with its CSRF token should be let in');
+
+      // API keys, as made under Profile > API & Integrations.
+      const keyOf = async who => {
+        const r = await as(who, '/api/auth/api-key', { method: 'POST' });
+        assert(r.status === 200 && r.data.api_key, `Making ${who}'s API key failed: ${r.status} ${JSON.stringify(r.data)}`);
+        return r.data.api_key;
+      };
+      const keys = { admin: await keyOf('admin'), alice: await keyOf('alice'), bob: await keyOf('bob') };
+      const listed = await withKey(keys.bob, rpc(5, 'tools/list'));
+      assert(listed.status === 200 && listed.data.result.tools.some(t => t.name === 'search_models'), `An API key should be let in, got ${listed.status} ${JSON.stringify(listed.data)}`);
+
+      // Bob: Alice's private collection and the model only in it stay hidden.
+      const bobCollections = result(await withKey(keys.bob, tool(6, 'list_collections', {}))).collections;
+      assert(!bobCollections.some(c => c.id === alicePrivateId), 'Bob should not see Alice\'s private collection in list_collections');
+      const bobPrivate = result(await withKey(keys.bob, tool(7, 'get_collection', { collection_id: alicePrivateId })));
+      assert(/private collection/i.test(bobPrivate.error || ''), `Bob should not open Alice's private collection, got ${JSON.stringify(bobPrivate)}`);
+      const bobSearch = result(await withKey(keys.bob, tool(8, 'search_models', { query: 'Vase', limit: 50 })));
+      assert(!bobSearch.models.some(m => m.id === made['Alice Secret Vase']) && bobSearch.models.some(m => m.id === made['Alice Shared Vase']), `Bob's search should leave out only the model in Alice's private collection, got ${JSON.stringify(bobSearch)}`);
+      const bobDetail = result(await withKey(keys.bob, tool(9, 'get_model_details', { model_id: made['Alice Secret Vase'] })));
+      assert(/private model/i.test(bobDetail.error || ''), `Bob should not get the details of Alice's private model, got ${JSON.stringify(bobDetail)}`);
+      // The same answer as the web page for each model.
+      for (const name of ['Alice Secret Vase', 'Alice Shared Vase', 'Smart Benchy']) {
+        const page = await as('bob', `/api/models/${made[name]}`);
+        const mcp = result(await withKey(keys.bob, tool(10, 'get_model_details', { model_id: made[name] })));
+        assert((page.status === 200) === !mcp.error, `${name}: the model page gives ${page.status}, MCP gives ${JSON.stringify(mcp).slice(0, 120)}`);
+      }
+
+      // Alice and the admin see her private collection and its models.
+      assert(result(await withKey(keys.alice, tool(11, 'list_collections', {}))).collections.some(c => c.id === alicePrivateId), 'Alice should see her own private collection');
+      assert(result(await withKey(keys.alice, tool(12, 'get_collection', { collection_id: alicePrivateId }))).models.some(m => m.id === made['Alice Secret Vase']), 'Alice should see the models in her private collection');
+      assert(!result(await withKey(keys.admin, tool(13, 'get_model_details', { model_id: made['Alice Secret Vase'] }))).error, 'The admin should see every model');
+
+      // update_model: only the model's owner or an admin.
+      const bobEdit = result(await withKey(keys.bob, tool(14, 'update_model', { model_id: made['Smart Benchy'], name: 'Bob Was Here' })));
+      assert(/owner or an admin/.test(bobEdit.error || ''), `Bob should not change the admin's model, got ${JSON.stringify(bobEdit)}`);
+      assert((await as('admin', `/api/models/${made['Smart Benchy']}`)).data.name === 'Smart Benchy', 'A refused update_model must not change the model');
+      const aliceEdit = result(await withKey(keys.alice, tool(15, 'update_model', { model_id: made['Alice Shared Vase'], print_tips: 'Vase mode' })));
+      assert(aliceEdit.success === true, `Alice should change her own model, got ${JSON.stringify(aliceEdit)}`);
+      const adminEdit = result(await withKey(keys.admin, tool(16, 'update_model', { model_id: made['Alice Shared Vase'], print_tips: 'Vase mode, 0.6 nozzle' })));
+      assert(adminEdit.success === true, `The admin should change any model, got ${JSON.stringify(adminEdit)}`);
+      assert((await as('alice', `/api/models/${made['Alice Shared Vase']}`)).data.print_tips === 'Vase mode, 0.6 nozzle', 'update_model should save the print tips');
+
+      // A viewer may read but not change anything; the role counts as it is now, not as when the key was made.
+      const bobId = (await as('admin', '/api/users')).data.find(u => u.username === 'smart_bob').id;
+      const toViewer = await as('admin', `/api/users/${bobId}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      assert(toViewer.status === 200, `Making Bob a viewer failed: ${toViewer.status} ${JSON.stringify(toViewer.data)}`);
+      const bobOwn = await makeModel('alice', 'Alice Gift For Bob', ['gift']);
+      assert(!result(await withKey(keys.bob, tool(17, 'search_models', { query: 'Gift' }))).error, 'A viewer should still search');
+      const viewerEdit = result(await withKey(keys.bob, tool(18, 'update_model', { model_id: bobOwn, name: 'Viewer Edit' })));
+      assert(/Viewer accounts cannot change/.test(viewerEdit.error || ''), `A viewer should not change models, got ${JSON.stringify(viewerEdit)}`);
+      await as('admin', `/api/users/${bobId}/role`, { method: 'PUT', body: { role: 'uploader' } });
     });
 
     await check('Smart collections: viewers never see a model they could not open, in the collection, its count or its ZIP', async () => {
@@ -5488,9 +5572,11 @@ async function runE2ETests() {
     });
 
     await check('Native Model Context Protocol (MCP) Server: protocol negotiation, tools/list & tools/call', async () => {
+      // The MCP server needs an account (#103): these calls are made as the admin.
       // 1. Protocol initialize negotiation
       const initRes = await apiReq('/api/mcp', {
         method: 'POST',
+        session: adminSession,
         body: {
           jsonrpc: '2.0',
           id: 1,
@@ -5507,6 +5593,7 @@ async function runE2ETests() {
       // 2. Discover MCP tools list
       const listToolsRes = await apiReq('/api/mcp', {
         method: 'POST',
+        session: adminSession,
         body: { jsonrpc: '2.0', id: 2, method: 'tools/list' }
       });
       assert(listToolsRes.status === 200, `Expected 200 for tools/list, got ${listToolsRes.status}`);
@@ -5520,6 +5607,7 @@ async function runE2ETests() {
       // 3. Execute tools/call: search_models
       const searchCallRes = await apiReq('/api/mcp', {
         method: 'POST',
+        session: adminSession,
         body: {
           jsonrpc: '2.0',
           id: 3,

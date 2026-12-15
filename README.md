@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🔑 **The MCP server needs an API key:** AI tools that connect over HTTP (the SSE or JSON-RPC endpoint) now send a LayerLoft API key, made under **Profile > API & Integrations**, and see and change only what that account may. See **Settings > MCP** for the setup.
 - ✨ **Smart collections:** a collection can fill itself from rules, such as "tag contains benchy" or "added in the last 30 days", with a live count while you build them. **Save search as smart collection** on the Models page turns a search into one. See [Smart collections](#smart-collections).
 - 🏷️ **AI tag suggestions:** **Suggest tags** on a model's page asks an AI to look at its picture and suggest tags and a category, which you accept or ignore. Off until an admin sets up a free provider (Ollama on your own computer, or the free tiers of Gemini, Groq or OpenRouter) in **Settings > AI**. See [AI tag suggestions](#ai-tag-suggestions).
 - 🔗 **Add from link:** paste a Thingiverse link in the New Model dialog to add that model with its files, pictures, tags, creator and license. Off until an admin saves a free Thingiverse App Token in **Settings > Model Sites**. See [Add from link](#add-from-link-thingiverse).
@@ -261,7 +262,7 @@ A smart collection fills itself from rules instead of from models added by hand.
 - Models can't be added to or taken out of a smart collection by hand; change its rules instead. A smart collection stays smart, and a normal one stays normal.
 - **Save search as smart collection** on the Models page turns the current search and filters into a smart collection.
 - A smart collection follows the same visibility and owner rules as a normal one, and only lists models the person looking at it may open.
-- The MCP server lists a smart collection's models too. It has no account, so it lists them as a guest would see them.
+- The MCP server lists a smart collection's models too, as the account of its API key sees them.
 - Smart collections only read the library: they never change, move or delete any file.
 
 ### Rebuild the database from the store

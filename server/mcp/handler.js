@@ -1,13 +1,43 @@
 const { all, get, run } = require('../database');
 const { getFileUrl, getSlicerLinks } = require('../utils/modelHelpers');
 const { smartCollectionWhere, storedSmartRules, isSmartCollection } = require('../utils/smartRules');
+const { viewableModelCondition } = require('../utils/modelFilters');
 
-// The MCP server has no account, so a smart collection (#53) lists its models as a
-// guest would see them: a model that is only in private collections is left out.
-function smartModelsWhere(project) {
+/*
+ * Who is asking (#103). Every tool runs as an account, with the same rules as the web
+ * pages: `user` is { id, username, role }. The HTTP endpoints (server/routes/mcp.js)
+ * pass the logged-in account or the account of the API key. The stdio server
+ * (scripts/mcp-server.js) runs on the LayerLoft computer itself and reads the
+ * database file directly, so it passes LOCAL_USER, which may see and change
+ * everything, like an admin.
+ */
+const LOCAL_USER = Object.freeze({ id: null, username: 'local (stdio)', role: 'admin', local: true });
+
+const isAdmin = user => !!user && user.role === 'admin';
+
+// A smart collection (#53) lists the models its rules find that this account may open.
+function smartModelsWhere(project, user) {
   const checked = storedSmartRules(project);
   if (!checked) return { where: '0', params: [] };
-  return smartCollectionWhere(checked, null);
+  return smartCollectionWhere(checked, user);
+}
+
+// The model page's rule (GET /api/models/:id): a model that is only in private
+// collections opens for admins, the owner of one of those collections and the
+// model's owner. As SQL on `models m`: { sql, params }, with sql '1' for an admin.
+function viewableWhere(user) {
+  const cond = viewableModelCondition(user);
+  return cond ? { sql: cond.sql, params: cond.params } : { sql: '1', params: [] };
+}
+
+function canViewModel(user, modelId) {
+  const v = viewableWhere(user);
+  return !!get(`SELECT m.id FROM models m WHERE m.id = ? AND ${v.sql}`, [modelId, ...v.params]);
+}
+
+// A private collection is shown only to its owner and admins, as on the Collections page.
+function canSeeCollection(user, collection) {
+  return collection.visibility !== 'private' || isAdmin(user) || (user && collection.user_id === user.id);
 }
 
 const { version: APP_VERSION } = require('../../package.json');
@@ -81,7 +111,7 @@ const TOOLS = [
   },
   {
     name: 'update_model',
-    description: 'Update a model title, recommended print tips/settings, or tags.',
+    description: 'Update a model title, recommended print tips/settings, or tags. Only the model\'s owner or an admin can change a model.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -95,7 +125,10 @@ const TOOLS = [
   }
 ];
 
-async function handleToolCall(name, args = {}) {
+async function handleToolCall(name, args = {}, user = null) {
+  // Every tool needs an account (#103): the HTTP endpoints refuse a request without
+  // one before it gets here, so this only guards against a caller that forgot it.
+  if (!user) throw new Error('Not logged in: connect with a LayerLoft API key');
   switch (name) {
     case 'search_models': {
       const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 50);
@@ -109,6 +142,9 @@ async function handleToolCall(name, args = {}) {
         WHERE m.parent_id IS NULL
       `;
       const params = [];
+      const viewable = viewableWhere(user);
+      query += ` AND ${viewable.sql}`;
+      params.push(...viewable.params);
 
       if (args.query) {
         query += ' AND (m.name LIKE ? OR m.description LIKE ?)';
@@ -152,6 +188,7 @@ async function handleToolCall(name, args = {}) {
         LEFT JOIN categories c ON m.category_id = c.id 
         WHERE m.id = ?`, [id]);
       if (!model) throw new Error(`Model #${id} not found`);
+      if (!canViewModel(user, id)) throw new Error('Access denied to private model');
 
       const files = all('SELECT id, filename, original_name, file_size, file_type, uploaded_at FROM files WHERE model_id = ?', [id]);
       const tags = all('SELECT t.name FROM tags t JOIN model_tags mt ON mt.tag_id = t.id WHERE mt.model_id = ?', [id]);
@@ -179,11 +216,12 @@ async function handleToolCall(name, args = {}) {
         SELECT p.id, p.name, p.description, p.visibility, p.smart_rules,
                (SELECT COUNT(*) FROM project_models WHERE project_id = p.id) as model_count
         FROM projects p
+        ${isAdmin(user) ? '' : "WHERE p.visibility = 'public' OR p.user_id = ?"}
         ORDER BY p.name ASC
-      `).map(p => {
+      `, isAdmin(user) ? [] : [user.id]).map(p => {
         const smart = isSmartCollection(p);
         if (smart) {
-          const { where, params } = smartModelsWhere(p);
+          const { where, params } = smartModelsWhere(p, user);
           p.model_count = get(`SELECT COUNT(m.id) AS total FROM models m WHERE ${where}`, params).total;
         }
         delete p.smart_rules;
@@ -194,14 +232,15 @@ async function handleToolCall(name, args = {}) {
 
     case 'get_collection': {
       const id = Number(args.collection_id);
-      const collection = get('SELECT id, name, description, visibility, smart_rules FROM projects WHERE id = ?', [id]);
+      const collection = get('SELECT id, name, description, visibility, smart_rules, user_id FROM projects WHERE id = ?', [id]);
       if (!collection) throw new Error(`Collection #${id} not found`);
+      if (!canSeeCollection(user, collection)) throw new Error('Access denied to private collection');
 
       const smart = isSmartCollection(collection);
       let models;
       if (smart) {
         // A smart collection's models come from its rules, not from project_models.
-        const { where, params } = smartModelsWhere(collection);
+        const { where, params } = smartModelsWhere(collection, user);
         models = all(`
           SELECT m.id, m.name, c.name as category_name
           FROM models m
@@ -234,6 +273,7 @@ async function handleToolCall(name, args = {}) {
       const slicer = (args.slicer || 'orcaslicer').toLowerCase();
       const file = get('SELECT * FROM files WHERE id = ?', [fileId]);
       if (!file) throw new Error(`File #${fileId} not found`);
+      if (!canViewModel(user, file.model_id)) throw new Error('Access denied to private file');
 
       const fileUrl = getFileUrl(file);
       const links = getSlicerLinks(fileUrl, file.original_name || file.filename);
@@ -249,8 +289,12 @@ async function handleToolCall(name, args = {}) {
 
     case 'update_model': {
       const id = Number(args.model_id);
-      const model = get('SELECT id FROM models WHERE id = ?', [id]);
+      const model = get('SELECT id, user_id FROM models WHERE id = ?', [id]);
       if (!model) throw new Error(`Model #${id} not found`);
+      // The same rule as the model page's Edit (PUT /api/models/:id): admins, and the
+      // account that added the model. Viewers change nothing.
+      if (user.role === 'viewer') throw new Error('Viewer accounts cannot change models');
+      if (!isAdmin(user) && model.user_id !== user.id) throw new Error("Only the model's owner or an admin can change it");
 
       if (args.name !== undefined) {
         run('UPDATE models SET name = ? WHERE id = ?', [args.name.trim(), id]);
@@ -284,7 +328,7 @@ async function handleToolCall(name, args = {}) {
   }
 }
 
-async function handleMcpMessage(message) {
+async function handleMcpMessage(message, user = null) {
   const { jsonrpc, id, method, params } = message;
   if (jsonrpc !== '2.0') {
     return { jsonrpc: '2.0', id, error: { code: -32600, message: 'Invalid Request: jsonrpc must be 2.0' } };
@@ -316,7 +360,7 @@ async function handleMcpMessage(message) {
       try {
         const toolName = params?.name;
         const toolArgs = params?.arguments || {};
-        const result = await handleToolCall(toolName, toolArgs);
+        const result = await handleToolCall(toolName, toolArgs, user);
         return {
           jsonrpc: '2.0',
           id,
@@ -351,6 +395,7 @@ async function handleMcpMessage(message) {
 }
 
 module.exports = {
+  LOCAL_USER,
   handleMcpMessage,
   handleToolCall,
   TOOLS,
