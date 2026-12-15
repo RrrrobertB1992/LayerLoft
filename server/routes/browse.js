@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 const { get, run } = require('../database');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, canEditModel } = require('../middleware/auth');
 const storeBrowse = require('../utils/storeBrowse');
 const store = require('../utils/store');
 
@@ -157,6 +157,13 @@ router.post('/bulk-category', authenticate, (req, res) => {
     const catVal = category_id ? Number(category_id) : null;
     const modelIds = modelIdsForPaths(paths, res);
     if (!modelIds) return;
+    // The edit lock (#48): an uploader may only change models their account added.
+    // One model that isn't theirs refuses the whole request, before anything changes.
+    for (const modelId of modelIds) {
+      if (!canEditModel(req.user, get('SELECT user_id FROM models WHERE id = ?', [modelId]))) {
+        return res.status(403).json({ error: 'Only the account that added a model, or an admin, can change its category' });
+      }
+    }
 
     for (const modelId of modelIds) {
       run("UPDATE models SET category_id=?, updated_at=datetime('now') WHERE id=?", [catVal, modelId]);

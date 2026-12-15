@@ -1602,7 +1602,7 @@ const App = {
   },
 
   async deleteUser(userId) {
-    if (!confirm('Are you sure you want to delete this user? This action cannot be undone.')) return;
+    if (!confirm('Are you sure you want to delete this user? This action cannot be undone. The models this account added will have no owner, so only admins can change them until an admin gives them a new one with Change Owner.')) return;
     try {
       await API.deleteUser(userId);
       this.toast('User deleted successfully', 'success');
@@ -2806,6 +2806,27 @@ const App = {
     }
   },
 
+  // Admins hand a model to another account (#48).
+  async showChangeOwner(modelId) {
+    if (this.currentUser?.role !== 'admin') return;
+    try {
+      const [model, users] = await Promise.all([API.getModel(modelId), API.getUsers()]);
+      this.openModal('Change Owner', UI.changeOwnerForm(model, users));
+    } catch (err) { this.toast(err.message, 'error'); }
+  },
+
+  async handleChangeOwner(e, modelId) {
+    e.preventDefault();
+    const userId = Number(new FormData(e.target).get('user_id'));
+    if (!userId) return;
+    try {
+      const res = await API.changeModelOwner(modelId, userId);
+      this.toast(`${res.owner_name} owns this model now`);
+      this.closeModal();
+      this.renderModelDetail(modelId);
+    } catch (err) { this.toast(err.message, 'error'); }
+  },
+
   showCreateVersion(id, name) {
     const modelName = name || this.currentModel?.name || 'Model';
     const safeName = UI.escapeHtml(modelName);
@@ -2932,7 +2953,7 @@ const App = {
       gltfFiles: file.gltf_files || [],
       upAxis: file.up_axis || null,
       // Shows the Upright button to whoever may change this model.
-      canEdit: Boolean(this.currentUser && (this.currentUser.role === 'admin' || (this.currentUser.role !== 'viewer' && (!model.user_id || model.user_id === this.currentUser.id))))
+      canEdit: UI.canEditModel(model)
     };
   },
 

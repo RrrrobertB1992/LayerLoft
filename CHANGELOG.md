@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.10 (December 15, 2026): Edit lock: only a model's owner or an admin can change it
+
+- **Edit lock ([#127](https://github.com/RrrrobertB1992/LayerLoft/pull/127)):** only the account that added a model, and admins, can change it, everywhere. Before, an uploader could delete a model with no owner or its files, change its Upright setting, add a version under anyone's model, and change or clear the category of any model with the Folders view's Category request. Logging and deleting prints now follow the same rule as the model page. A model with no owner (its account was deleted) is admin-only, and admins can hand any model to another account with the new **Change Owner** button on its page (`PUT /api/models/:id/owner`), which also saves the owner to meta.json. The page, its 3D viewer and the model cards use the same rule as the server, so a button only shows when the change is allowed (issue [#48](https://github.com/RrrrobertB1992/LayerLoft/issues/48)).
+
 ### 4.3.9 (December 15, 2026): Fedora firewall step in the Tailscale guide
 
 - **Fedora firewall step in the Tailscale guide ([#132](https://github.com/RrrrobertB1992/LayerLoft/pull/132)):** the README's [Phone and remote access](README.md#phone-and-remote-access) section has a new part for when the page doesn't load on the phone: type `http://` in full (Firefox can switch to `https://` and show `SSL_ERROR_RX_RECORD_TOO_LONG`), `tailscale ping` can work while the firewall still blocks web pages, and on Linux with firewalld, put the `tailscale0` interface in the home network's firewall zone (`FedoraWorkstation` on Fedora Workstation).

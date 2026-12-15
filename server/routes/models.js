@@ -6,7 +6,7 @@ const fs = require('fs');
 const { get, all, run } = require('../database');
 const { modelListConditions, viewableModelCondition } = require('../utils/modelFilters');
 const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
-const { authenticate, requireUploader } = require('../middleware/auth');
+const { authenticate, requireUploader, requireAdmin, canEditModel } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny, safeUrl } = require('../middleware/security');
 const { getFileUrl, getThumbUrl, mtlFilesForObj, gltfFilesFor, PREVIEW_FILE_TYPES, upAxisOf, clearSnapshotThumbnail, SNAPSHOT_RE, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
@@ -335,7 +335,7 @@ router.put('/:id/preview-file', authenticate, (req, res) => {
     const { file_id } = req.body;
     const model = get('SELECT * FROM models WHERE id=?', [id]);
     if (!model) return res.status(404).json({ error: 'Model not found' });
-    if (req.user.role !== 'admin' && model.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!canEditModel(req.user, model)) return res.status(403).json({ error: 'Forbidden' });
 
     const file = get('SELECT * FROM files WHERE id=? AND model_id=?', [Number(file_id), id]);
     if (!file) return res.status(404).json({ error: 'File not found on this model' });
@@ -378,6 +378,8 @@ router.post('/:id/versions', authenticate, (req, res) => {
     const id = Number(req.params.id);
     const parent = get('SELECT * FROM models WHERE id = ?', [id]);
     if (!parent) return res.status(404).json({ error: 'Parent model not found' });
+    // A new version goes under the model, so it takes the same edit lock (#48).
+    if (!canEditModel(req.user, parent)) return res.status(403).json({ error: 'Forbidden' });
 
     const rootId = parent.parent_id || parent.id;
     const { name, description } = req.body;
@@ -526,7 +528,7 @@ router.put('/:id', authenticate, (req, res) => {
     const id = Number(req.params.id);
     const model = get('SELECT * FROM models WHERE id=?', [id]);
     if (!model) return res.status(404).json({ error: 'Model not found' });
-    if (req.user.role !== 'admin' && model.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!canEditModel(req.user, model)) return res.status(403).json({ error: 'Forbidden' });
     const { name, description, print_tips, source_url, creator, license, category_id, tags, custom_meta } = req.body;
     
     let metaStr = model.custom_meta;
@@ -563,6 +565,25 @@ router.put('/:id', authenticate, (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to update model' }); }
 });
 
+// ─── PUT /api/models/:id/owner ────────────────────────────────────────────────
+// Admins only (#48): hands a model to another account, which may then change it.
+// Also gives an owner back to a model left without one when its account was deleted.
+router.put('/:id/owner', authenticate, requireAdmin, (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const model = get('SELECT id, user_id, content_hash FROM models WHERE id=?', [id]);
+    if (!model) return res.status(404).json({ error: 'Model not found' });
+    const userId = Number(req.body ? req.body.user_id : NaN);
+    if (!Number.isInteger(userId) || userId <= 0) return res.status(400).json({ error: 'Choose an account to own the model' });
+    const account = get('SELECT id, username FROM users WHERE id=?', [userId]);
+    if (!account) return res.status(404).json({ error: 'That account no longer exists' });
+    run("UPDATE models SET user_id=?, updated_at=datetime('now') WHERE id=?", [account.id, id]);
+    // meta.json keeps the owner too, so `npm run rebuild` gives it back.
+    if (model.content_hash) require('../utils/store').syncMetaFromDb(id);
+    res.json({ success: true, user_id: account.id, owner_name: account.username });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to change the owner' }); }
+});
+
 // ─── DELETE /api/models/:id ───────────────────────────────────────────────────
 router.delete('/:id', authenticate, (req, res) => {
   try {
@@ -570,7 +591,7 @@ router.delete('/:id', authenticate, (req, res) => {
     const id = Number(req.params.id);
     const model = get('SELECT user_id FROM models WHERE id=?', [id]);
     if (!model) return res.status(404).json({ error: 'Model not found' });
-    if (req.user.role !== 'admin' && model.user_id && model.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!canEditModel(req.user, model)) return res.status(403).json({ error: 'Forbidden' });
     const deleteDisk = req.query.deleteDisk === 'true';
     const success = deleteModelInternal(id, deleteDisk);
     if (!success) return res.status(404).json({ error: 'Model not found' });
@@ -588,7 +609,7 @@ router.post('/bulk-delete', authenticate, (req, res) => {
     for (const id of ids) {
       const numId = Number(id);
       const model = get('SELECT user_id FROM models WHERE id=?', [numId]);
-      if (model && (req.user.role === 'admin' || !model.user_id || model.user_id === req.user.id)) {
+      if (model && canEditModel(req.user, model)) {
         if (deleteModelInternal(numId, !!deleteDisk)) count++;
       }
     }
@@ -603,10 +624,8 @@ router.post('/bulk-update', authenticate, (req, res) => {
     if (!Array.isArray(ids)) return res.status(400).json({ error: 'IDs array required' });
     
     for (const id of ids) {
-      if (req.user.role !== 'admin') {
-        const model = get('SELECT user_id FROM models WHERE id=?', [id]);
-        if (model && model.user_id !== req.user.id) continue;
-      }
+      const model = get('SELECT user_id FROM models WHERE id=?', [id]);
+      if (!model || !canEditModel(req.user, model)) continue;
       
       if (category_id !== undefined) {
         run("UPDATE models SET category_id=?, updated_at=datetime('now') WHERE id=?", [category_id || null, id]);
@@ -724,7 +743,7 @@ router.post('/:id/files', authenticate, upload.array('files', 20), async (req, r
     const id = Number(req.params.id);
     const model = get('SELECT * FROM models WHERE id=?', [id]);
     if (!model) { removeTempUploads(req.files); return res.status(404).json({ error: 'Model not found' }); }
-    if (req.user.role !== 'admin' && model.user_id !== req.user.id) { removeTempUploads(req.files); return res.status(403).json({ error: 'Forbidden' }); }
+    if (!canEditModel(req.user, model)) { removeTempUploads(req.files); return res.status(403).json({ error: 'Forbidden' }); }
     if (!req.files?.length) return res.status(400).json({ error: 'No files uploaded' });
 
     // A model that is not in the store yet (a new one, or one from the old library
@@ -899,7 +918,7 @@ router.post('/:id/thumbnail', authenticate, upload.single('thumbnail'), (req, re
     const id = Number(req.params.id);
     const model = get('SELECT * FROM models WHERE id=?', [id]);
     if (!model) return res.status(404).json({ error: 'Model not found' });
-    if (req.user.role !== 'admin' && model.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!canEditModel(req.user, model)) return res.status(403).json({ error: 'Forbidden' });
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
     // Only an old thumbnail LayerLoft put in data/uploads is deleted, never an image of yours.
     if (model.thumbnail) removeOwnUpload(model.thumbnail);
@@ -981,7 +1000,10 @@ router.put('/:id/projects', authenticate, (req, res) => {
 router.post('/:id/prints', authenticate, (req, res) => {
   try {
     const id = Number(req.params.id);
-    if (!get('SELECT id FROM models WHERE id=?', [id])) return res.status(404).json({ error: 'Model not found' });
+    const model = get('SELECT id, user_id FROM models WHERE id=?', [id]);
+    if (!model) return res.status(404).json({ error: 'Model not found' });
+    // The model page only offers Log Print to whoever may change the model (#48).
+    if (!canEditModel(req.user, model)) return res.status(403).json({ error: 'Forbidden' });
     const { material_id, successful = true, notes = '', printed_at } = req.body;
     const date = printed_at || new Date().toISOString();
     const r = run('INSERT INTO print_history (model_id,material_id,successful,notes,printed_at) VALUES (?,?,?,?,?)',
