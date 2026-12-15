@@ -17,6 +17,8 @@ test('the schedule is saved, Back Up Now lists a backup, and Delete removes it',
   await form.locator('input[name="folder"]').fill('backups-here');
   await form.getByRole('button', { name: 'Save Schedule' }).click();
   await expect(toasts(page)).toContainText('full path');
+  // The browser logs that refused save (400) as an error; it is the answer this step expects.
+  page.browserErrors.splice(0, page.browserErrors.length, ...page.browserErrors.filter(e => !/status of 400 .*\/api\/system\/backups\/settings/.test(e)));
 
   await form.locator('input[name="folder"]').fill('');
   await form.locator('select[name="hours"]').selectOption('168');
