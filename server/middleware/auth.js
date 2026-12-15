@@ -34,6 +34,9 @@ function getJwtSecret() {
   }
 }
 
+// The only changes a viewer account may make: its own profile, logging out and an API key.
+const VIEWER_MAY_POST = ['/api/auth/profile', '/api/auth/logout', '/api/auth/api-key'];
+
 function authenticate(req, res, next) {
   let token = req.cookies.pv_token;
   let isApiToken = false;
@@ -59,9 +62,13 @@ function authenticate(req, res, next) {
     
     req.user = decoded;
 
-    // Viewers cannot modify state
+    // Viewers cannot modify state. They may still change their own profile, log out
+    // and make an API key, which carries their viewer role, so it changes nothing
+    // either (#114). Inside a router req.path leaves out where the router is mounted,
+    // so the full path is req.baseUrl + req.path.
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method) && req.user.role === 'viewer') {
-      if (!req.path.startsWith('/api/auth/profile') && !req.path.startsWith('/api/auth/logout')) {
+      const fullPath = `${req.baseUrl || ''}${req.path}`;
+      if (!VIEWER_MAY_POST.some(p => fullPath === p || fullPath.startsWith(`${p}/`))) {
         return res.status(403).json({ error: 'Viewer accounts cannot modify data' });
       }
     }
