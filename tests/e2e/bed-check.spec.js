@@ -84,3 +84,32 @@ test('the model page, the "Fits on" filter and the smart rule say which printers
     await api(page, 'POST', '/api/settings/system', { printers: before });
   }
 });
+
+test('AMF, glTF and PLY files are measured for the bed check too', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  const { body: settings } = await api(page, 'GET', '/api/settings/system');
+  const before = (settings && settings.printers) || '[]';
+  expect((await api(page, 'POST', '/api/settings/system', { printers: JSON.stringify([...JSON.parse(before), BIG, TINY]) })).status).toBe(200);
+
+  try {
+    await page.reload();
+    // The same 20 mm cube as AMF, GLB, glTF (with its .bin) and PLY.
+    const id = await createModel(page, { name: 'E2E Bed Formats', files: ['cube.amf', 'cube.glb', 'cube.gltf', 'cube.bin', 'cube.ply'], variant: 'bedformats' });
+    const panel = page.locator('#bed-check-panel');
+    await expect(panel).toBeVisible();
+    const files = panel.locator('.bed-check-file');
+    await expect(files).toHaveCount(4);
+    for (const file of await files.all()) {
+      await expect(file.locator('.bed-check-size')).toHaveText('20.0 × 20.0 × 20.0 mm', { timeout: 30000 });
+      await expect(file.locator(`.bed-fit[data-printer-id="${BIG.id}"]`)).toHaveText(`✓ Fits on ${BIG.name}`);
+      await expect(file.locator(`.bed-fit[data-printer-id="${TINY.id}"]`)).toHaveText(`✕ Doesn't fit on ${TINY.name}: too big for the bed`);
+    }
+    await expect.poll(async () => {
+      const { body } = await api(page, 'GET', `/api/models/${id}`);
+      return body.files.filter(f => f.size && Math.abs(f.size.x - 20) < 0.01 && Math.abs(f.size.y - 20) < 0.01 && Math.abs(f.size.z - 20) < 0.01).length;
+    }).toBe(4);
+    expectNoBrowserErrors(page);
+  } finally {
+    await api(page, 'POST', '/api/settings/system', { printers: before });
+  }
+});

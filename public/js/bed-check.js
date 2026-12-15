@@ -15,7 +15,7 @@
  */
 (function (root, nodeExports) {
   // The kinds of 3D file that have a size. G-code is already sliced for one printer.
-  const SIZED_TYPES = ['stl', '3mf', 'obj', 'step'];
+  const SIZED_TYPES = ['stl', '3mf', 'obj', 'step', 'amf', 'gltf', 'ply'];
   // Rounding in the measurement, so a 220.0004 mm part still fits a 220 mm bed.
   const SLACK = 0.01;
   const MAX_MM = 100000;

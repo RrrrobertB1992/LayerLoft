@@ -2,6 +2,24 @@
 const Viewer = {
   activeViewers: [],
 
+  // The 3D file types the viewer and the grid pictures can show. A .glb and a .gltf
+  // are both type 'gltf' (like .step and .stp are both 'step').
+  MODEL_TYPES: ['stl', '3mf', 'step', 'obj', 'amf', 'gltf', 'ply'],
+
+  isModelType(type) {
+    return Viewer.MODEL_TYPES.includes(String(type || '').toLowerCase());
+  },
+
+  // A file's type from its name or URL, for a file whose type isn't known.
+  typeFromUrl(url) {
+    const m = /\.([a-z0-9]+)(?:[?#].*)?$/i.exec(String(url || ''));
+    const ext = m ? m[1].toLowerCase() : '';
+    if (ext === 'stp') return 'step';
+    if (ext === 'glb') return 'gltf';
+    if (ext === 'bgcode') return 'gcode';
+    return ['3mf', 'obj', 'step', 'amf', 'gltf', 'ply', 'gcode'].includes(ext) ? ext : 'stl';
+  },
+
   cleanup() {
     for (const v of this.activeViewers) {
       if (v.animId) cancelAnimationFrame(v.animId);
@@ -40,7 +58,8 @@ const Viewer = {
   // worker: the ~7.6 MB wasm is fetched here and nowhere else, so it only costs
   // anything when someone actually opens a STEP file, and a heavy part tying up
   // OpenCascade for a while does not lock up the tab.
-  loadStepGeometry(url, colorHex = 0x00ccee, onProgress = null, upAxis = 'z') {
+  // timeoutMs: how long the conversion may take (the grid pictures wait less than the viewer).
+  loadStepGeometry(url, colorHex = 0x00ccee, onProgress = null, upAxis = 'z', { timeoutMs = 120000 } = {}) {
     return new Promise((resolve, reject) => {
       let worker;
       try {
@@ -51,6 +70,8 @@ const Viewer = {
       }
       let settled = false;
       let timer = null;
+      // Set once the file is in the worker: an error after that is the file, not the importer.
+      let sent = false;
       const finish = (fn, arg) => {
         if (settled) return;
         settled = true;
@@ -59,11 +80,14 @@ const Viewer = {
         fn(arg);
       };
       timer = setTimeout(
-        () => finish(reject, new Error('STEP import timed out — the file may be too complex to display')),
-        120000
+        () => finish(reject, new Error('This STEP file is too complex to show here: converting it took too long. It can still be downloaded and opened in a slicer or CAD program.')),
+        timeoutMs
       );
 
-      worker.onerror = () => finish(reject, new Error('Could not load the STEP importer'));
+      // A worker that dies while converting (usually out of memory) had a file too big for it.
+      worker.onerror = () => finish(reject, new Error(sent
+        ? 'This STEP file is too complex to show here. It can still be downloaded and opened in a slicer or CAD program.'
+        : 'Could not load the STEP importer'));
       worker.onmessage = (ev) => {
         try {
           const result = ev.data;
@@ -116,6 +140,7 @@ const Viewer = {
         .then(buffer => {
           if (settled) return;
           if (onProgress) onProgress('Tessellating STEP geometry…');
+          sent = true;
           worker.postMessage({ format: 'step', buffer: new Uint8Array(buffer), params: null });
         })
         .catch(err => finish(reject, err));
@@ -132,6 +157,9 @@ const Viewer = {
     if (type === 'gcode' || type === 'bgcode' || (!type && /\.b?gcode(\?|$)/i.test(url))) return 'GCodePreview';
     if (is('step', /\.(step|stp)(\?|$)/i)) return 'STEP worker (occt-import-js)';
     if (is('obj', /\.obj(\?|$)/i)) return THREE.OBJLoader ? 'OBJLoader' : 'Unknown';
+    if (is('amf', /\.amf(\?|$)/i)) return THREE.AMFLoader ? 'AMFLoader' : 'Unknown';
+    if (is('gltf', /\.(glb|gltf)(\?|$)/i)) return THREE.GLTFLoader ? 'GLTFLoader' : 'Unknown';
+    if (is('ply', /\.ply(\?|$)/i)) return THREE.PLYLoader ? 'PLYLoader' : 'Unknown';
     if (is('3mf', /\.3mf(\?|$)/i)) {
       const cls = THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader;
       return cls ? (cls.name || '3MFLoader') : 'Unknown';
@@ -233,13 +261,15 @@ const Viewer = {
     return true;
   },
 
-  // Which way is up in a file. The viewer world is Y-up. STL, STEP and 3MF are
-  // Z-up (the 3MF specification says so). An OBJ has no rule, and most programs
-  // (Blender, SketchUp, Meshmixer, scanners) write it Y-up, so an OBJ is read Y-up.
-  // A file that is the other way round keeps the up axis set for it with the
-  // Upright button (upAxis 'y' or 'z' in the file's metadata).
+  // Which way is up in a file. The viewer world is Y-up. STL, STEP, 3MF and AMF are
+  // Z-up (the 3MF and AMF specifications say so). glTF is Y-up (its specification
+  // says so). An OBJ has no rule, and most programs (Blender, SketchUp, Meshmixer,
+  // scanners) write it Y-up, so an OBJ is read Y-up. A PLY has no rule either; it is
+  // read Z-up like an STL, as Blender writes it. A file that is the other way round
+  // keeps the up axis set for it with the Upright button (upAxis 'y' or 'z' in the
+  // file's metadata).
   defaultUpAxis(fileType) {
-    return String(fileType || '').toLowerCase() === 'obj' ? 'y' : 'z';
+    return ['obj', 'gltf'].includes(String(fileType || '').toLowerCase()) ? 'y' : 'z';
   },
 
   upAxisFor(fileType, upAxis = null) {
@@ -319,6 +349,12 @@ const Viewer = {
       dispose(object);
       return out;
     }
+    if (type === 'amf' || type === 'gltf' || type === 'ply') {
+      // buildMeshObject measures the file in millimetres, after the up axis.
+      const { object, rawSize } = await Viewer.loadModelObject(file.url, type, 0x00ccee, { gltfFiles: file.gltf_files || [], upAxis: file.up_axis || null });
+      dispose(object);
+      return plain(rawSize);
+    }
     throw new Error('This kind of file has no size');
   },
 
@@ -366,6 +402,209 @@ const Viewer = {
     object.add(inner);
     Viewer.orientUp(object, up);
     return { object, rawSize, hasNativeColors, meshes };
+  },
+
+  // The bytes of a file, for the loaders that parse what they're given.
+  fetchBuffer(url) {
+    return fetch(url, { credentials: 'same-origin' }).then(res => {
+      if (!res.ok) throw new Error(`Could not download the file (${res.status})`);
+      return res.arrayBuffer();
+    });
+  },
+
+  // The JSON part of a .gltf or .glb file, or null when it can't be read.
+  gltfJson(buffer) {
+    try {
+      const view = new DataView(buffer);
+      let text;
+      if (buffer.byteLength >= 20 && view.getUint32(0, true) === 0x46546C67) {
+        // A .glb: a 12-byte header, then the JSON chunk (its length, its type, the JSON).
+        const length = view.getUint32(12, true);
+        if (view.getUint32(16, true) !== 0x4E4F534A) return null;
+        text = new TextDecoder().decode(new Uint8Array(buffer, 20, length));
+      } else {
+        text = new TextDecoder().decode(new Uint8Array(buffer));
+      }
+      return JSON.parse(text);
+    } catch (e) {
+      return null;
+    }
+  },
+
+  // An AMF file as a group of meshes. A zipped AMF is opened with fflate.
+  loadAmfRoot(url) {
+    if (!THREE.AMFLoader) return Promise.reject(new Error('AMF loader not found'));
+    return Viewer.fetchBuffer(url).then(buffer => new THREE.AMFLoader().parse(buffer));
+  },
+
+  // A .glb or .gltf file as a scene. A .gltf can keep its mesh data (.bin) and
+  // textures in files of their own; gltfFiles lists the ones the model has
+  // ({ name, url }), and each part the .gltf names is found by its file name.
+  loadGltfRoot(url, gltfFiles = []) {
+    if (!THREE.GLTFLoader) return Promise.reject(new Error('glTF loader not found'));
+    return Viewer.fetchBuffer(url).then(buffer => new Promise((resolve, reject) => {
+      const json = Viewer.gltfJson(buffer);
+      if (!json) throw new Error('This glTF file could not be read');
+      const compressed = ['KHR_draco_mesh_compression', 'KHR_texture_basisu', 'EXT_meshopt_compression']
+        .filter(name => (json.extensionsRequired || []).includes(name) || (json.extensionsUsed || []).includes(name));
+      if (compressed.length) throw new Error("This glTF file is compressed (Draco, KTX2 or meshopt), which the preview can't show yet. It can still be downloaded.");
+
+      const byName = new Map();
+      (gltfFiles || []).forEach(f => {
+        const key = String(f.name || '').toLowerCase();
+        if (key && !byName.has(key)) byName.set(key, f.url);
+      });
+      const baseName = uri => {
+        let name = String(uri || '').split(/[?#]/)[0];
+        try { name = decodeURIComponent(name); } catch (e) {}
+        return name.replace(/\\/g, '/').split('/').pop().toLowerCase();
+      };
+      const isInline = uri => /^(data|blob):/i.test(String(uri || ''));
+      const missingBuffers = (json.buffers || [])
+        .filter(b => b.uri && !isInline(b.uri) && !byName.has(baseName(b.uri)))
+        .map(b => b.uri);
+      if (missingBuffers.length) {
+        throw new Error(`This glTF file keeps its mesh in ${missingBuffers.join(', ')}, which isn't in this model. Add it to the model to see the preview.`);
+      }
+      // A missing texture leaves the model white instead of stopping the preview.
+      const WHITE_PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC';
+      const manager = new THREE.LoadingManager();
+      manager.setURLModifier(requested => {
+        if (isInline(requested)) return requested;
+        const found = byName.get(baseName(requested));
+        if (found) return found;
+        console.warn('[Viewer] glTF texture not in this model:', requested);
+        return WHITE_PIXEL;
+      });
+      const loader = new THREE.GLTFLoader(manager);
+      loader.parse(buffer, '', gltf => {
+        const root = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+        if (!root) return reject(new Error('This glTF file has no scene to show'));
+        resolve(root);
+      }, err => reject(err instanceof Error ? err : new Error(String(err && err.message || err || 'This glTF file could not be read'))));
+    }));
+  },
+
+  // A PLY file as a mesh, or as points when it has no faces (a scan's point cloud).
+  loadPlyRoot(url) {
+    if (!THREE.PLYLoader) return Promise.reject(new Error('PLY loader not found'));
+    return Viewer.fetchBuffer(url).then(buffer => {
+      const geometry = new THREE.PLYLoader().parse(buffer);
+      const hasColors = Boolean(geometry.attributes.color);
+      const group = new THREE.Group();
+      if (geometry.index && geometry.index.count >= 3) {
+        group.add(new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({ color: 0xffffff, vertexColors: hasColors })));
+      } else {
+        group.add(new THREE.Points(geometry, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: hasColors, size: 2, sizeAttenuation: false })));
+      }
+      return group;
+    });
+  },
+
+  // Gets an AMF, glTF or PLY file ready to show: the viewer's material on every mesh
+  // (keeping the file's own colors and textures, which the "Original" swatch shows),
+  // normals where the file has none, measured in millimetres, centred and stood
+  // upright. Meshes that need smoothing are marked userData.needsSmoothing.
+  buildMeshObject(root, colorHex = 0x00ccee, { fileType = 'stl', upAxis = null } = {}) {
+    const type = String(fileType || '').toLowerCase();
+    // glTF is in metres; AMF and PLY are in millimetres (the AMF loader applies the file's unit).
+    const unitScale = type === 'gltf' ? 1000 : 1;
+    const meshes = [];
+    let hasNativeColors = false;
+    const isNativeColor = (material) => {
+      if (!material) return false;
+      if (material.map || material.vertexColors) return true;
+      if (!material.color) return false;
+      const hex = material.color.getHex();
+      if (type === 'amf') return hex !== 0xaaaaff;
+      return hex !== 0xffffff;
+    };
+    const toPhong = (material, native) => {
+      if (!native) {
+        return new THREE.MeshPhongMaterial({ color: colorHex, specular: 0x333333, shininess: 35, flatShading: false, side: THREE.DoubleSide });
+      }
+      const phong = new THREE.MeshPhongMaterial({
+        color: material.color ? material.color.getHex() : 0xffffff,
+        map: material.map || null,
+        vertexColors: Boolean(material.vertexColors),
+        transparent: Boolean(material.transparent),
+        opacity: material.opacity != null ? material.opacity : 1,
+        specular: 0x333333,
+        shininess: 35,
+        flatShading: false,
+        side: THREE.DoubleSide
+      });
+      return phong;
+    };
+
+    root.updateMatrixWorld(true);
+    root.traverse(child => {
+      if (child.isPoints && child.geometry && child.geometry.attributes.position) {
+        const pointColors = Boolean(child.geometry.attributes.color);
+        if (pointColors) hasNativeColors = true;
+        child.material = new THREE.PointsMaterial({
+          color: pointColors ? 0xffffff : colorHex,
+          vertexColors: pointColors,
+          size: 2,
+          sizeAttenuation: false
+        });
+        if (pointColors) child.userData.origMaterial = child.material.clone();
+        meshes.push(child);
+        return;
+      }
+      if (!child.isMesh || !child.geometry || !child.geometry.attributes.position) return;
+      let geometry = child.geometry;
+      if (!geometry.attributes.normal) {
+        // Shared corners would round off sharp edges, so small meshes are split and
+        // smoothed by angle later; a very big one keeps its shared corners.
+        if (geometry.index && geometry.index.count <= 750000) {
+          geometry = geometry.toNonIndexed();
+          child.geometry = geometry;
+        }
+        geometry.computeVertexNormals();
+        child.userData.needsSmoothing = true;
+      }
+      const source = Array.isArray(child.material) ? child.material : [child.material];
+      const hasVertexColors = Boolean(geometry.attributes.color);
+      const native = source.some(isNativeColor) || (hasVertexColors && source.some(m => m && m.vertexColors));
+      if (native) hasNativeColors = true;
+      const replaced = source.map(m => toPhong(m || {}, native));
+      child.material = Array.isArray(child.material) ? replaced : replaced[0];
+      if (native) {
+        try { child.userData.origMaterial = Array.isArray(child.material) ? child.material.map(m => m.clone()) : child.material.clone(); } catch (e) {}
+      }
+      meshes.push(child);
+    });
+    if (meshes.length === 0) throw new Error(`No displayable geometry in this ${type === 'gltf' ? 'glTF' : type.toUpperCase()} file`);
+
+    const inner = new THREE.Group();
+    inner.add(root);
+    if (unitScale !== 1) inner.scale.setScalar(unitScale);
+    inner.updateMatrixWorld(true);
+
+    // Real-world size, measured before the object is turned upright.
+    const fileSize = new THREE.Vector3();
+    const box = new THREE.Box3().setFromObject(inner);
+    if (box.isEmpty()) throw new Error(`No displayable geometry in this ${type === 'gltf' ? 'glTF' : type.toUpperCase()} file`);
+    box.getSize(fileSize);
+    inner.position.sub(box.getCenter(new THREE.Vector3()));
+
+    const up = Viewer.upAxisFor(type, upAxis);
+    const rawSize = Viewer.bedSize(fileSize, up);
+    const object = new THREE.Group();
+    object.add(inner);
+    Viewer.orientUp(object, up);
+    return { object, rawSize, hasNativeColors, meshes };
+  },
+
+  // An AMF, glTF or PLY file, ready to show (see buildMeshObject).
+  loadModelObject(url, fileType, colorHex = 0x00ccee, { gltfFiles = [], upAxis = null } = {}) {
+    const type = String(fileType || '').toLowerCase();
+    const load = type === 'amf' ? Viewer.loadAmfRoot(url)
+      : type === 'gltf' ? Viewer.loadGltfRoot(url, gltfFiles)
+      : type === 'ply' ? Viewer.loadPlyRoot(url)
+      : Promise.reject(new Error(`Unsupported file type: ${fileType}`));
+    return load.then(root => Viewer.buildMeshObject(root, colorHex, { fileType: type, upAxis }));
   },
 
   create(containerId, fileUrl, fileType = null, meta = {}) {
@@ -538,7 +777,7 @@ const Viewer = {
     scene.add(grid);
 
     // Multi-part assembly setup
-    const modelFiles = (meta?.modelFiles || []).filter(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'step' || f.file_type === 'obj');
+    const modelFiles = (meta?.modelFiles || []).filter(f => Viewer.isModelType(f.file_type));
     let activePartVal = meta?.activeFileId ? String(meta.activeFileId) : (modelFiles.length > 1 ? 'all' : (modelFiles[0] ? String(modelFiles[0].id) : null));
     const partPalette = [0x00ccee, 0xf97316, 0x10b981, 0x8b5cf6, 0xeab308, 0xec4899, 0x38bdf8, 0xa855f7];
 
@@ -716,7 +955,7 @@ const Viewer = {
     const uprightBtn = container.querySelector(`#${containerId}-btn-upright`);
     let uprightFile = null;
     const showUpright = (file) => {
-      uprightFile = file && file.id && ['stl', '3mf', 'obj', 'step'].includes(file.file_type) ? file : null;
+      uprightFile = file && file.id && Viewer.isModelType(file.file_type) ? file : null;
       if (uprightBtn) uprightBtn.style.display = uprightFile ? '' : 'none';
     };
     // Camera Angle Presets
@@ -787,19 +1026,23 @@ const Viewer = {
       if (!targetObject) return;
       if (hex === 'original') {
         targetObject.traverse((child) => {
-          if (child.isMesh && child.userData.origMaterial) {
-            try { child.material = child.userData.origMaterial.clone(); } catch(e){}
-            child.material.needsUpdate = true;
+          if ((child.isMesh || child.isPoints) && child.userData.origMaterial) {
+            const orig = child.userData.origMaterial;
+            try { child.material = Array.isArray(orig) ? orig.map(m => m.clone()) : orig.clone(); } catch(e){}
+            (Array.isArray(child.material) ? child.material : [child.material]).forEach(m => { m.needsUpdate = true; });
           }
         });
         return;
       }
       targetObject.traverse((child) => {
-        if (child.isMesh && child.material) {
-          // Colors on the vertices would tint the picked color; "original" brings them back.
-          if (child.material.vertexColors) child.material.vertexColors = false;
-          child.material.color.set(hex);
-          child.material.needsUpdate = true;
+        if ((child.isMesh || child.isPoints) && child.material) {
+          (Array.isArray(child.material) ? child.material : [child.material]).forEach(m => {
+            // Colors on the vertices or a texture would tint the picked color; "original" brings them back.
+            if (m.vertexColors) m.vertexColors = false;
+            if (m.map) m.map = null;
+            if (m.color) m.color.set(hex);
+            m.needsUpdate = true;
+          });
         }
       });
     };
@@ -913,7 +1156,17 @@ const Viewer = {
 
     // Geometry Loader Helper
     // upAxis is the up axis set for the file ('y' or 'z'), or null for its type's default.
-    const loadGeometryPromise = (url, type, colorHex = 0x00ccee, mtlFiles = [], upAxis = null) => {
+    // gltfFiles are the files a .gltf keeps its parts in ({ name, url }).
+    const loadGeometryPromise = (url, type, colorHex = 0x00ccee, mtlFiles = [], upAxis = null, gltfFiles = []) => {
+      const kind = type || Viewer.typeFromUrl(url);
+      if (kind === 'amf' || kind === 'gltf' || kind === 'ply') {
+        return Viewer.loadModelObject(url, kind, colorHex, { gltfFiles, upAxis }).then(built => {
+          built.meshes.forEach(m => {
+            if (m.userData.needsSmoothing && m.isMesh) smoothGeometryNormals(m.geometry);
+          });
+          return { ...built, is3MF: false };
+        });
+      }
       if (type === 'step' || /\.(step|stp)(\?|$)/i.test(url)) {
         return Viewer.loadStepGeometry(url, colorHex, setStatus, Viewer.upAxisFor('step', upAxis))
           .then(({ object, rawSize }) => ({ object, rawSize, is3MF: false }));
@@ -1018,7 +1271,7 @@ const Viewer = {
             modelFiles.map((f, idx) => {
               const u = `${f.url || '/uploads/'+f.filename}?t=${Date.now()}`;
               const col = partPalette[idx % partPalette.length];
-              return loadGeometryPromise(u, f.file_type, col, f.mtl_files || [], f.up_axis || null).catch(err => {
+              return loadGeometryPromise(u, f.file_type, col, f.mtl_files || [], f.up_axis || null, f.gltf_files || []).catch(err => {
                 console.warn('Failed to load part:', f.filename, err);
                 return null;
               });
@@ -1129,8 +1382,9 @@ const Viewer = {
 
           const singleMtl = singleFile ? (singleFile.mtl_files || []) : (meta?.mtlFiles || []);
           const singleUp = singleFile ? (singleFile.up_axis || null) : (meta?.upAxis || null);
+          const singleGltf = singleFile ? (singleFile.gltf_files || []) : (meta?.gltfFiles || []);
           showUpright(singleFile);
-          const loaded = await loadGeometryPromise(singleUrl, singleType, new THREE.Color(currentColorHex).getHex(), singleMtl, singleUp);
+          const loaded = await loadGeometryPromise(singleUrl, singleType, new THREE.Color(currentColorHex).getHex(), singleMtl, singleUp, singleGltf);
           
           if (loaded.is3MF) {
             const box = new THREE.Box3().setFromObject(loaded.object);
@@ -1401,15 +1655,24 @@ const Viewer = {
         if (typeof fflate !== 'undefined') { window.fflate = fflate; THREE.fflate = fflate; }
         // A file inside a ZIP is streamed from /api/files/<id>/stream, a URL with no
         // extension, so the card passes the file's type. Fall back to the URL otherwise.
-        const fileType = target.dataset.fileType;
-        const isOBJ = fileType ? fileType === 'obj' : /\.obj(\?|$)/i.test(url);
-        const is3MF = fileType ? fileType === '3mf' : url.toLowerCase().includes('.3mf');
+        const fileType = target.dataset.fileType || Viewer.typeFromUrl(url);
+        const isOBJ = fileType === 'obj';
+        const is3MF = fileType === '3mf';
+        // STEP, AMF, glTF and PLY come back as a centred, upright group, like an OBJ.
+        const isGroupType = ['step', 'amf', 'gltf', 'ply'].includes(fileType);
         // The up axis set for the file, if any (see upAxisFor).
         const setUp = target.dataset.upAxis || null;
         const loaderClass = isOBJ ? THREE.OBJLoader : (is3MF ? (THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader) : THREE.STLLoader);
-        if (!loaderClass) continue;
+        if (!loaderClass && !isGroupType) continue;
         let object;
-        if (isOBJ) {
+        if (fileType === 'step') {
+          // A grid picture waits less for a STEP file than the viewer does.
+          object = (await Viewer.loadStepGeometry(url, 0x00ccee, null, Viewer.upAxisFor('step', setUp), { timeoutMs: 60000 })).object;
+        } else if (isGroupType) {
+          let gltfFiles = [];
+          try { gltfFiles = JSON.parse(target.dataset.gltfFiles || '[]'); } catch (e) { gltfFiles = []; }
+          object = (await Viewer.loadModelObject(url, fileType, 0x00ccee, { gltfFiles, upAxis: setUp })).object;
+        } else if (isOBJ) {
           // An OBJ takes its colors from the .mtl it names, when the card lists one.
           let mtlFiles = [];
           try { mtlFiles = JSON.parse(target.dataset.mtlFiles || '[]'); } catch (e) { mtlFiles = []; }
@@ -1441,7 +1704,7 @@ const Viewer = {
         let maxDim = 0;
         let modelCenterY = 0;
 
-        if (is3MF || isOBJ) {
+        if (is3MF || isOBJ || isGroupType) {
           const box = new THREE.Box3().setFromObject(object);
           const size = new THREE.Vector3();
           box.getSize(size);

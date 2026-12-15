@@ -113,7 +113,7 @@ async function createModel(page, { name, files = [], variant = '', customFields 
     await dialog.locator('#new-tag-input').press('Enter');
   }
   if (files.length) {
-    await dialog.locator('#create-file-input').setInputFiles(files.map(f => fixture(f, f.endsWith('.mtl') ? '' : variant)));
+    await dialog.locator('#create-file-input').setInputFiles(files.map(f => fixture(f, /\.(mtl|bin)$/.test(f) ? '' : variant)));
     await expect(dialog.locator('#create-file-list .upload-file-item')).toHaveCount(files.length);
   }
   await dialog.locator('#model-submit-btn').click();

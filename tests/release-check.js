@@ -1186,6 +1186,89 @@ async function runStaticAndUiChecks() {
     assert(!UI.modelCard({ ...mockModel, id: 901, thumbnail: null, stl_file: '/x.stl', stl_file_type: 'stl' }).includes('data-mtl-files'), 'A card without .mtl files should not list any');
   });
 
+  await check('AMF, glTF and PLY: the vendored three.js r138 loaders read the files, and the viewer sizes, colors and stands them up (#49, #50, #51)', async () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    for (const f of ['AMFLoader', 'GLTFLoader', 'PLYLoader']) {
+      assert(indexHtml.includes(`<script src="/js/vendor/${f}.js"></script>`), `Expected index.html to load the vendored ${f}.js`);
+    }
+    const { MAKERS } = require('./e2e/support/fixtures');
+    const files = {
+      '/f/cube.glb': MAKERS['cube.glb'](''),
+      '/f/cube.gltf': Buffer.from(MAKERS['cube.gltf']('')),
+      '/f/cube.bin': MAKERS['cube.bin'](),
+      '/f/cube.ply': Buffer.from(MAKERS['cube.ply']('')),
+      '/f/cloud.ply': Buffer.from(MAKERS['cloud.ply']('')),
+      '/f/draco.glb': Buffer.from(JSON.stringify({ asset: { version: '2.0' }, extensionsUsed: ['KHR_draco_mesh_compression'], extensionsRequired: ['KHR_draco_mesh_compression'] }))
+    };
+    const fetched = [];
+    const warnings = [];
+    const sandbox = { console: { log() {}, warn(...a) { warnings.push(a.join(' ')); }, error() {} }, TextDecoder, Blob, setTimeout, clearTimeout };
+    vm.createContext(sandbox);
+    // The loaders check "instanceof ArrayBuffer", so the bytes are made inside the sandbox.
+    const SandboxBytes = vm.runInContext('Uint8Array', sandbox);
+    sandbox.fetch = async input => {
+      const url = typeof input === 'string' ? input : input.url;
+      fetched.push(url);
+      const bytes = files[url];
+      return {
+        ok: Boolean(bytes), status: bytes ? 200 : 404, statusText: bytes ? 'OK' : 'Not Found', headers: { get: () => null }, body: null,
+        arrayBuffer: async () => SandboxBytes.from(bytes).buffer, text: async () => bytes.toString(), clone() { return this; }
+      };
+    };
+    sandbox.Request = class { constructor(url) { this.url = url; } };
+    sandbox.Headers = class {};
+    for (const f of ['three.min.js', 'AMFLoader.js', 'GLTFLoader.js', 'PLYLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, 'public/js/vendor', f), 'utf8'), sandbox);
+    vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8')}\nthis.__Viewer = Viewer;`, sandbox);
+    const { THREE, __Viewer: V } = sandbox;
+    assert(THREE.AMFLoader && THREE.GLTFLoader && THREE.PLYLoader, 'Expected the vendored AMF, glTF and PLY loaders to load');
+    assert(JSON.stringify(V.MODEL_TYPES) === JSON.stringify(UI.MODEL_TYPES), `Expected the viewer and the pages to list the same 3D file types, got ${V.MODEL_TYPES} and ${UI.MODEL_TYPES}`);
+    const types = { 'a.glb': 'gltf', 'a.GLTF': 'gltf', 'a.amf': 'amf', 'a.ply?t=1': 'ply', 'a.stp': 'step', 'a.obj': 'obj', 'a.bgcode': 'gcode', '/api/files/3/stream': 'stl' };
+    for (const [name, type] of Object.entries(types)) assert(V.typeFromUrl(name) === type, `Expected ${name} to be read as ${type}, got ${V.typeFromUrl(name)}`);
+    assert(V.defaultUpAxis('gltf') === 'y' && V.defaultUpAxis('amf') === 'z' && V.defaultUpAxis('ply') === 'z', 'Expected glTF to be read Y-up, AMF and PLY Z-up');
+
+    const sizeOf = o => { const s = new THREE.Vector3(); new THREE.Box3().setFromObject(o).getSize(s); return s; };
+    const near = (a, b) => Math.abs(a - b) < 1e-3;
+    // A glTF is in metres: the 0.02 m cube is shown as 20 mm, the same as the STL cube.
+    for (const [url, extra] of [['/f/cube.glb', {}], ['/f/cube.gltf', { gltfFiles: [{ name: 'Cube.BIN', url: '/f/cube.bin' }] }]]) {
+      const built = await V.loadModelObject(url, 'gltf', 0x00ccee, extra);
+      const shown = sizeOf(built.object);
+      assert(near(built.rawSize.x, 20) && near(built.rawSize.y, 20) && near(built.rawSize.z, 20) && near(shown.y, 20), `Expected ${url} to be a 20 mm cube, got ${built.rawSize.toArray()}`);
+      assert(built.hasNativeColors && built.meshes[0].material.color.getHex() !== 0x00ccee && built.meshes[0].userData.origMaterial, `Expected ${url} to keep its own blue color for the Original swatch`);
+      assert(built.meshes[0].geometry.attributes.normal && built.meshes[0].userData.needsSmoothing, 'Expected a glTF without normals to get them');
+    }
+    assert(fetched.includes('/f/cube.bin'), 'Expected the .gltf to load its mesh from the .bin file it names');
+    let missingBin = '';
+    try { await V.loadModelObject('/f/cube.gltf', 'gltf', 0x00ccee, {}); } catch (e) { missingBin = e.message; }
+    assert(/cube\.bin/.test(missingBin), `Expected a clear message naming the missing cube.bin, got "${missingBin}"`);
+    let draco = '';
+    try { await V.loadModelObject('/f/draco.glb', 'gltf', 0x00ccee, {}); } catch (e) { draco = e.message; }
+    assert(/compressed/i.test(draco), `Expected a compressed glTF to say it can't be shown yet, got "${draco}"`);
+
+    // A PLY mesh keeps the colors on its corners; a PLY with no faces is shown as points.
+    const ply = await V.loadModelObject('/f/cube.ply', 'ply', 0x00ccee, {});
+    assert(near(ply.rawSize.z, 20) && ply.hasNativeColors && ply.meshes[0].isMesh && ply.meshes[0].material.vertexColors, 'Expected the PLY cube in its own colors');
+    const cloud = await V.loadModelObject('/f/cloud.ply', 'ply', 0x00ccee, {});
+    assert(cloud.meshes.length === 1 && cloud.meshes[0].isPoints && !cloud.hasNativeColors && cloud.meshes[0].material.color.getHex() === 0x00ccee, 'Expected the point cloud as points in the viewer color');
+    // A PLY set to Y-up with the Upright button stands on its Y axis instead.
+    const yPly = await V.loadModelObject('/f/cube.ply', 'ply', 0x00ccee, { upAxis: 'y' });
+    assert(yPly.object.rotation.x === 0, 'Expected a Y-up PLY not to be turned');
+
+    // An AMF needs the browser's XML reader, so it is opened in the browser tests; here only its colors are checked.
+    const amfRoot = new THREE.Group();
+    const amfMesh = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 30), new THREE.MeshPhongMaterial({ color: 0xaaaaff }));
+    amfRoot.add(amfMesh);
+    const amf = V.buildMeshObject(amfRoot, 0x123456, { fileType: 'amf' });
+    assert(!amf.hasNativeColors && amfMesh.material.color.getHex() === 0x123456, 'An AMF without colors should get the viewer color, not the loader\'s default');
+    assert(near(sizeOf(amf.object).y, 30) && near(amf.rawSize.z, 30), 'Expected the Z-up AMF to stand 30 mm tall');
+    assert(warnings.length === 0, `Expected no warnings, got ${warnings.join(' | ')}`);
+
+    // Model cards pass a .gltf's own files to the grid preview.
+    const card = UI.modelCard({ ...mockModel, id: 902, thumbnail: null, stl_file: '/api/files/9/stream', stl_file_type: 'gltf', gltf_files: [{ name: 'cube.bin', url: '/api/files/10/stream' }] });
+    const attr = (card.match(/data-gltf-files="([^"]*)"/) || [])[1];
+    assert(attr && JSON.parse(attr.replace(/&quot;/g, '"').replace(/&amp;/g, '&'))[0].url === '/api/files/10/stream', `Expected the card to list the .gltf's files, got ${attr}`);
+    assert(UI.isModelType('gltf') && UI.isModelType('PLY') && !UI.isModelType('bin'), 'Expected glTF and PLY to count as 3D files and .bin not to');
+  });
+
   await check('3D Viewer responsive height (.viewer-fill) & auto-rotate stop on drag (PR #88 & #89 guards)', () => {
     const cssContent = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8');
     const compContent = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
@@ -2336,6 +2419,62 @@ async function runHashLibraryTests() {
       assert(lone.status === 400, `A .mtl file alone is not a model, expected 400, got ${lone.status}`);
     });
 
+    await check('Hash store: AMF, GLB/glTF, PLY and STEP models are kept and get card previews; a .gltf keeps its .bin, loose or inside a ZIP (#49-#52)', async () => {
+      const { MAKERS } = require('./e2e/support/fixtures');
+      const made = {};
+      for (const [name, files] of [
+        ['Format AMF', [['Format AMF/cube.amf', MAKERS['cube.amf']('srv')]]],
+        ['Format GLB', [['Format GLB/cube.glb', MAKERS['cube.glb']('srv')]]],
+        ['Format GLTF', [['Format GLTF/cube.gltf', MAKERS['cube.gltf']('srv')], ['Format GLTF/cube.bin', MAKERS['cube.bin']()]]],
+        ['Format PLY', [['Format PLY/cube.ply', MAKERS['cube.ply']('srv')]]],
+        ['Format STEP', [['Format STEP/cube.step', MAKERS['cube.step']('srv')]]],
+        ['Format GLTF zip', [['gltf-pack.zip', makeZip({ 'model/cube.gltf': MAKERS['cube.gltf']('zip'), 'model/cube.bin': MAKERS['cube.bin'](), 'other/cube.bin': MAKERS['cube.bin']() })]]]
+      ]) {
+        const res = await importFiles(files, { name });
+        assert(res.data.status === 'imported', `${name}: ${JSON.stringify(res.data)}`);
+        made[name] = res.data.model_id;
+      }
+      const cards = await listModels();
+      const cardOf = name => cards.find(m => m.id === made[name]);
+      for (const [name, type] of [['Format AMF', 'amf'], ['Format GLB', 'gltf'], ['Format GLTF', 'gltf'], ['Format PLY', 'ply'], ['Format STEP', 'step'], ['Format GLTF zip', 'gltf']]) {
+        const card = cardOf(name);
+        assert(card && card.stl_file && card.stl_file_type === type, `${name}: expected a ${type} card preview, got ${card && card.stl_file} (${card && card.stl_file_type})`);
+        const served = await fetch(base + card.stl_file, { headers: { Cookie: session.cookie } });
+        assert(served.status === 200, `${name}: the preview URL did not serve the file (${served.status})`);
+      }
+      const gltfDetail = (await api(`/api/models/${made['Format GLTF']}`)).data;
+      const binRow = gltfDetail.files.find(f => f.filename === 'cube.bin');
+      assert(binRow && binRow.file_type === 'bin', `Expected cube.bin to be kept as a bin file, got ${JSON.stringify(gltfDetail.files.map(f => [f.filename, f.file_type]))}`);
+      const gltfRow = gltfDetail.files.find(f => f.file_type === 'gltf');
+      assert(gltfRow.gltf_files.length === 1 && gltfRow.gltf_files[0].name === 'cube.bin', `Expected the .gltf to list cube.bin, got ${JSON.stringify(gltfRow.gltf_files)}`);
+      assert(cardOf('Format GLTF').gltf_files.length === 1 && cardOf('Format GLB').gltf_files.length === 0, 'Expected the .gltf card to list cube.bin and the .glb card none');
+      const bin = await fetch(base + gltfRow.gltf_files[0].url, { headers: { Cookie: session.cookie } });
+      assert(bin.status === 200 && Buffer.from(await bin.arrayBuffer()).equals(MAKERS['cube.bin']()), `The .bin URL did not serve the file (${bin.status})`);
+      const zipCard = cardOf('Format GLTF zip');
+      assert(zipCard.gltf_files.length === 2 && zipCard.gltf_files[0].path === 'model/cube.bin', `Expected the .bin next to the .gltf first, got ${JSON.stringify(zipCard.gltf_files)}`);
+      const zipBin = await fetch(base + zipCard.gltf_files[0].url, { headers: { Cookie: session.cookie } });
+      assert(zipBin.status === 200, `The .bin inside the ZIP was not streamed (${zipBin.status})`);
+
+      // A collection lists the same preview, and an STL still comes first.
+      const both = await importFiles([['Ply Peg/peg.ply', MAKERS['cube.ply']('peg')], ['Ply Peg/peg.stl', makeStl('peg-beside-ply', 5)]], { name: 'Peg with PLY' });
+      assert(both.data.status === 'imported', JSON.stringify(both.data));
+      assert((await listModels()).find(m => m.id === both.data.model_id).stl_file_type === 'stl', 'Expected the STL to be the preview when a model has an STL and a PLY');
+      const proj = await api('/api/projects', { method: 'POST', body: { name: 'New formats', visibility: 'private' } });
+      for (const id of [made['Format PLY'], made['Format GLTF']]) await api(`/api/projects/${proj.data.id}/models`, { method: 'POST', body: { model_id: id } });
+      const inCollection = (await api(`/api/projects/${proj.data.id}`)).data.models;
+      const plyInColl = inCollection.find(m => m.id === made['Format PLY']);
+      const gltfInColl = inCollection.find(m => m.id === made['Format GLTF']);
+      assert(plyInColl && plyInColl.stl_file_type === 'ply' && gltfInColl && gltfInColl.stl_file_type === 'gltf' && gltfInColl.gltf_files.length === 1,
+        `Expected the collection to show the PLY and glTF previews, got ${JSON.stringify(inCollection.map(m => [m.name, m.stl_file_type, m.gltf_files]))}`);
+
+      // A .bin alone is not a model, and the Upright button works for the new types.
+      const lone = await importFiles([['only.bin', MAKERS['cube.bin']()]], { name: 'Only a bin' });
+      assert(lone.status === 400, `A .bin file alone is not a model, expected 400, got ${lone.status}`);
+      const plyFile = (await api(`/api/models/${made['Format PLY']}`)).data.files.find(f => f.file_type === 'ply');
+      const up = await api(`/api/files/${plyFile.id}/up-axis`, { method: 'PUT', body: { up_axis: 'y' } });
+      assert(up.status === 200, `Setting a PLY upright failed (${up.status}): ${JSON.stringify(up.data)}`);
+    });
+
     await check('Upright: a 3D file keeps the up axis set for it (database and meta.json, the file untouched), and the model is rendered again', async () => {
       const objText = 'v 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 6\nf 1 2 3\nf 1 2 4\nf 1 3 4\nf 2 3 4\n';
       const res = await importFiles([['Rocket/rocket.obj', objText]], { name: 'Upright Rocket' });
@@ -2437,7 +2576,7 @@ async function runHashLibraryTests() {
         assert(!(await fitIds('p-turn')).includes(coneId), 'A model whose files are not measured yet should not be listed');
 
         const unmeasured = (await api('/api/files/unmeasured')).data;
-        assert(unmeasured.total >= 1 && !unmeasured.files.some(f => f.id === stlRow.id) && unmeasured.files.every(f => f.url && ['stl', '3mf', 'obj', 'step'].includes(f.file_type)), `Unexpected files to measure: ${JSON.stringify(unmeasured).slice(0, 300)}`);
+        assert(unmeasured.total >= 1 && !unmeasured.files.some(f => f.id === stlRow.id) && unmeasured.files.every(f => f.url && ['stl', '3mf', 'obj', 'step', 'amf', 'gltf', 'ply'].includes(f.file_type)), `Unexpected files to measure: ${JSON.stringify(unmeasured).slice(0, 300)}`);
 
         // Turned the other way up: measured again, so it's no longer listed until then.
         assert((await api(`/api/files/${stlRow.id}/up-axis`, { method: 'PUT', body: { up_axis: 'y' } })).status === 200, 'Setting Y-up failed');
@@ -4353,6 +4492,27 @@ async function runStoreOnlyTests() {
       await api('/api/settings/system', { method: 'POST', body: { store_check_interval: '12' } });
       assert((await api('/api/store/check')).data.interval_hours === 12, 'The interval was not saved');
       assert((await api('/api/settings/system')).data.store_check_interval === '12', 'The settings API does not return the interval');
+    });
+
+    await check('Printers: the page may open each saved printer\'s websocket, and nothing else', async () => {
+      const before = (await api('/api/settings/system')).data.printers || '[]';
+      try {
+        const printers = [
+          { id: 'csp1', name: 'Plain', url: 'http://192.168.1.50:7125' },
+          { id: 'csp2', name: 'Secure', url: 'https://printer.example.com/' },
+          { id: 'csp3', name: 'Bed only', url: '', bed_width: 200, bed_depth: 200, bed_height: 200 },
+          { id: 'csp4', name: 'Odd', url: "javascript:alert(1)" },
+          { id: 'csp5', name: 'Not a URL', url: "x; script-src *" }
+        ];
+        assert((await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(printers) } })).status === 200, 'Saving the printers failed');
+        const csp = (await api('/api/settings/system')).headers.get('content-security-policy') || '';
+        const connect = (csp.split(';').find(d => d.trim().startsWith('connect-src')) || '').trim();
+        assert(/ ws:\/\/192\.168\.1\.50:7125( |$)/.test(connect), `The plain printer's websocket is not allowed: ${connect}`);
+        assert(/ wss:\/\/printer\.example\.com( |$)/.test(connect), `The https printer's websocket is not allowed: ${connect}`);
+        assert(!/javascript|script-src \*|\*/.test(connect) && csp.split(';').filter(d => d.trim().startsWith('script-src ')).length === 1, `A bad address got into the policy: ${csp}`);
+      } finally {
+        await api('/api/settings/system', { method: 'POST', body: { printers: before } });
+      }
     });
 
     await check('3MF project info: title, designer, license and description are read from the 3MF, as plain text, without changing the file', async () => {

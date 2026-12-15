@@ -55,6 +55,38 @@ function mtlFilesForObj(objFileId) {
 }
 
 /**
+ * The 3D file types the viewer and the model cards can draw, in the order a model's
+ * preview file is picked when none is chosen. STEP is last: drawing it first needs
+ * a 7.6 MB converter.
+ */
+const PREVIEW_FILE_TYPES = ['stl', '3mf', 'obj', 'amf', 'gltf', 'ply', 'step'];
+
+/**
+ * The files a .gltf can keep its parts in, for the 3D preview: its .bin files (the
+ * mesh data) and pictures (textures), from the same ZIP as the .gltf, or the loose
+ * ones when the .gltf is loose. The ones in the .gltf's own folder come first. The
+ * viewer finds each part the .gltf names by its file name. A .glb carries its parts
+ * inside, so it gets none.
+ */
+function gltfFilesFor(gltfFileId) {
+  const gltf = get('SELECT id, model_id, filename, original_name, library_path, archive_entry_path, file_type FROM files WHERE id = ?', [gltfFileId]);
+  if (!gltf || gltf.file_type !== 'gltf' || !/\.gltf$/i.test(String(gltf.filename || ''))) return [];
+  const rows = all(`SELECT id, filename, original_name, library_path, archive_entry_path, is_archive_entry FROM files WHERE model_id = ?
+    AND (file_type IN ('bin', 'image') OR lower(filename) LIKE '%.bin' OR lower(filename) LIKE '%.png' OR lower(filename) LIKE '%.jpg'
+      OR lower(filename) LIKE '%.jpeg' OR lower(filename) LIKE '%.webp') ORDER BY id`, [gltf.model_id]);
+  const containerOf = f => (f.library_path && f.library_path.includes('::')) ? f.library_path.split('::')[0] : '';
+  const relOf = f => String(f.archive_entry_path || f.original_name || f.filename || '').replace(/\\/g, '/');
+  const dirOf = f => path.posix.dirname(relOf(f));
+  const container = containerOf(gltf);
+  const dir = dirOf(gltf);
+  return rows
+    .filter(f => containerOf(f) === container)
+    .sort((a, b) => (dirOf(a) === dir ? 0 : 1) - (dirOf(b) === dir ? 0 : 1) || a.id - b.id)
+    .slice(0, 50)
+    .map(f => ({ name: path.posix.basename(relOf(f)), path: relOf(f), url: getFileUrl(f) }));
+}
+
+/**
  * Generates the thumbnail URL, checking uploads and folder paths
  */
 function getThumbUrl(thumbnail, folderPath = null) {
@@ -107,8 +139,8 @@ function removeOwnUpload(name, libraryPath = null) {
 
 /**
  * The up axis set for a file with the viewer's Upright button: 'y' or 'z', or null
- * when none is set and the viewer uses the default for the file type (Y for OBJ,
- * Z for the rest). Takes a file row with its metadata, or a file id.
+ * when none is set and the viewer uses the default for the file type (Y for OBJ
+ * and glTF, Z for the rest). Takes a file row with its metadata, or a file id.
  */
 function upAxisOf(fileOrId) {
   let metadata = null;
@@ -280,6 +312,8 @@ module.exports = {
   getFileUrl,
   getThumbUrl,
   mtlFilesForObj,
+  gltfFilesFor,
+  PREVIEW_FILE_TYPES,
   upAxisOf,
   sizeOf,
   SNAPSHOT_RE,

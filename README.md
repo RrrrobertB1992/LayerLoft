@@ -2,7 +2,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-purple.svg)](LICENSE)
 
-**LayerLoft** is a self-hosted 3D model vault and slicing workspace for 3D printing. Organize your STL, 3MF, STEP, and G-Code files on your own hardware, inspect multi-part assemblies in a 3D studio, measure exact physical dimensions in millimeters, and send slices directly to your printers.
+**LayerLoft** is a self-hosted 3D model vault and slicing workspace for 3D printing. Organize your STL, 3MF, STEP, OBJ, AMF, glTF, PLY and G-Code files on your own hardware, inspect multi-part assemblies in a 3D studio, measure exact physical dimensions in millimeters, and send slices directly to your printers.
 
 > **Based on GyroidVault.** LayerLoft is a modified fork of [GyroidVault](https://github.com/TeeCodeDev/GyroidVault) by TeeCodeDev, forked from v2.5.0 and licensed under the same AGPL-3.0 license. The original copyright notices are kept. Changes from upstream are listed in [CHANGELOG.md](CHANGELOG.md) and recorded in the git history. Most of the feature descriptions below are inherited from GyroidVault v2.5.0.
 
@@ -13,7 +13,8 @@
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
 - 📐 **Bed check:** a model's page says which of your printers it fits on, whole or in batches, and the Models page can list only the models that fit a printer (**Fits on**), as can a smart collection.
-- 🖨️ **Edit printers, and printers with only a bed size:** each printer in **Settings > 3D Printers** has an **Edit** button, a bed size (with presets for common printers), and the Moonraker URL is optional, so a printer can be added just for its bed size.
+- 🖨️ **Edit printers, and printers with only a bed size:** each printer in **Settings > 3D Printers** has an **Edit** button, a bed size (with presets for common printers), and the Moonraker URL is optional, so a printer can be added just for its bed size. The sidebar printer status can now connect to the printers; the browser blocked it before.
+- 🧊 **More 3D file types:** AMF, GLB and glTF (with its `.bin` and texture files), and PLY models (meshes and point clouds) open in the 3D viewer and get grid pictures, with their own colors. STEP models now get grid pictures too.
 - 📱 **Open it from your phone anywhere:** the README now explains how to reach LayerLoft from your phone, at home or away, through Tailscale, with an address that doesn't change. See [Phone and remote access](#phone-and-remote-access).
 - 🎨 **A logo of its own:** LayerLoft's new logo, a printer nozzle printing an L in a hexagon, replaces the GyroidVault key in the menu, the browser tab and the home screen icon.
 - 🛡️ **Private collections and roles hold everywhere:** a model only in someone else's private collection no longer shows on the Dashboard or in Folders, and its files follow the model page's rule. A change of role, or a deleted account, counts at once for logins and API keys, and viewers can make a read-only API key for the MCP server.
@@ -77,7 +78,7 @@ Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANG
 
 ## Core Features
 
-- **3D Interactive Studio:** Smooth WebGL rendering for STL, 3MF and OBJ files (with the colors from an OBJ's `.mtl` file) with isometric presets, wireframe, X-ray inspection, and 1-click thumbnail snapshot generation (`Cover`).
+- **3D Interactive Studio:** Smooth WebGL rendering for STL, 3MF, STEP, OBJ, AMF, GLB/glTF and PLY files (with the colors from an OBJ's `.mtl` file, and the colors and textures saved in AMF, glTF and PLY files) with isometric presets, wireframe, X-ray inspection, and 1-click thumbnail snapshot generation (`Cover`).
 - **Interactive G-Code Previewer:** Inspect toolpaths layer by layer with live layer counts, Z-heights, auto-centered camera framing, and nozzle/bed temperature readouts.
 - **Scale Ready for 2TB+ Libraries:** Optimized SQLite indexing and throttled batch disk writes handle tens of thousands of models without UI lag or memory exhaustion.
 - **Moonraker & Klipper Integration:** Connect your 3D printers and upload sliced G-Code files straight to your printer with a single click.
@@ -226,7 +227,7 @@ data/store/ab/<hash>/
   meta.json    name, description, category, tags and the file list
 ```
 
-Importing a file that is already in the store does not make a second copy. LayerLoft manages the store itself, so don't add, rename or change files in it by hand; use Upload or Import Folder. Set `STORE_PATH` to keep the store somewhere other than `data/store`. **Settings → System & Storage** shows the store folder in use and how much it holds. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code), then by how close it is to the top of the folder, then by name. The cover picture is a picture that came with the model, else the thumbnail saved in a G-code, 3MF or F3D file, else a picture inside a ZIP (`cover`, `thumbnail`, `thumb`, `preview` or `image` first).
+Importing a file that is already in the store does not make a second copy. LayerLoft manages the store itself, so don't add, rename or change files in it by hand; use Upload or Import Folder. Set `STORE_PATH` to keep the store somewhere other than `data/store`. **Settings → System & Storage** shows the store folder in use and how much it holds. The main file is the first model file by format (STL, 3MF, STEP, OBJ, F3D, SCAD, ZIP, G-code, AMF, GLB/glTF, PLY), then by how close it is to the top of the folder, then by name. The cover picture is a picture that came with the model, else the thumbnail saved in a G-code, 3MF or F3D file, else a picture inside a ZIP (`cover`, `thumbnail`, `thumb`, `preview` or `image` first).
 
 ### Adding models
 
@@ -238,6 +239,8 @@ Every way of adding a model puts it in the store:
 - **Add from link** in the New Model dialog, for a Thingiverse link, described below. For Printables, MakerWorld and other sites, upload the downloaded files or ZIP with **New Model**.
 
 Files are copied into a staging folder and only take their place in the store once every file is complete. If a copy fails (a full disk, a file that changed while it was read), the model is left exactly as it was and the upload reports the error. Temporary upload files are removed either way.
+
+A `.gltf` file can keep its mesh in a `.bin` file and its textures in pictures beside it. Add those with the `.gltf`, loose or in the same ZIP, and the 3D viewer finds them by name; a `.glb` has them inside. A compressed glTF (Draco, KTX2 or meshopt) is kept and can be downloaded, but isn't shown in 3D yet. A PLY with no faces, such as a 3D scan, is shown as points.
 
 ### Add from link (Thingiverse)
 

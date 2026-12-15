@@ -131,7 +131,9 @@ function searchConditions(search) {
     } else if (key === 'cat' || key === 'category') {
       searchCats.push(val);
     } else if (key === 'format' || key === 'ext') {
-      searchFormats.push(val.toLowerCase().replace(/^\./, ''));
+      // .glb files are type gltf and .stp files are type step, so ext:glb finds them too.
+      const ext = val.toLowerCase().replace(/^\./, '');
+      searchFormats.push({ glb: 'gltf', stp: 'step', bgcode: 'gcode' }[ext] || ext);
     } else if (key === 'user' || key === 'uploader') {
       searchUsers.push(val);
     } else if (key === 'creator' || key === 'author' || key === 'designer') {

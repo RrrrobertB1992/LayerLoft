@@ -10,7 +10,7 @@ const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny } = require('../middleware/security');
-const { getSettingBool, getZipEntryBuffer, removeOwnUpload, upAxisOf, clearSnapshotThumbnail, getFileUrl } = require('../utils/modelHelpers');
+const { getSettingBool, getZipEntryBuffer, removeOwnUpload, upAxisOf, clearSnapshotThumbnail, getFileUrl, gltfFilesFor, PREVIEW_FILE_TYPES } = require('../utils/modelHelpers');
 const BedCheck = require('../../public/js/bed-check.js');
 const { viewableModelCondition } = require('../utils/modelFilters');
 
@@ -58,6 +58,11 @@ router.get('/:id/stream', (req, res, next) => {
           '.3mf': 'model/3mf',
           '.obj': 'model/obj',
           '.mtl': 'model/mtl',
+          '.amf': 'application/x-amf',
+          '.glb': 'model/gltf-binary',
+          '.gltf': 'model/gltf+json',
+          '.bin': 'application/octet-stream',
+          '.ply': 'application/x-ply',
           '.step': 'model/step',
           '.stp': 'model/step',
           '.f3d': 'application/octet-stream',
@@ -341,8 +346,8 @@ router.delete('/:id', authenticate, (req, res) => {
 
 // ─── PUT /api/files/:id/up-axis ───────────────────────────────────────────────
 // The viewer's Upright button: which axis of a 3D file points up ('y' or 'z'), for a
-// file that is the other way round from the default of its type (Y for OBJ, Z for
-// STL, 3MF and STEP). null goes back to the default. Only the database and the
+// file that is the other way round from the default of its type (Y for OBJ and glTF,
+// Z for STL, 3MF, AMF, PLY and STEP). null goes back to the default. Only the database and the
 // model's meta.json change, never the file itself. The model's rendered thumbnail
 // is removed, so the grid renders it again standing the new way.
 router.put('/:id/up-axis', authenticate, (req, res) => {
@@ -351,7 +356,7 @@ router.put('/:id/up-axis', authenticate, (req, res) => {
     const file = get('SELECT f.*, m.user_id as model_owner, m.content_hash as model_hash FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
     if (!file) return res.status(404).json({ error: 'File not found' });
     if (req.user.role !== 'admin' && file.model_owner && file.model_owner !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
-    if (!['stl', '3mf', 'obj', 'step'].includes(file.file_type)) return res.status(400).json({ error: 'Only a 3D model file has an up axis' });
+    if (!PREVIEW_FILE_TYPES.includes(file.file_type)) return res.status(400).json({ error: 'Only a 3D model file has an up axis' });
     const value = req.body ? req.body.up_axis : undefined;
     if (value !== 'y' && value !== 'z' && value !== null) return res.status(400).json({ error: "up_axis must be 'y', 'z' or null" });
 
@@ -401,7 +406,8 @@ router.get('/unmeasured', authenticate, (req, res) => {
         file_type: String(f.file_type).toLowerCase(),
         original_name: f.original_name || f.filename,
         url: getFileUrl(f),
-        up_axis: upAxisOf(f)
+        up_axis: upAxisOf(f),
+        ...(String(f.file_type).toLowerCase() === 'gltf' ? { gltf_files: gltfFilesFor(f.id) } : {})
       }))
     });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to list the files to measure' }); }

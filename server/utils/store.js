@@ -28,7 +28,9 @@ const STAGING_DIR = '.staging';
 const HASH_RE = /^[0-9a-f]{64}$/;
 
 // Main file choice, most important first. Same order the folder scanner uses.
-const MAIN_FILE_PRIORITY = ['.stl', '.3mf', '.step', '.stp', '.obj', '.f3d', '.scad', '.zip', '.7z', '.rar', '.gcode', '.bgcode'];
+// AMF, glTF and PLY came later and are at the end, so a model already in the store
+// that has one of them beside its main file keeps the same main file and hash.
+const MAIN_FILE_PRIORITY = ['.stl', '.3mf', '.step', '.stp', '.obj', '.f3d', '.scad', '.zip', '.7z', '.rar', '.gcode', '.bgcode', '.amf', '.glb', '.gltf', '.ply'];
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 const COVER_NAMES = ['cover', 'thumbnail', 'thumb', 'preview', 'image'];
 
