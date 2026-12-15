@@ -133,8 +133,9 @@ test('the Models page leaves out a model that is only in a private collection fo
   await page.goto('/#/models');
   await expect(page.locator(`#models-grid .model-card[data-model-id="${hidden.body.id}"]`)).toBeVisible();
 
-  // A guest, in a browser of their own, sees only the public one.
-  const guestContext = await browser.newContext({ baseURL: BASE_URL });
+  // A guest, in a browser of their own, sees only the public one. A new context gets
+  // the admin's login from the config unless it's given an empty one.
+  const guestContext = await browser.newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] } });
   try {
     const guest = await preparePage(await guestContext.newPage());
     await guest.goto('/#/models');
