@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.4 (December 15, 2026): New hex nozzle logo
+
+- **New logo ([#123](https://github.com/RrrrobertB1992/LayerLoft/pull/123)):** LayerLoft has its own logo, a hexagon with a printer nozzle printing an L, in place of the GyroidVault key. It shows in the menu, the browser tab, the home screen icon and the welcome windows, and "Loft" next to it in the menu now has the logo's teal to purple gradient. The logo's source is `public/img/logo-icon.svg`.
+
 ### 4.3.3 (December 15, 2026): Private collections everywhere, viewer API keys and MCP edits saved
 
 - **Private collections everywhere ([#119](https://github.com/RrrrobertB1992/LayerLoft/pull/119)):** the Dashboard's recent models and prints, the Folders view (its lists, counts, tree, search and a model's folder) and a model's files (downloads, the 3D viewer, 3MF info and Send to printer) now follow the same rule as the model page. A model that is only in private collections is for admins, the owners of those collections and the model's owner, and a model that is also in a public collection is for everyone. Before, the Dashboard and Folders showed such models to everyone, and downloads refused the model's own owner (issues [#110](https://github.com/RrrrobertB1992/LayerLoft/issues/110), [#111](https://github.com/RrrrobertB1992/LayerLoft/issues/111) and [#113](https://github.com/RrrrobertB1992/LayerLoft/issues/113)).
