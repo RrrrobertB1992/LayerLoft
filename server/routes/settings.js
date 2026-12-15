@@ -2,20 +2,22 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const fs = require('fs');
-const AdmZip = require('adm-zip');
 const multer = require('multer');
 const { MULTER_NAME_OPTIONS } = require('../middleware/upload');
 const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 }, ...MULTER_NAME_OPTIONS });
+const infoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 }, ...MULTER_NAME_OPTIONS });
 
-const { get, all, run, saveDb, initDatabase } = require('../database');
+const { get, all, run } = require('../database');
 const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { version: APP_VERSION } = require('../../package.json');
 
 const LIBRARY_SCAN_REMOVED = 'LayerLoft no longer scans or syncs a library folder: it keeps its models in its own store and never changes your own files. Use Upload, Import Folder or "Copy into the store" instead.';
 const { authenticate } = require('../middleware/auth');
-const { getSettingBool, hashFileStream } = require('../utils/modelHelpers');
+const { getSettingBool, hashFileStream, logEvent } = require('../utils/modelHelpers');
 const { getBlockedIPs, unblockIP } = require('../middleware/rateLimit');
-const { setupStoreCheck } = require('../services/backgroundTasks');
+const { setupStoreCheck, setupScheduledBackups, runBackupNow } = require('../services/backgroundTasks');
+const backups = require('../utils/backups');
+const infoExport = require('../utils/infoExport');
 const logger = require('../utils/logger');
 const { viewableModelCondition } = require('../utils/modelFilters');
 
@@ -105,124 +107,190 @@ router.get('/system/storage', authenticate, async (req, res) => {
 // ─── 1-CLICK DATABASE BACKUP ────────────────────────────────────────────────
 // The database plus anything left in data/uploads. Cover images of models in
 // the store live in the store folder with the model, so the store backup holds them.
+// The saved backups (#56) are made by the same function, so they are the same.
 router.get('/system/backup', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
-    // 1. Force flush current SQLite memory state synchronously to disk
-    saveDb(true);
-
-    const zip = new AdmZip();
-
-    // 2. Add SQLite database
-    if (fs.existsSync(DB_PATH)) {
-      zip.addLocalFile(DB_PATH, '', 'layerloft.db');
-    }
-
-    // 3. Add data/uploads (covers of models that are not in the store) if it has anything
-    if (fs.existsSync(UPLOADS_DIR)) {
-      const files = fs.readdirSync(UPLOADS_DIR);
-      if (files.length > 0) {
-        zip.addLocalFolder(UPLOADS_DIR, 'uploads');
-      }
-    }
-
+    const zipBuffer = backups.buildBackupZip();
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `layerloft-backup-${dateStr}.zip`;
-    const zipBuffer = zip.toBuffer();
 
-    logger.info(`[Backup] Admin user "${req.user.username}" generated backup archive (${zipBuffer.length} bytes)`);
+    logger.info('Backup', `Admin user "${req.user.username}" generated backup archive (${zipBuffer.length} bytes)`);
 
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Length', zipBuffer.length);
     res.send(zipBuffer);
   } catch (err) {
-    logger.error(`[Backup] Failed to generate backup: ${err.message}`);
+    logger.error('Backup', `Failed to generate backup: ${err.message}`);
     res.status(500).json({ error: 'Failed to generate backup archive' });
   }
 });
 
-router.post('/system/restore', authenticate, restoreUpload.single('backup'), async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+/** Restores a backup ZIP and answers the request. Shared by upload and saved backups. */
+async function restoreAndAnswer(req, res, buffer, mode, what) {
   try {
-    if (!req.file || !req.file.buffer) {
-      return res.status(400).json({ error: 'No backup file uploaded' });
-    }
-    // databaseOnly (default, as before) or databaseAndStore, which also rolls back
-    // the store's per-model meta.json files to match the restored database.
-    const mode = req.body && req.body.mode ? String(req.body.mode) : 'databaseOnly';
-    if (mode !== 'databaseOnly' && mode !== 'databaseAndStore') {
-      return res.status(400).json({ error: 'Unknown restore mode: use databaseOnly or databaseAndStore' });
-    }
-
-    const zip = new AdmZip(req.file.buffer);
-    const entries = zip.getEntries();
-    
-    // Find layerloft.db in the zip
-    const dbEntry = entries.find(e => !e.isDirectory && (e.entryName === 'layerloft.db' || e.entryName.endsWith('/layerloft.db')));
-    if (!dbEntry) {
-      return res.status(400).json({ error: 'Invalid backup: layerloft.db not found in ZIP archive' });
-    }
-
-    const dbBuffer = dbEntry.getData();
-    // Validate SQLite header: "SQLite format 3\0" (16 bytes)
-    const magicHeader = Buffer.from('SQLite format 3\0');
-    if (dbBuffer.length < 16 || !dbBuffer.subarray(0, 16).equals(magicHeader)) {
-      return res.status(400).json({ error: 'Corrupt or invalid SQLite database file in archive' });
-    }
-
-    // Safety backup of existing database file if it exists
-    if (fs.existsSync(DB_PATH)) {
-      try {
-        fs.copyFileSync(DB_PATH, DB_PATH + '.bak');
-      } catch (err) {
-        logger.warn(`Failed to create .bak backup before restore: ${err.message}`);
-      }
-    }
-
-    // Write new database file to DB_PATH
-    fs.writeFileSync(DB_PATH, dbBuffer);
-
-    // Extract uploads if present in the ZIP
-    let extractedUploadsCount = 0;
-    for (const entry of entries) {
-      if (!entry.isDirectory && (entry.entryName.startsWith('uploads/') || entry.entryName.startsWith('uploads\\'))) {
-        const relName = entry.entryName.replace(/^uploads[\\\/]/, '');
-        // Guard against path traversal
-        const safeBase = path.basename(relName);
-        if (safeBase) {
-          const targetPath = path.join(UPLOADS_DIR, safeBase);
-          fs.writeFileSync(targetPath, entry.getData());
-          extractedUploadsCount++;
-        }
-      }
-    }
-
-    // Re-initialize database connection with the new DB
-    await initDatabase();
-
-    let message = extractedUploadsCount ? `Database and ${extractedUploadsCount} picture${extractedUploadsCount === 1 ? '' : 's'} restored successfully` : 'Database restored successfully';
-    const response = { success: true, mode, uploadsRestored: extractedUploadsCount };
-    if (mode === 'databaseAndStore') {
-      // Roll the store's meta.json files back too, so `npm run rebuild` can't bring back
-      // what the restore took away. Models the restored database doesn't know are moved aside.
-      const { matchStoreToDb } = require('../utils/store');
-      const s = await matchStoreToDb();
-      response.store = { updated: s.updated, movedAway: s.movedAway, failed: s.failed, missingFolders: s.missingFolders, keptIn: s.keptIn };
-      const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-      message += `. Store: info of ${plural(s.updated, 'model')} rolled back`;
-      if (s.movedAway) message += `, ${plural(s.movedAway, 'model')} not in the backup set aside`;
-      if (s.failed) message += `, ${plural(s.failed, 'model')} could not be updated`;
-      if (s.keptIn) message += ` (old copies kept in ${s.keptIn})`;
-      if (s.errors.length) logger.warn(`[Restore] Store could not be matched for ${s.errors.length} folders: ${s.errors.map(e => `${e.dir}: ${e.error}`).join('; ')}`);
-    }
-    response.message = message;
-
-    logger.info(`[Restore] Admin "${req.user.username}" restored the database (${mode}) and ${extractedUploadsCount} uploads from backup`);
+    const response = await backups.restoreBackupZip(buffer, mode, { logger });
+    logger.info('Restore', `Admin "${req.user.username}" restored the database (${mode}) and ${response.uploadsRestored} uploads from ${what}`);
+    // The schedule's settings are in the database, so read them again.
+    setupScheduledBackups();
     res.json(response);
   } catch (err) {
-    logger.error(`[Restore] Failed to restore backup: ${err.message}`);
+    if (err.status === 400) return res.status(400).json({ error: err.message });
+    logger.error('Restore', `Failed to restore backup: ${err.message}`);
     res.status(500).json({ error: 'Failed to restore backup archive: ' + err.message });
+  }
+}
+
+router.post('/system/restore', authenticate, restoreUpload.single('backup'), async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!req.file || !req.file.buffer) {
+    return res.status(400).json({ error: 'No backup file uploaded' });
+  }
+  // databaseOnly (default, as before) or databaseAndStore, which also rolls back
+  // the store's per-model meta.json files to match the restored database.
+  const mode = req.body && req.body.mode ? String(req.body.mode) : 'databaseOnly';
+  await restoreAndAnswer(req, res, req.file.buffer, mode, 'an uploaded backup');
+});
+
+// ─── SAVED AND SCHEDULED BACKUPS (#56) ──────────────────────────────────────
+// Backups saved in the backups folder (default DATA_DIR/backups), by the schedule
+// or "Back Up Now", each with a readable copy of the organizing info (#54). Only
+// files with the names LayerLoft gives its backups are listed, sent or deleted.
+router.get('/system/backups', authenticate, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  try {
+    res.json({ settings: backups.scheduleSettings(), intervals: backups.INTERVAL_CHOICES, maxKeep: backups.MAX_KEEP, backups: backups.listBackups() });
+  } catch (err) {
+    logger.error('Backup', `Failed to list backups: ${err.message}`);
+    res.status(500).json({ error: 'Failed to list the saved backups' });
+  }
+});
+
+router.put('/system/backups/settings', authenticate, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  const body = req.body || {};
+  const enabled = body.enabled === true || body.enabled === 'true';
+  const hours = Number(body.hours);
+  if (!backups.INTERVAL_CHOICES.includes(hours)) {
+    return res.status(400).json({ error: `How often must be one of: ${backups.INTERVAL_CHOICES.join(', ')} hours` });
+  }
+  const keep = Number(body.keep);
+  if (!Number.isInteger(keep) || keep < 1 || keep > backups.MAX_KEEP) {
+    return res.status(400).json({ error: `Backups to keep must be a whole number from 1 to ${backups.MAX_KEEP}` });
+  }
+  let folder;
+  try { folder = backups.cleanBackupFolder(body.folder); } catch (e) { return res.status(400).json({ error: e.message }); }
+  try {
+    backups.setSetting('backup_schedule_enabled', enabled ? 'true' : 'false');
+    backups.setSetting('backup_schedule_hours', hours);
+    backups.setSetting('backup_keep', keep);
+    backups.setSetting('backup_folder', folder);
+    setupScheduledBackups();
+    logger.info('Backup', `Admin "${req.user.username}" set scheduled backups ${enabled ? `on, every ${hours} hours, keeping ${keep}` : 'off'}`);
+    res.json({ success: true, settings: backups.scheduleSettings() });
+  } catch (err) {
+    logger.error('Backup', `Failed to save the backup settings: ${err.message}`);
+    res.status(500).json({ error: 'Failed to save the backup settings' });
+  }
+});
+
+router.post('/system/backups', authenticate, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  try {
+    const saved = await runBackupNow({ reason: 'manual' });
+    logger.info('Backup', `Admin "${req.user.username}" saved a backup: ${saved.name}`);
+    res.json({ success: true, backup: saved, settings: backups.scheduleSettings(), message: `Backup saved as ${saved.name}${saved.removed && saved.removed.length ? `, ${saved.removed.length} older removed` : ''}` });
+  } catch (err) {
+    res.status(500).json({ error: `The backup could not be saved: ${err.message}` });
+  }
+});
+
+router.get('/system/backups/:name', authenticate, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  const file = backups.backupPath(req.params.name);
+  if (!file) return res.status(404).json({ error: 'Backup not found' });
+  res.download(file, path.basename(file));
+});
+
+router.post('/system/backups/:name/restore', authenticate, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  const name = String(req.params.name || '');
+  const file = backups.BACKUP_RE.test(name) ? backups.backupPath(name) : null;
+  if (!file) return res.status(404).json({ error: 'Backup not found' });
+  const mode = req.body && req.body.mode ? String(req.body.mode) : 'databaseOnly';
+  let buffer;
+  try { buffer = fs.readFileSync(file); } catch (e) { return res.status(500).json({ error: `Could not read the backup: ${e.message}` }); }
+  await restoreAndAnswer(req, res, buffer, mode, `the saved backup ${name}`);
+});
+
+router.delete('/system/backups/:name', authenticate, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  const name = String(req.params.name || '');
+  try {
+    if (!backups.deleteBackup(name)) return res.status(404).json({ error: 'Backup not found' });
+    logger.info('Backup', `Admin "${req.user.username}" deleted the saved backup ${name}`);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: `The backup could not be deleted: ${err.message}` });
+  }
+});
+
+// ─── INFO EXPORT AND IMPORT (#54) ───────────────────────────────────────────
+// The organizing info (categories, tags, materials, collections and each model's
+// info) as a readable JSON file. Only database info: model files are never changed.
+router.get('/system/info-export', authenticate, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  try {
+    const body = Buffer.from(JSON.stringify(infoExport.buildInfoExport(), null, 2) + '\n');
+    const filename = `layerloft-info-${new Date().toISOString().slice(0, 10)}.json`;
+    logger.info('InfoExport', `Admin user "${req.user.username}" exported the organizing info (${body.length} bytes)`);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', body.length);
+    res.send(body);
+  } catch (err) {
+    logger.error('InfoExport', `Failed to export the info: ${err.message}`);
+    res.status(500).json({ error: 'Failed to export the info' });
+  }
+});
+
+// Without apply=true this only answers what the import would do. With it, a backup
+// of the database is saved in the backups folder first, then the info is imported.
+router.post('/system/info-import', authenticate, infoUpload.single('info'), (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!req.file || !req.file.buffer) return res.status(400).json({ error: 'No info file uploaded' });
+  const mode = req.body && req.body.mode ? String(req.body.mode) : 'merge';
+  const apply = req.body && String(req.body.apply) === 'true';
+  let info;
+  try {
+    info = infoExport.readInfoFile(req.file.buffer);
+    if (!apply) {
+      const { summary } = infoExport.planInfoImport(info, mode);
+      return res.json({ applied: false, mode, summary, message: infoExport.summaryText(summary) });
+    }
+  } catch (err) {
+    if (err instanceof infoExport.InfoImportError) return res.status(400).json({ error: err.message });
+    logger.error('InfoImport', `Failed to read the info file: ${err.message}`);
+    return res.status(500).json({ error: 'Failed to read the info file' });
+  }
+  let safety;
+  try {
+    safety = backups.saveBackup('before-import');
+  } catch (err) {
+    logger.error('InfoImport', `No backup could be saved before the import, so nothing was imported: ${err.message}`);
+    return res.status(500).json({ error: `Nothing was imported: LayerLoft could not save a backup of the database first (${err.message})` });
+  }
+  try {
+    const result = infoExport.applyInfoImport(info, mode, { userId: req.user.id });
+    const message = `Imported (${mode}): ${infoExport.summaryText(result.summary)}. ${result.summary.willChange} model${result.summary.willChange === 1 ? '' : 's'} changed.`;
+    logger.info('InfoImport', `Admin "${req.user.username}" imported organizing info (${mode}): ${infoExport.summaryText(result.summary)}; backup before it: ${safety.name}`);
+    logEvent('info', `Organizing info imported (${mode}) by ${req.user.username}: ${result.summary.willChange} model${result.summary.willChange === 1 ? '' : 's'} changed. Backup before it: ${safety.name}`);
+    res.json({ applied: true, mode, summary: result.summary, backup: safety.name, message });
+  } catch (err) {
+    if (err instanceof infoExport.InfoImportError) return res.status(400).json({ error: err.message });
+    logger.error('InfoImport', `The import failed and was rolled back: ${err.message}`);
+    res.status(500).json({ error: `The import failed and nothing was changed: ${err.message}` });
   }
 });
 
@@ -259,8 +327,9 @@ router.post('/settings/system', authenticate, (req, res) => {
       if (key === 'oidc_client_secret' && (value === '••••••••' || value === '')) {
         continue;
       }
-      // The AI settings are checked and saved by /api/ai/settings only.
-      if (key.startsWith('ai_')) continue;
+      // The AI settings are checked and saved by /api/ai/settings only, and the
+      // backup settings by /api/system/backups/settings.
+      if (key.startsWith('ai_') || key.startsWith('backup_')) continue;
       run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, String(value)]);
     }
     

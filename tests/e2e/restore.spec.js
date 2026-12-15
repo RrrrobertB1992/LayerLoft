@@ -6,7 +6,7 @@ const path = require('path');
 const { test, expect, expectNoBrowserErrors, toasts, api, createModel } = require('./support/test');
 
 async function restore(page, backupPath, mode) {
-  await page.goto('/#/settings?tab=system');
+  await page.goto('/#/settings?tab=backup');
   await page.locator(`input[name="restore-mode"][value="${mode}"]`).check();
   page.once('dialog', d => d.accept());
   const responsePromise = page.waitForResponse(r => r.url().endsWith('/api/system/restore') && r.request().method() === 'POST');
@@ -24,7 +24,7 @@ async function restore(page, backupPath, mode) {
 
 test('restore a backup: database only, then database and store', async ({ page }) => {
   // Take a backup.
-  await page.goto('/#/settings?tab=system');
+  await page.goto('/#/settings?tab=backup');
   const downloadPromise = page.waitForEvent('download');
   await page.locator('a[href="/api/system/backup"]').click();
   const backupPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-e2e-backup-')), 'backup.zip');

@@ -2250,6 +2250,224 @@ const UI = {
         e => `<li>${code(e.path)}: ${this.escapeHtml(e.error)}</li>`);
   },
 
+  /**
+   * The Backup & Data Protection tab (#55): the backup and restore that were on
+   * System & Storage, scheduled backups (#56) and the info export and import (#54).
+   * data is the answer of GET /api/system/backups, or null while it loads.
+   */
+  backupSettingsForm(data) {
+    const box = 'background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 12px;';
+    const heading = (icon, title) => `
+          <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)">${icon}</svg>
+            ${title}
+          </h3>`;
+    return `
+      <div class="form-grid">
+        <!-- 1. Database backup and restore (moved from System & Storage) -->
+        <div style="grid-column: 1 / -1; margin-bottom: 24px">
+          ${heading('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>', 'Backup &amp; Data Protection')}
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Your models and your database are backed up separately. The download below holds the database, not your model files or their cover images, which are kept with each model in the store.</p>
+
+          <div id="backup-storage-info" style="margin-bottom: 12px;">${this.storageInfo(null)}</div>
+
+          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 12px;">
+            <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Back Up Your Models</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 680px;">Copy the store folder shown above to your backup drive. It holds every model's files, its thumbnails and a <code>meta.json</code> with its name, category and tags. If the database is ever lost, stop LayerLoft and run <code>npm run rebuild</code>: it restores the models in the database from those <code>meta.json</code> files. Collections, print history and settings are only in the database, so keep a database backup too.</div>
+          </div>
+
+          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div>
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Database Backup</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Packages your SQLite database (models, collections, tags, materials, print logs, and settings) into a single compressed <code>.zip</code> file. Cover images of models in the store are kept with the model in the store folder, so back up the store for those. Pictures still in the data folder's <code>uploads</code> (covers of models that aren't in the store, such as a model saved without files) are included. It does not include model files or your sorting rules (<code>sorting-rules.json</code> in the data folder).</div>
+            </div>
+            <a href="/api/system/backup" class="btn btn-secondary" download style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download Backup (.zip)
+            </a>
+          </div>
+
+          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div>
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Restore Database</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database, and puts back any pictures from the backup's <code>uploads</code>. Model files and cover images in the store are never changed. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
+              <div id="restore-mode-choice" style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-width: 580px;">
+                <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
+                  <input type="radio" name="restore-mode" value="databaseOnly" checked style="margin-top: 3px;">
+                  <span><strong style="color: var(--text-primary)">Database only.</strong> The store's model info files (<code>meta.json</code>) keep today's names, categories and tags, so <code>npm run rebuild</code> can bring back models and changes made after the backup.</span>
+                </label>
+                <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
+                  <input type="radio" name="restore-mode" value="databaseAndStore" style="margin-top: 3px;">
+                  <span><strong style="color: var(--text-primary)">Database and store info.</strong> Also rolls each model's <code>meta.json</code> back to match the backup. Models added after the backup are moved into the store's <code>.restored-away</code> folder, with copies of the replaced <code>meta.json</code> files, so nothing is deleted.</span>
+                </label>
+              </div>
+            </div>
+            <div>
+              <input type="file" id="backup-restore-file" accept=".zip" style="display: none;" onchange="App.handleBackupRestore(event)">
+              <button type="button" class="btn btn-warning" onclick="document.getElementById('backup-restore-file').click()" style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
+                Restore from Backup (.zip)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Scheduled backups (#56) -->
+        <div style="grid-column: 1 / -1; margin-bottom: 24px" id="scheduled-backups">
+          ${heading('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>', 'Scheduled Backups')}
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">LayerLoft can save a database backup by itself, with a readable copy of your organizing info (<code>-info.json</code>) beside each one. It keeps the newest ones and deletes only its own older scheduled backups; other files in the folder are never touched. Model files are not in these backups: keep copying the store folder to another drive.</p>
+          ${data ? this.backupScheduleForm(data) : `<div style="${box} font-size: 0.8rem; color: var(--text-muted);">Reading the backup settings…</div>`}
+          <div id="saved-backups-list">${data ? this.savedBackupsList(data.backups || []) : ''}</div>
+        </div>
+
+        <!-- 3. Info export and import (#54) -->
+        <div style="grid-column: 1 / -1; margin-bottom: 24px" id="info-export-import">
+          ${heading('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/>', 'Organizing Info')}
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Your categories, tags, materials, collections (with smart collection rules) and each model's category, tags, collections, description, print tips, creator, license, source link, custom fields and print history, as a readable <code>.json</code> file. Use it to move your organizing to a new install or to undo a mistake. It holds no model files, and an import never changes, moves or deletes them.</p>
+          <div style="${box} display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div>
+              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Export Info</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Downloads the organizing info of the whole library. Models are matched by their main file, so the info finds them again on another install with the same models.</div>
+            </div>
+            <a href="/api/system/info-export" class="btn btn-secondary" download id="info-export-link" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Export Info (.json)
+            </a>
+          </div>
+          <div style="${box}">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px;">
+              <div>
+                <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Import Info</div>
+                <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Pick an info export. LayerLoft shows what it would change before anything is changed, and saves a backup of the database in the backups folder before it imports.</div>
+                <div id="info-import-mode-choice" style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-width: 580px;">
+                  <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
+                    <input type="radio" name="info-import-mode" value="merge" checked style="margin-top: 3px;" onchange="App.previewInfoImport()">
+                    <span><strong style="color: var(--text-primary)">Merge.</strong> Adds what the file has: tags, collections, custom fields and prints are added, and a field is filled in only where it is empty now.</span>
+                  </label>
+                  <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
+                    <input type="radio" name="info-import-mode" value="replace" style="margin-top: 3px;" onchange="App.previewInfoImport()">
+                    <span><strong style="color: var(--text-primary)">Replace.</strong> The models in the file take its info: category, tags, collections, text and custom fields are set to what the file says. Prints are only added. Models that aren't in the file stay as they are.</span>
+                  </label>
+                </div>
+              </div>
+              <div>
+                <input type="file" id="info-import-file" accept=".json,application/json" style="display: none;" onchange="App.handleInfoImportFile(event)">
+                <button type="button" class="btn btn-secondary" onclick="document.getElementById('info-import-file').click()" style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
+                  Choose Info File (.json)
+                </button>
+              </div>
+            </div>
+            <div id="info-import-preview"></div>
+          </div>
+        </div>
+      </div>`;
+  },
+
+  /** The schedule's settings form and its last result, from GET /api/system/backups. */
+  backupScheduleForm(data) {
+    const s = data.settings || {};
+    const intervals = data.intervals || [6, 12, 24, 168];
+    const label = h => (h === 168 ? 'Every week' : `Every ${h} hours`);
+    const status = [];
+    if (s.lastAt) status.push(`Last backup: <strong style="color: var(--text-primary)">${this.escapeHtml(new Date(s.lastAt).toLocaleString())}</strong>${s.lastFile ? ` (<code>${this.escapeHtml(s.lastFile)}</code>)` : ''}`);
+    else status.push('No backup saved yet.');
+    if (s.enabled && s.lastAt) status.push(`Next one due: ${this.escapeHtml(new Date(Date.parse(s.lastAt) + s.hours * 3600 * 1000).toLocaleString())}`);
+    else if (s.enabled) status.push('The first one is saved within a few minutes.');
+    const error = s.lastError ? `<div id="backup-last-error" style="margin-top: 8px; padding: 8px 12px; border-radius: var(--radius-sm); background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #f87171; font-size: 0.8rem;">The last backup failed${s.lastErrorAt ? ` (${this.escapeHtml(new Date(s.lastErrorAt).toLocaleString())})` : ''}: ${this.escapeHtml(s.lastError)}</div>` : '';
+    return `
+          <form id="backup-schedule-form" onsubmit="App.handleSaveBackupSchedule(event)" style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 12px;">
+            <label class="toggle-card" style="margin: 0 0 14px;">
+              <div class="toggle-card-main">
+                <div class="toggle-card-text">
+                  <div class="toggle-card-title">Save Backups on a Schedule</div>
+                  <div class="toggle-card-desc">Off until you turn it on.</div>
+                </div>
+              </div>
+              <input type="checkbox" name="enabled" value="true" ${s.enabled ? 'checked' : ''}>
+              <span class="toggle-switch"></span>
+            </label>
+            <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+              <div>
+                <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">How Often</label>
+                <select name="hours" class="form-input" style="width: 200px;">
+                  ${intervals.map(h => `<option value="${Number(h)}" ${Number(h) === Number(s.hours) ? 'selected' : ''}>${label(Number(h))}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Backups to Keep</label>
+                <input type="number" name="keep" min="1" max="${Number(data.maxKeep) || 365}" value="${Number(s.keep) || 7}" class="form-input" style="width: 140px;">
+              </div>
+              <div style="flex: 1; min-width: 260px;">
+                <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Backups Folder</label>
+                <input type="text" name="folder" value="${this.escapeHtml(s.folder || '')}" placeholder="${this.escapeHtml(s.defaultFolder || '')}" class="form-input" style="width: 100%;">
+                <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">A full path. Empty uses <code>${this.escapeHtml(s.defaultFolder || '')}</code>. A folder on another drive also keeps the backups if this one fails. In use now: <code>${this.escapeHtml(s.folderInUse || '')}</code></span>
+              </div>
+            </div>
+            <div id="backup-schedule-status" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 12px;">${status.join(' ')}${error}</div>
+            <div style="display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap;">
+              <button type="submit" class="btn btn-primary btn-sm">Save Schedule</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="backup-now-btn" onclick="App.backupNow()">Back Up Now</button>
+            </div>
+          </form>`;
+  },
+
+  /** The backups saved in the backups folder, with Download, Restore and Delete. */
+  savedBackupsList(list) {
+    if (!list.length) {
+      return `<div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px; font-size: 0.8rem; color: var(--text-muted);">No saved backups in the backups folder yet.</div>`;
+    }
+    const kind = b => (b.kind === 'before-import' ? 'Before an info import' : 'Backup');
+    return `
+          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); overflow-x: auto;">
+            <table class="settings-table" id="saved-backups-table">
+              <thead><tr><th>Saved</th><th>Kind</th><th>Size</th><th style="text-align:right">Actions</th></tr></thead>
+              <tbody>
+                ${list.map(b => `
+                <tr data-backup="${this.escapeHtml(b.name)}">
+                  <td><span style="color: var(--text-primary); font-weight: 600;">${this.escapeHtml(b.createdAt ? new Date(b.createdAt).toLocaleString() : b.name)}</span><div style="font-size: 0.7rem; color: var(--text-muted);"><code>${this.escapeHtml(b.name)}</code></div></td>
+                  <td>${kind(b)}</td>
+                  <td>${this.formatSize(b.size || 0)}</td>
+                  <td style="text-align:right; white-space: nowrap;">
+                    <a class="btn btn-ghost btn-xs" href="/api/system/backups/${encodeURIComponent(b.name)}" download>Download</a>
+                    ${b.infoFile ? `<a class="btn btn-ghost btn-xs" href="/api/system/backups/${encodeURIComponent(b.infoFile)}" download>Info</a>` : ''}
+                    <button type="button" class="btn btn-warning btn-xs" onclick="App.restoreSavedBackup(${this.jsArg(b.name)})">Restore</button>
+                    <button type="button" class="btn btn-danger btn-xs" onclick="App.deleteSavedBackup(${this.jsArg(b.name)})">Delete</button>
+                  </td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div style="font-size: 0.725rem; color: var(--text-muted); margin-top: 6px;">Restore uses the choice under Restore Database above (database only, or database and store info).</div>`;
+  },
+
+  /** What an info import would do (or did), from POST /api/system/info-import. */
+  infoImportSummary(res) {
+    const s = res.summary || {};
+    const list = (title, names) => (names && names.length
+      ? `<div style="margin-top: 6px;"><span style="color: var(--text-muted);">${title}:</span> ${names.slice(0, 30).map(n => `<code>${this.escapeHtml(n)}</code>`).join(', ')}${names.length > 30 ? ` and ${names.length - 30} more` : ''}</div>`
+      : '');
+    const warnings = (s.warnings || []).map(w => `<div style="margin-top: 6px; color: #fbbf24;">${this.escapeHtml(w)}</div>`).join('');
+    return `
+      <div id="info-import-summary" style="margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-md); background: var(--bg-primary); border: 1px solid var(--border); font-size: 0.82rem; color: var(--text-secondary);">
+        <div style="font-weight: 600; color: var(--text-primary);">${res.applied ? this.escapeHtml(res.message || 'Imported') : `This import would change: ${this.escapeHtml(res.message || '')}`}</div>
+        <div style="margin-top: 6px;">${Number(s.willChange) || 0} of ${Number(s.matched) || 0} matched model${Number(s.matched) === 1 ? '' : 's'} ${res.applied ? 'changed' : 'would change'} (${res.mode === 'replace' ? 'replace' : 'merge'}).</div>
+        ${list('Not found in this library', s.notFoundNames)}
+        ${list('New categories', s.newCategories)}
+        ${list('New tags', s.newTags)}
+        ${list('New materials', s.newMaterials)}
+        ${list('New collections', s.newCollections)}
+        ${list('Category colours that change', s.recoloredCategories)}
+        ${warnings}
+        ${res.applied
+          ? (res.backup ? `<div style="margin-top: 6px;">The database as it was before is saved as <code>${this.escapeHtml(res.backup)}</code>.</div>` : '')
+          : `<div style="display: flex; gap: 10px; margin-top: 12px;">
+              <button type="button" class="btn btn-primary btn-sm" id="info-import-apply-btn" onclick="App.applyInfoImport()">Import</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="App.cancelInfoImport()">Cancel</button>
+            </div>`}
+      </div>`;
+  },
+
   systemSettingsForm(config = {}) {
     config = config || {};
     const currentScanMode = config.scan_grouping_mode || 'folder';
@@ -2321,53 +2539,10 @@ const UI = {
           </label>
         </div>
 
-        <!-- 2. Backup & Maintenance -->
-        <div style="grid-column: 1 / -1; margin-bottom: 24px">
-          <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            Backup & Data Protection
-          </h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Your models and your database are backed up separately. The download below holds the database, not your model files or their cover images, which are kept with each model in the store.</p>
-
-          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 12px;">
-            <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Back Up Your Models</div>
-            <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 680px;">Copy the store folder shown above to your backup drive. It holds every model's files, its thumbnails and a <code>meta.json</code> with its name, category and tags. If the database is ever lost, stop LayerLoft and run <code>npm run rebuild</code>: it restores the models in the database from those <code>meta.json</code> files. Collections, print history and settings are only in the database, so keep a database backup too.</div>
-          </div>
-
-          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
-            <div>
-              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Database Backup</div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Packages your SQLite database (models, collections, tags, materials, print logs, and settings) into a single compressed <code>.zip</code> file. Cover images of models in the store are kept with the model in the store folder, so back up the store for those. Pictures still in the data folder's <code>uploads</code> (covers of models that aren't in the store, such as a model saved without files) are included. It does not include model files or your sorting rules (<code>sorting-rules.json</code> in the data folder).</div>
-            </div>
-            <a href="/api/system/backup" class="btn btn-secondary" download style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              Download Backup (.zip)
-            </a>
-          </div>
-
-          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
-            <div>
-              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary)">Restore Database</div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Upload a previously generated <code>.zip</code> backup archive. This replaces your current database, and puts back any pictures from the backup's <code>uploads</code>. Model files and cover images in the store are never changed. (A temporary <code>.bak</code> file is saved automatically as a safety fallback).</div>
-              <div id="restore-mode-choice" style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-width: 580px;">
-                <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
-                  <input type="radio" name="restore-mode" value="databaseOnly" checked style="margin-top: 3px;">
-                  <span><strong style="color: var(--text-primary)">Database only.</strong> The store's model info files (<code>meta.json</code>) keep today's names, categories and tags, so <code>npm run rebuild</code> can bring back models and changes made after the backup.</span>
-                </label>
-                <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
-                  <input type="radio" name="restore-mode" value="databaseAndStore" style="margin-top: 3px;">
-                  <span><strong style="color: var(--text-primary)">Database and store info.</strong> Also rolls each model's <code>meta.json</code> back to match the backup. Models added after the backup are moved into the store's <code>.restored-away</code> folder, with copies of the replaced <code>meta.json</code> files, so nothing is deleted.</span>
-                </label>
-              </div>
-            </div>
-            <div>
-              <input type="file" id="backup-restore-file" accept=".zip" style="display: none;" onchange="App.handleBackupRestore(event)">
-              <button type="button" class="btn btn-warning" onclick="document.getElementById('backup-restore-file').click()" style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
-                Restore from Backup (.zip)
-              </button>
-            </div>
-          </div>
+        <!-- 2. Backups moved to their own tab (#55) -->
+        <div style="grid-column: 1 / -1; margin-bottom: 24px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+          <div style="font-size: 0.8rem; color: var(--text-muted); max-width: 620px;">Database backups, restore, scheduled backups and the info export are under <strong style="color: var(--text-primary)">Backup &amp; Data Protection</strong>.</div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.switchSettingsTab('backup')">Open Backup &amp; Data Protection</button>
         </div>
 
         <!-- 3. Model Context Protocol (MCP) -->
