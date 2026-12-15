@@ -185,7 +185,7 @@ http://<computer-name>:3000
 
 Use your own port if it isn't 3000: the `PORT` in your `.env`, or with the Docker Compose file the port on the left of `ports:` (3457 unless you set `PORT`).
 
-If the page doesn't load on the phone but does on the computer, the computer's firewall may be blocking the port. Allow LayerLoft's port in it, or use `tailscale serve` below.
+If the page doesn't load on the phone but does on the computer, see [If the page doesn't load on your phone](#if-the-page-doesnt-load-on-your-phone) below.
 
 ### 4. Optional: an HTTPS address
 
@@ -200,6 +200,24 @@ LayerLoft is then at `https://<computer-name>.<your-tailnet>.ts.net` (the comman
 ### 5. Optional: a home screen shortcut
 
 Open LayerLoft in the phone's browser, then use **Add to Home Screen** (Safari: the Share button; Chrome: the ⋮ menu). LayerLoft then opens from an icon like an app. It is still the web page, so Tailscale has to be connected and the computer has to be on with LayerLoft running.
+
+### If the page doesn't load on your phone
+
+- **Type `http://` in full.** Firefox and some other browsers switch a typed address like `<computer-name>:3000` to `https://` and then show an error such as `SSL_ERROR_RX_RECORD_TOO_LONG`, because LayerLoft itself answers plain HTTP. Type `http://<computer-name>:3000`, or use the HTTPS address from `tailscale serve` above.
+- **Check that the phone reaches the computer.** Run `tailscale ping <phone-name>` on the computer, or use the ping in the phone's Tailscale app. If that fails, Tailscale isn't connected on one of them. If it works but the page still doesn't load, the computer's firewall is the likely cause: `tailscale ping` can get through while the firewall still blocks web pages.
+- **Let Tailscale through the computer's firewall.** Allow LayerLoft's port in the firewall, or, on Linux with firewalld (Fedora, RHEL, CentOS Stream, openSUSE and others), put Tailscale's `tailscale0` network interface in a firewall zone. Tailscale doesn't add it to one by itself, and without one the firewall can block LayerLoft for your Tailscale devices even when it works on your home Wi-Fi. Check which zones are in use:
+
+  ```bash
+  sudo firewall-cmd --get-active-zones
+  ```
+
+  If `tailscale0` isn't listed under any zone, add it to the zone your home network is in (the default zone, marked `(default)`, the one with your Wi-Fi or Ethernet interface). On Fedora Workstation that zone is `FedoraWorkstation`:
+
+  ```bash
+  sudo firewall-cmd --permanent --zone=FedoraWorkstation --add-interface=tailscale0 && sudo firewall-cmd --reload
+  ```
+
+  Use your own zone's name in place of `FedoraWorkstation` (`FedoraServer` on Fedora Server, `public` on many other systems). `--permanent` keeps it after a restart, and `--reload` turns it on now. Your Tailscale devices then get through the same ports as devices on your home network. If `tailscale0` is already in another zone, use `--change-interface=tailscale0` instead of `--add-interface`. Type the name exactly, in lower case: firewalld accepts a misspelled interface name without an error.
 
 ### Keep LayerLoft private
 
