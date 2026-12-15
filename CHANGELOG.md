@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.3.13 (December 15, 2026): Add from link gets past Thingiverse's bot check
 
-- **Add from link works again on public Thingiverse things (PR_LINK):** a bot check in front of Thingiverse's API turned away LayerLoft's requests, because they carried Node's own client name, and LayerLoft showed that as "it may be private, or only for people signed in to Thingiverse". Every request to Thingiverse (the API and the file downloads) now names LayerLoft. When the bot check still stops a request, the message says so and that it says nothing about the thing or the token; a real refusal from Thingiverse now quotes Thingiverse's own reason, and a turned-down App Token reminds you that it has to be the App Token, not the Client ID or the Client Secret.
+- **Add from link works again on public Thingiverse things ([#135](https://github.com/RrrrobertB1992/LayerLoft/pull/135)):** a bot check in front of Thingiverse's API turned away LayerLoft's requests, because they carried Node's own client name, and LayerLoft showed that as "it may be private, or only for people signed in to Thingiverse". Every request to Thingiverse (the API and the file downloads) now names LayerLoft. When the bot check still stops a request, the message says so and that it says nothing about the thing or the token; a real refusal from Thingiverse now quotes Thingiverse's own reason, and a turned-down App Token reminds you that it has to be the App Token, not the Client ID or the Client Secret.
 
 ### 4.3.12 (December 15, 2026): Bed check: which printers a model fits on
 
