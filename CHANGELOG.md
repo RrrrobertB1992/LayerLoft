@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.3.6 (December 15, 2026): Edit printers, bed size and printers without a connection
+### 4.3.7 (December 15, 2026): Edit printers, bed size and printers without a connection
 
 - **Edit printers, bed size and printers without a connection ([#128](https://github.com/RrrrobertB1992/LayerLoft/pull/128)):** each printer in **Settings > 3D Printers** has an **Edit** button that opens the same form filled in and keeps the printer's id; leaving the API key field empty keeps the saved key, and the sidebar widget reconnects after a save (issue [#57](https://github.com/RrrrobertB1992/LayerLoft/issues/57)). Printers get a bed size (width, depth and max height in mm) with presets for common printers, and the Moonraker URL is optional: a printer without one gets no sidebar widget and isn't offered in **Send to Printer** (issue [#58](https://github.com/RrrrobertB1992/LayerLoft/issues/58)). Deleting a printer removes its sidebar widget at once, and a dropped printer connection no longer throws an error in the browser.
+
+### 4.3.6 (December 15, 2026): Phone access with Tailscale in the README
+
+- **Phone access with Tailscale ([#126](https://github.com/RrrrobertB1992/LayerLoft/pull/126)):** the README has a new [Phone and remote access](README.md#phone-and-remote-access) section on opening LayerLoft from a phone anywhere through Tailscale, with an address that stays the same when the computer's local IP changes: installing Tailscale on the computer and the phone, the MagicDNS name or `100.x` address to open, an optional HTTPS address with `tailscale serve`, a home screen shortcut, and how to keep LayerLoft off the open internet. It works the same with Node.js or Docker, and LayerLoft itself doesn't change. The Quick Start no longer says that no Docker image is published: one is published for each release (issue [#63](https://github.com/RrrrobertB1992/LayerLoft/issues/63)).
 
 ### 4.3.5 (December 15, 2026): Unraid template workflow removed
 
