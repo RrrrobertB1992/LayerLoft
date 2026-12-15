@@ -17,6 +17,7 @@ const { getSettingBool, hashFileStream } = require('../utils/modelHelpers');
 const { getBlockedIPs, unblockIP } = require('../middleware/rateLimit');
 const { setupStoreCheck } = require('../services/backgroundTasks');
 const logger = require('../utils/logger');
+const { viewableModelCondition } = require('../utils/modelFilters');
 
 // ─── SUPPORT LINK ───────────────────────────────────────────────────────────
 // The address behind the "Support" buttons (sidebar, About page, What's New).
@@ -571,8 +572,13 @@ router.get('/stats', (req, res) => {
     const successfulPrints = get('SELECT COUNT(*) as c FROM print_history WHERE successful=1').c;
     const printedModels = get('SELECT COUNT(DISTINCT model_id) as c FROM print_history').c;
     const totalSize = get('SELECT COALESCE(SUM(file_size),0) as s FROM files').s;
-    const recentModels = all('SELECT m.*,c.name as category_name,c.color as category_color FROM models m LEFT JOIN categories c ON m.category_id=c.id ORDER BY m.created_at DESC LIMIT 5');
-    const recentPrints = all('SELECT ph.*,m.name as model_name,mat.name as material_name FROM print_history ph JOIN models m ON ph.model_id=m.id LEFT JOIN materials mat ON ph.material_id=mat.id ORDER BY ph.printed_at DESC LIMIT 5');
+    // Recent models and prints name models, so they follow the same rule as the Models
+    // page: a model only in someone else's private collection is left out (#110).
+    const viewable = viewableModelCondition(req.user);
+    const viewWhere = viewable ? `WHERE ${viewable.sql}` : '';
+    const viewParams = viewable ? viewable.params : [];
+    const recentModels = all(`SELECT m.*,c.name as category_name,c.color as category_color FROM models m LEFT JOIN categories c ON m.category_id=c.id ${viewWhere} ORDER BY m.created_at DESC LIMIT 5`, viewParams);
+    const recentPrints = all(`SELECT ph.*,m.name as model_name,mat.name as material_name FROM print_history ph JOIN models m ON ph.model_id=m.id LEFT JOIN materials mat ON ph.material_id=mat.id ${viewWhere} ORDER BY ph.printed_at DESC LIMIT 5`, viewParams);
     const materialUsage = all('SELECT mat.name,COUNT(ph.id) as count FROM materials mat JOIN print_history ph ON ph.material_id=mat.id GROUP BY mat.id ORDER BY count DESC LIMIT 5');
     res.json({
       totalModels, totalFiles, totalPrints, successfulPrints, printedModels,

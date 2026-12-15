@@ -3469,6 +3469,93 @@ async function runSmartCollectionTests() {
       }
     });
 
+    await check('Dashboard, Folders and file downloads follow the model page\'s rule for private collections (#110, #111, #113)', async () => {
+      const secret = made['Alice Secret Vase'];
+      const shared = made['Alice Shared Vase'];
+      // Give both vases a file, so they are in the library's store, and a print.
+      const fileOf = {};
+      for (const [name, id] of [['secret', secret], ['shared', shared]]) {
+        const form = new FormData();
+        form.append('files', new Blob([makeStl(`alice-${name}-vase`)]), `${name}-vase.stl`);
+        const up = await as('alice', `/api/models/${id}/files`, { method: 'POST', body: form });
+        assert(up.status === 201, `Upload to Alice's ${name} vase failed: ${up.status} ${JSON.stringify(up.data)}`);
+        fileOf[id] = (await as('alice', `/api/models/${id}`)).data.files[0].id;
+        const print = await as('alice', `/api/models/${id}/prints`, { method: 'POST', body: { successful: true } });
+        assert(print.status === 201, `Adding a print failed: ${print.status}`);
+      }
+      // Bob adds a model, and Alice puts it in her private collection only.
+      const bobBowl = await makeModel('bob', 'Bob Lent Bowl', ['bowl']);
+      const bowlForm = new FormData();
+      bowlForm.append('files', new Blob([makeStl('bob-bowl')]), 'bowl.stl');
+      assert((await as('bob', `/api/models/${bobBowl}/files`, { method: 'POST', body: bowlForm })).status === 201, 'Upload to Bob\'s bowl failed');
+      fileOf[bobBowl] = (await as('bob', `/api/models/${bobBowl}`)).data.files[0].id;
+      assert((await as('alice', `/api/projects/${alicePrivateId}/models`, { method: 'POST', body: { model_id: bobBowl } })).status === 200, 'Alice should be able to put Bob\'s bowl in her private collection');
+
+      const fetchAs = (who, endpoint, opts) => who ? as(who, endpoint, opts) : sessionFetch(base, null, endpoint, opts);
+      // Who may open each model, by the model page; everything below must agree.
+      const opens = async (who, id) => (await fetchAs(who, `/api/models/${id}`)).status === 200;
+      const expected = { admin: [secret, shared, bobBowl], alice: [secret, shared, bobBowl], bob: [shared, bobBowl], null: [shared] };
+      for (const [who, ids] of Object.entries(expected)) {
+        const w = who === 'null' ? null : who;
+        for (const id of [secret, shared, bobBowl]) {
+          assert((await opens(w, id)) === ids.includes(id), `The model page for model ${id} should be ${ids.includes(id) ? 'open' : 'refused'} to ${w || 'a guest'}`);
+        }
+      }
+
+      for (const [who, ids] of Object.entries(expected)) {
+        const w = who === 'null' ? null : who;
+        const label = w || 'a guest';
+        // #110: the Dashboard's recent models and prints.
+        const stats = await fetchAs(w, '/api/stats');
+        assert(stats.status === 200, `Stats for ${label} failed: ${stats.status}`);
+        const recent = stats.data.recentModels.map(m => m.id);
+        for (const id of [secret, shared, bobBowl]) {
+          assert(recent.includes(id) === ids.includes(id), `Recent models for ${label}: model ${id} should be ${ids.includes(id) ? 'shown' : 'left out'}, got ${JSON.stringify(recent)}`);
+        }
+        const printed = stats.data.recentPrints.map(p => p.model_id);
+        assert(printed.includes(secret) === ids.includes(secret) && printed.includes(shared), `Recent prints for ${label} should follow the same rule, got ${JSON.stringify(printed)}`);
+
+        // #113: downloading and streaming each model's file.
+        for (const id of [secret, shared, bobBowl]) {
+          const want = ids.includes(id) ? 200 : 403;
+          for (const kind of ['download', 'stream']) {
+            const r = await fetchAs(w, `/api/files/${fileOf[id]}/${kind}`, { raw: true });
+            assert(r.status === want, `${label}: ${kind} of model ${id}'s file should give ${want}, got ${r.status}`);
+          }
+        }
+
+        // #111: the Folders view (it needs a login, so not for a guest).
+        if (!w) {
+          assert((await fetchAs(null, '/api/browse/search?q=vase')).status === 401, 'The Folders view should need a login');
+          continue;
+        }
+        const search = await as(w, '/api/browse/search?q=' + encodeURIComponent('o')); // matches Vase and Bowl
+        const found = search.data.folders.map(f => f.model_id);
+        for (const id of [secret, shared, bobBowl]) {
+          assert(found.includes(id) === ids.includes(id), `Folders search for ${label}: model ${id} should be ${ids.includes(id) ? 'found' : 'left out'}, got ${JSON.stringify(found)}`);
+        }
+        const root = await as(w, '/api/browse?path=' + encodeURIComponent('@store'));
+        const counted = root.data.folders.reduce((n, f) => n + f.itemCount, 0);
+        const listed = [];
+        for (const folder of root.data.folders) {
+          const inside = await as(w, '/api/browse?path=' + encodeURIComponent(folder.path));
+          listed.push(...inside.data.folders.map(f => f.model_id));
+        }
+        assert(counted === listed.length, `Folder counts for ${label} should match the models listed: ${counted} vs ${listed.length}`);
+        for (const id of [secret, shared, bobBowl]) {
+          assert(listed.includes(id) === ids.includes(id), `Folders for ${label}: model ${id} should be ${ids.includes(id) ? 'listed' : 'left out'}`);
+        }
+        const tree = await as(w, '/api/browse/tree');
+        assert(tree.status === 200 && Array.isArray(tree.data), `The folder tree for ${label} failed: ${tree.status}`);
+      }
+      // Opening the private model's folder by its path is refused to Bob.
+      const adminHit = (await as('admin', '/api/browse/search?q=' + encodeURIComponent('Alice Secret Vase'))).data.folders.find(f => f.model_id === secret);
+      assert(adminHit, 'The admin should find Alice\'s private model in Folders');
+      assert((await as('alice', '/api/browse?path=' + encodeURIComponent(adminHit.path))).status === 200, 'Alice should open her model\'s folder');
+      const bobOpen = await as('bob', '/api/browse?path=' + encodeURIComponent(adminHit.path));
+      assert(bobOpen.status === 403, `Bob should not open the folder of Alice's private model, got ${bobOpen.status}`);
+    });
+
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
       const benchy = made['Smart Benchy'];
       const tries = [
