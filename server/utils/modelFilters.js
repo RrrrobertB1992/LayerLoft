@@ -16,6 +16,52 @@ function frag(sql, ...params) {
 // A new RegExp is made per call, because a global RegExp keeps its position.
 const SEARCH_TOKEN_SOURCE = '(?:^|\\s)([-+]?[a-zA-Z_]+):(?:"([^"]+)"|\'([^\']+)\'|(\\S+))';
 
+// The bed check (#59): a 3D file's measured size is in its metadata as
+// size: { x, y, z, largest: { x, y, z } } (see public/js/bed-check.js, which the
+// model page uses). These SQL pieces decide exactly as BedCheck.modelFit does.
+const BedCheck = require('../../public/js/bed-check.js');
+const BED_SLACK = 0.01;
+const SIZED_TYPES_SQL = BedCheck.SIZED_TYPES.map(t => `'${t}'`).join(',');
+
+/** One saved box (at '$.size' or '$.size.largest' of f.metadata) fits a bed, turned either way. */
+function boxFitsSql(at) {
+  const v = axis => `json_extract(CASE WHEN json_valid(f.metadata) THEN f.metadata ELSE '{}' END, '${at}.${axis}')`;
+  const good = axis => `(typeof(${v(axis)}) IN ('integer','real') AND ${v(axis)} > 0)`;
+  return `(${good('x')} AND ${good('y')} AND ${good('z')} AND ${v('z')} <= ?
+    AND ((${v('x')} <= ? AND ${v('y')} <= ?) OR (${v('y')} <= ? AND ${v('x')} <= ?)))`;
+}
+
+/** The bed of a saved printer by its id, as { x, y, z }, or null. */
+function printerBed(printerId) {
+  try {
+    const { get } = require('../database');
+    const row = get("SELECT value FROM system_settings WHERE key = 'printers'");
+    const printers = JSON.parse((row && row.value) || '[]');
+    if (!Array.isArray(printers)) return null;
+    return BedCheck.bedOf(printers.find(p => p && String(p.id) === String(printerId)));
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Models that fit a bed { x, y, z }: they have at least one 3D file (STL, 3MF, OBJ,
+ * STEP), and every one of them is measured and fits, the whole plate or, for a file
+ * with several objects, its largest object (printed in batches). A model with a file
+ * not measured yet isn't counted, as the model page shows it as not checked yet.
+ */
+function fitsOnBed(bed) {
+  const box = at => {
+    const p = [bed.z + BED_SLACK, bed.x + BED_SLACK, bed.y + BED_SLACK, bed.x + BED_SLACK, bed.y + BED_SLACK];
+    return { sql: boxFitsSql(at), params: p };
+  };
+  const whole = box('$.size');
+  const largest = box('$.size.largest');
+  return frag(`(EXISTS (SELECT 1 FROM files f WHERE f.model_id = m.id AND lower(f.file_type) IN (${SIZED_TYPES_SQL}))
+    AND NOT EXISTS (SELECT 1 FROM files f WHERE f.model_id = m.id AND lower(f.file_type) IN (${SIZED_TYPES_SQL})
+      AND NOT (${whole.sql} OR ${largest.sql})))`, ...whole.params, ...largest.params);
+}
+
 const FILTERS = {
   notAVersion: () => frag('m.parent_id IS NULL'),
 
@@ -50,7 +96,13 @@ const FILTERS = {
   uploaderId: id => frag('m.user_id=?', Number(id)),
   printed: () => frag('m.id IN (SELECT DISTINCT model_id FROM print_history)'),
   notPrinted: () => frag('m.id NOT IN (SELECT DISTINCT model_id FROM print_history)'),
-  inCollection: id => frag('m.id IN (SELECT model_id FROM project_models WHERE project_id=?)', Number(id))
+  inCollection: id => frag('m.id IN (SELECT model_id FROM project_models WHERE project_id=?)', Number(id)),
+  // The bed check (#59): models that fit a saved printer. A printer with no bed size,
+  // or one that was removed, matches no model.
+  fitsOnPrinter: id => {
+    const bed = printerBed(id);
+    return bed ? fitsOnBed(bed) : frag('0');
+  }
 };
 
 /** The conditions of a search-box text: its typed filters, then the free text left over. */
@@ -106,10 +158,10 @@ function searchConditions(search) {
 
 /**
  * The WHERE conditions of GET /api/models for its query string (search, category,
- * tag, format, user, printed, project_id). Returns { conds, params }.
+ * tag, format, user, printed, project_id, fits). Returns { conds, params }.
  */
 function modelListConditions(query = {}) {
-  const { search, category, tag, format, user, printed, project_id } = query;
+  const { search, category, tag, format, user, printed, project_id, fits } = query;
   const parts = [];
 
   // Versions are left out of the main list.
@@ -126,6 +178,7 @@ function modelListConditions(query = {}) {
   if (printed === 'true') parts.push(FILTERS.printed());
   else if (printed === 'false') parts.push(FILTERS.notPrinted());
   if (project_id) parts.push(FILTERS.inCollection(project_id));
+  if (fits) parts.push(FILTERS.fitsOnPrinter(String(fits)));
 
   return {
     conds: parts.map(p => p.sql),
@@ -148,4 +201,4 @@ function viewableModelCondition(user) {
   return frag(`(NOT ${inPrivate} OR ${inPublic} OR m.user_id = ? OR ${ownsPrivate})`, user.id, user.id);
 }
 
-module.exports = { FILTERS, searchConditions, modelListConditions, viewableModelCondition };
+module.exports = { FILTERS, searchConditions, modelListConditions, viewableModelCondition, fitsOnBed };

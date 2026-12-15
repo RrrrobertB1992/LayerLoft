@@ -287,6 +287,77 @@ const Viewer = {
     return upAxis === 'y' ? new THREE.Vector3(size.x, size.z, size.y) : size;
   },
 
+  /**
+   * The bed check (#59): measures a 3D file (STL, 3MF, OBJ, STEP) with the same
+   * loaders the viewer uses and resolves to its size in mm after its up axis:
+   * { x, y, z } (width, depth, height on the bed), plus `largest` for a 3MF with
+   * several objects: the one with the biggest bounding box. The file is only read.
+   * file: { url, file_type, up_axis, mtl_files }.
+   */
+  async measureFile(file) {
+    const type = String(file.file_type || '').toLowerCase();
+    const up = Viewer.upAxisFor(type, file.up_axis);
+    const sizeOf = obj => {
+      obj.updateMatrixWorld(true);
+      const v = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+      return Viewer.bedSize(v, up);
+    };
+    const plain = v => ({ x: v.x, y: v.y, z: v.z });
+    const dispose = obj => obj && obj.traverse && obj.traverse(c => {
+      if (c.geometry) c.geometry.dispose();
+      (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => m && m.dispose && m.dispose());
+    });
+    if (type === 'step') {
+      // loadStepGeometry measures the file itself, after the up axis.
+      const { object, rawSize } = await Viewer.loadStepGeometry(file.url, 0x00ccee, null, up);
+      dispose(object);
+      return plain(rawSize);
+    }
+    if (type === 'obj') {
+      const { group } = await Viewer.loadObjGroup(file.url, []);
+      const size = sizeOf(group);
+      dispose(group);
+      return plain(size);
+    }
+    if (type === 'stl') {
+      const geometry = await new Promise((resolve, reject) => new THREE.STLLoader().load(file.url, resolve, undefined, reject));
+      geometry.computeBoundingBox();
+      const v = geometry.boundingBox.getSize(new THREE.Vector3());
+      geometry.dispose();
+      return plain(Viewer.bedSize(v, up));
+    }
+    if (type === '3mf') {
+      const Loader = THREE.ThreeMFLoader || THREE['3MFLoader'] || THREE.MFLoader;
+      if (!Loader) throw new Error('Loader not found');
+      const object = await new Promise((resolve, reject) => new Loader().load(file.url, resolve, undefined, reject));
+      const out = plain(sizeOf(object));
+      // Each build item of a 3MF is one child: with several, the biggest is the one
+      // that has to fit when the objects are printed in batches.
+      const items = (object.children || []).filter(c => {
+        let mesh = false;
+        c.traverse(x => { if (x.isMesh) mesh = true; });
+        return mesh;
+      });
+      if (items.length > 1) {
+        let best = null;
+        for (const item of items) {
+          const v = sizeOf(item);
+          if (!best || v.x * v.y * v.z > best.x * best.y * best.z) best = v;
+        }
+        out.largest = plain(best);
+      }
+      dispose(object);
+      return out;
+    }
+    if (type === 'amf' || type === 'gltf' || type === 'ply') {
+      // buildMeshObject measures the file in millimetres, after the up axis.
+      const { object, rawSize } = await Viewer.loadModelObject(file.url, type, 0x00ccee, { gltfFiles: file.gltf_files || [], upAxis: file.up_axis || null });
+      dispose(object);
+      return plain(rawSize);
+    }
+    throw new Error('This kind of file has no size');
+  },
+
   // Turns what THREE.OBJLoader returns into an object the viewer and the grid
   // thumbnails can show. It is turned so its up axis (Y unless set) points up. Colors written on the vertices ("v x y z r g b") are kept. With
   // useMaterialColors (the OBJ was read with its .mtl), the .mtl colors are kept too.
@@ -1474,6 +1545,8 @@ const Viewer = {
           const res = await API.setFileUpAxis(file.id, next === Viewer.defaultUpAxis(file.file_type) ? null : next);
           file.up_axis = res ? res.up_axis : null;
           await renderPartSelection(String(file.id));
+          // The size for the bed check is measured again the new way up (#59).
+          if (typeof App !== 'undefined' && App.refreshBedCheck) App.refreshBedCheck(file);
           if (typeof App !== 'undefined' && App.toast) {
             App.toast(`${file.original_name || 'This file'} is now shown ${next === 'y' ? 'Y' : 'Z'}-up`);
           }

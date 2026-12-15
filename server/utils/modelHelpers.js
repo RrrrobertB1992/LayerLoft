@@ -159,6 +159,20 @@ function upAxisOf(fileOrId) {
 }
 
 /**
+ * A 3D file's measured size for the bed check (#59), from its metadata:
+ * { x, y, z } in mm after its up axis, plus `largest` for a file with several
+ * objects, or null when it hasn't been measured. Takes a file row with its metadata.
+ */
+function sizeOf(file) {
+  try {
+    const metadata = JSON.parse((file && file.metadata) || '{}') || {};
+    return require('../../public/js/bed-check.js').cleanSize(metadata.size);
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
  * A model thumbnail that is a picture LayerLoft rendered of the 3D model (a grid
  * preview, or the viewer's Cover button), not an image from the model's files.
  * Those are uploaded as "<time>-<16 hex>.png", in uploads/ or in the model's thumbs/.
@@ -301,6 +315,7 @@ module.exports = {
   gltfFilesFor,
   PREVIEW_FILE_TYPES,
   upAxisOf,
+  sizeOf,
   SNAPSHOT_RE,
   isSnapshotThumbnail,
   clearSnapshotThumbnail,

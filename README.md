@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 📐 **Bed check:** a model's page says which of your printers it fits on, whole or in batches, and the Models page can list only the models that fit a printer (**Fits on**), as can a smart collection.
 - 💾 **Backup & Data Protection:** a new settings page holds the database backup and restore, **scheduled backups** that keep the newest ones you choose, and an **info export** of your categories, tags, collections and each model's details that you can import again, with a preview first. See [Backing up](#backing-up).
 - 🖨️ **Edit printers, and printers with only a bed size:** each printer in **Settings > 3D Printers** has an **Edit** button, a bed size (with presets for common printers), and the Moonraker URL is optional, so a printer can be added just for its bed size. The sidebar printer status can now connect to the printers; the browser blocked it before.
 - 🧊 **More 3D file types:** AMF, GLB and glTF (with its `.bin` and texture files), and PLY models (meshes and point clouds) open in the 3D viewer and get grid pictures, with their own colors. STEP models now get grid pictures too.
