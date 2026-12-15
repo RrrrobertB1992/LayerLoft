@@ -384,6 +384,8 @@ router.post('/:id/send-to-printer', authenticate, async (req, res) => {
     const printers = JSON.parse(settings.value);
     const printer = printers.find(p => p.id === String(printer_id));
     if (!printer) return res.status(404).json({ error: 'Printer not found' });
+    // A printer can be saved with only a bed size, for the bed check (issue #58).
+    if (!printer.url) return res.status(400).json({ error: 'This printer has no Moonraker URL, so files can\'t be sent to it' });
     
     const targetPath = file.library_path || path.join(UPLOADS_DIR, file.filename);
     if (!fs.existsSync(targetPath)) return res.status(404).json({ error: 'Physical file not found on disk' });

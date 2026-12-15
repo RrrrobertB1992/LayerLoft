@@ -4,6 +4,8 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.6 (December 15, 2026): Edit printers, bed size and printers without a connection
+
 ### 4.3.5 (December 15, 2026): Unraid template workflow removed
 
 - **Unraid template workflow removed ([#125](https://github.com/RrrrobertB1992/LayerLoft/pull/125)):** the GitHub workflow that updated an Unraid template in a separate `unraid-templates` repository each time a release was published came from GyroidVault and pointed at an `unraid-templates` repository that isn't set up for LayerLoft, so it would fail on every release. It is removed; the Docker image is still built and published for each `v*` tag. Adding an Unraid template back is issue [#124](https://github.com/RrrrobertB1992/LayerLoft/issues/124).
