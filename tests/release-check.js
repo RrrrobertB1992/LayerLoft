@@ -297,9 +297,11 @@ async function runStaticAndUiChecks() {
   const apiCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/api.js'), 'utf8');
   const compCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8');
   const appCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
+  // AI tag suggestions (#60) add their own API calls, templates and handlers.
+  const aiCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/ai-tags.js'), 'utf8');
 
   vm.createContext(sandbox);
-  vm.runInContext(`${apiCode}\n${compCode}\n${appCode}\nthis.__API = API; this.__UI = UI; this.__App = App;`, sandbox);
+  vm.runInContext(`${apiCode}\n${compCode}\n${appCode}\n${aiCode}\nthis.__API = API; this.__UI = UI; this.__App = App;`, sandbox);
 
   const { __API: API, __UI: UI, __App: App } = sandbox;
   App.currentUser = { id: 1, username: 'admin', email: 'admin@example.com', role: 'admin' };
@@ -380,7 +382,22 @@ async function runStaticAndUiChecks() {
       ['UI.securitySettingsForm', () => UI.securitySettingsForm({ private_instance: 'false', open_registration: 'false' })],
       ['UI.maintenanceSettingsForm', () => UI.maintenanceSettingsForm()],
       ['UI.loginForm', () => UI.loginForm(true, { oidc_enabled: true, oidc_button_label: 'SSO Login' })],
-      ['UI.pagination', () => UI.pagination(5, 2)]
+      ['UI.pagination', () => UI.pagination(5, 2)],
+      ['UI.aiSuggestSlot', () => UI.aiSuggestSlot(mockModel)],
+      ['UI.aiSuggestPanel (nothing yet)', () => UI.aiSuggestPanel(1, { available: true, status: null, tags: [] })],
+      ['UI.aiSuggestPanel (waiting)', () => UI.aiSuggestPanel(1, { available: true, status: 'waiting', tags: [] })],
+      ['UI.aiSuggestPanel (ready)', () => UI.aiSuggestPanel(1, { available: true, status: 'ready', provider: 'Ollama', tags: [{ name: 'gridfinity', existing: true }, { name: 'bin', existing: false }], category: { name: 'Functional', existing: true } })],
+      ['UI.aiSuggestPanel (failed)', () => UI.aiSuggestPanel(1, { available: true, status: 'failed', error: 'Ollama: not running at localhost:11434.', tags: [] })],
+      ['UI.aiBulkModal', () => UI.aiBulkModal([{ id: 1, name: 'Voron <Stealthburner>' }])],
+      ['UI.aiSettingsForm', () => UI.aiSettingsForm({ suggest_new_uploads: true, providers: [{ id: 'ollama', label: 'Ollama', enabled: true }] })],
+      ['UI.aiSettingsForm (every provider)', () => UI.aiSettingsForm({ suggest_new_uploads: false, providers: [
+        { id: 'groq', label: 'Groq', enabled: true, model: 'm', default_model: 'm', needs_key: true, has_key: true, key_hint: '••••••••8e7d' },
+        { id: 'ollama', label: 'Ollama', enabled: false, model: 'llava', default_model: 'llava', needs_key: false, url: 'http://localhost:11434' },
+        { id: 'gemini', label: 'Gemini', enabled: false, model: 'x', default_model: 'gemini-2.5-flash', needs_key: true, has_key: false },
+        { id: 'openrouter', label: 'OpenRouter', enabled: false, model: 'a:free', default_model: 'a:free', needs_key: true, has_key: false }] })],
+      ['UI.aiTestResult (works)', () => UI.aiTestResult({ ok: true, label: 'Ollama', seconds: 1.2, tags: ['a', '<b>'], category: 'C', message: '' }, true)],
+      ['UI.aiTestResult (after a failure)', () => UI.aiTestResult({ ok: true, label: 'Ollama', seconds: 1.2, tags: ['a'], category: null, message: 'Groq: no API key.' }, false)],
+      ['UI.aiTestResult (failed)', () => UI.aiTestResult({ ok: false, failures: [{ label: 'Groq', reason: 'no API key' }], message: 'No AI provider could suggest tags. Groq: no API key.' }, true)]
     ];
 
     for (const [label, fn] of renders) {
@@ -393,7 +410,8 @@ async function runStaticAndUiChecks() {
     const htmlSources = [
       fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8'),
       compCode,
-      appCode
+      appCode,
+      aiCode
     ].join('\n');
 
     const handlerRegex = /\bApp\.([a-zA-Z0-9_]+)\s*\(/g;
@@ -412,7 +430,7 @@ async function runStaticAndUiChecks() {
     const missing = new Set();
     const re = /\bUI\.([a-zA-Z0-9_]+)\s*\(/g;
     let m;
-    for (const src of [appCode, compCode]) {
+    for (const src of [appCode, compCode, aiCode]) {
       while ((m = re.exec(src)) !== null) {
         if (typeof UI[m[1]] !== 'function') missing.add(`UI.${m[1]}`);
       }
@@ -478,6 +496,70 @@ async function runStaticAndUiChecks() {
       App.currentUser = savedUser;
       App.selectedCollectionIds = savedSelected;
       App.selectedCollectionModelIds = savedModelSel;
+    }
+  });
+
+  await check('Smart collections (#53): the icon, the rule builder, and no add, remove or picker buttons for a smart collection', () => {
+    const { FIELDS } = require('../server/utils/smartRules');
+    // The browser's rule builder offers exactly the fields and operators the server accepts.
+    const uiFields = UI.smartRuleFields();
+    assert(JSON.stringify(uiFields.map(f => f.id).sort()) === JSON.stringify(Object.keys(FIELDS).sort()), 'The rule builder and the server should have the same fields');
+    for (const f of uiFields) {
+      assert(JSON.stringify(f.ops.map(o => o[0]).sort()) === JSON.stringify(Object.keys(FIELDS[f.id]).sort()), `The rule builder and the server should have the same operators for ${f.id}`);
+      assert(!!f.key === Object.values(FIELDS[f.id]).some(o => o.key), `Only fields that need a name (custom fields) should ask for one: ${f.id}`);
+    }
+
+    const savedUser = App.currentUser;
+    const savedCache = App.cache;
+    const savedDraft = App.smartDraft;
+    try {
+      App.currentUser = { id: 1, username: 'owner', role: 'user' };
+      App.cache = { ...(App.cache || {}), tags: [{ id: 5, name: 'Multi<color>' }], categories: [{ id: 2, name: 'Tools' }], users: [{ id: 1, username: 'owner' }] };
+      const rules = { match: 'any', rules: [
+        { field: 'tag', op: 'is', value: 5 }, { field: 'customField', op: 'contains', key: 'Nozzle "size"', value: '0.4' },
+        { field: 'dateAdded', op: 'inLastDays', value: 7 }, { field: 'printed', op: 'is', value: false }, { field: 'tag', op: 'is', value: 99 }
+      ] };
+      App.smartDraft = rules;
+      const builder = UI.smartRulesBuilder(rules);
+      assert(builder.includes('id="smart-rules-count"') && builder.includes('App.addSmartRule()') && /<option value="any" selected>/.test(builder), 'Expected the builder with its match choice, Add rule and the live count');
+      assert(builder.includes('Multi&lt;color&gt;') && !builder.includes('Multi<color>'), 'Expected tag names in the builder to be escaped');
+      assert(builder.includes('Nozzle &quot;size&quot;'), 'Expected the custom field name in the builder to be escaped');
+      assert(builder.includes('>(deleted)</option>'), 'Expected a rule whose tag is gone to say so');
+      for (const f of uiFields) {
+        for (const [op] of f.ops) {
+          const row = UI.smartRuleRow({ field: f.id, op, value: '', key: '' }, 0);
+          assert(row.includes(`App.changeSmartRule(0, 'field', this.value)`) && row.includes('App.removeSmartRule(0)'), `Expected a working row for ${f.id} ${op}`);
+        }
+      }
+      const summary = UI.smartRulesSummary(rules);
+      assert(summary.startsWith('Any of:') && summary.includes('Tag is Multi<color>') && summary.includes('Has a printed log is no'), `Unexpected rule summary: ${summary}`);
+
+      const create = UI.projectForm(null, { smart: true });
+      assert(/name="kind" value="smart" checked/.test(create) && create.includes('id="smart-rules-builder"'), 'Expected the New Collection form to open on a smart collection with its rules');
+      const plain = UI.projectForm();
+      assert(/name="kind" value="normal" checked/.test(plain) && /id="smart-rules-section" style="display:none"/.test(plain), 'Expected the New Collection form to start as a normal collection');
+
+      const smart = { id: 9, name: 'Recent multicolor', description: '', visibility: 'public', user_id: 1, model_count: 1, sample_thumbnails: [], is_smart: true, smart_rules: rules };
+      assert(UI.projectCard(smart).includes('smart-collection-icon') && !UI.projectCard({ ...smart, is_smart: false }).includes('smart-collection-icon'), 'Expected the smart icon on smart collection cards only');
+      const model = { ...mockModel, id: 3 };
+      const detail = UI.projectDetail({ ...smart, models: [model] });
+      for (const handler of ['openAddModelsToCollectionModal', 'removeFromProject', 'toggleCollectionModelSelection', 'App.addToProject(3)']) {
+        assert(!detail.includes(handler), `Expected no ${handler} on a smart collection's page`);
+      }
+      assert(detail.includes('App.openEditProjectModal(9)') && detail.includes('App.downloadCollectionZip(9)') && detail.includes('smart-rules-summary'), 'Expected Edit, Download ZIP and the rules on a smart collection\'s page');
+      const edit = UI.editProjectModal(smart);
+      assert(edit.includes('name="kind" value="smart"') && edit.includes('id="smart-rules-builder"'), 'Expected the Edit form of a smart collection to show its rules');
+      assert(!UI.editProjectModal({ ...smart, is_smart: false }).includes('smart-rules-builder'), 'Expected no rules in the Edit form of a normal collection');
+      assert(UI.toolbar([], [], [], 'all').includes('App.saveSearchAsSmartCollection()'), 'Expected "Save search as smart collection" on the Models page');
+
+      // What the draft sends: operators without a value send none, custom fields send their name.
+      App.smartDraft = { match: 'all', rules: [{ field: 'tag', op: 'isEmpty', value: 'x' }, { field: 'customField', op: 'isSet', key: 'Nozzle', value: '' }] };
+      const sent = App.smartDraftRules();
+      assert(JSON.stringify(sent) === JSON.stringify({ match: 'all', rules: [{ field: 'tag', op: 'isEmpty' }, { field: 'customField', op: 'isSet', key: 'Nozzle' }] }), `Unexpected rules sent: ${JSON.stringify(sent)}`);
+    } finally {
+      App.currentUser = savedUser;
+      App.cache = savedCache;
+      App.smartDraft = savedDraft;
     }
   });
 
@@ -814,7 +896,7 @@ async function runStaticAndUiChecks() {
   });
 
     await check('Every API.* method called in app.js & components.js exists on API in api.js', () => {
-    const frontendSources = `${compCode}\n${appCode}`;
+    const frontendSources = `${compCode}\n${appCode}\n${aiCode}`;
     const apiCallRegex = /\bAPI\.([a-zA-Z0-9_]+)\s*\(/g;
     const missingApi = new Set();
     let m;
@@ -1530,7 +1612,10 @@ async function runMigrationTests() {
   }
 
   await check('Migrations: numbers are unique, start at 1 and have no gaps', () => {
-    const versions = MIGRATIONS.map(m => m.version).sort((a, b) => a - b);
+    // A number another feature of the same release took on its own branch counts as
+    // used (RESERVED_VERSIONS), so the release has no gap once both are merged.
+    const reserved = (migrationsMod.RESERVED_VERSIONS || []).filter(v => !MIGRATIONS.some(m => m.version === v));
+    const versions = [...MIGRATIONS.map(m => m.version), ...reserved].sort((a, b) => a - b);
     versions.forEach((v, i) => assert(v === i + 1, `Expected migration ${i + 1}, found ${v}`));
     MIGRATIONS.forEach(m => assert(typeof m.name === 'string' && m.name && typeof m.up === 'function', `Migration ${m.version} needs a name and an up() function`));
   });
@@ -1619,6 +1704,25 @@ async function runMigrationTests() {
     assert(thumb(extracted) === 'thumbs/thumb_1765600000000_ab12cd.png', `The picture a slicer saved in a 3MF should be kept, got ${thumb(extracted)}`);
     assert(thumb(ownImage) === '1765600000000-00000000000000bb.png', `An image of the model's own files should be kept, got ${thumb(ownImage)}`);
     assert(count(db, "SELECT COUNT(*) FROM models WHERE name='Legacy Wrench'") === 1, 'The legacy model should be untouched');
+  });
+
+  await check('Migrations: migration 8 adds the AI suggestions table, keeps every model, and a deleted model takes its suggestions along', () => {
+    const db = buildLegacyDb();
+    runMigrations(db, { migrations: MIGRATIONS.filter(m => m.version < 8) });
+    const modelsBefore = db.exec('SELECT id, name, description, category_id FROM models ORDER BY id')[0].values;
+    const result = runMigrations(db);
+    assert(result.applied.includes(8), `Migration 8 should run, ran ${result.applied.join(',')}`);
+    assert(JSON.stringify(db.exec('SELECT id, name, description, category_id FROM models ORDER BY id')[0].values) === JSON.stringify(modelsBefore), 'Models changed during migration 8');
+    for (const col of ['model_id', 'status', 'tags', 'category', 'provider', 'error', 'created_at', 'updated_at']) {
+      assert(tableColumns(db, 'ai_suggestions').includes(col), `ai_suggestions.${col} missing`);
+    }
+    assert(count(db, 'SELECT COUNT(*) FROM ai_suggestions') === 0, 'No suggestions should exist after the migration');
+    db.run('PRAGMA foreign_keys = ON');
+    db.run(`INSERT INTO ai_suggestions (model_id, status, tags) VALUES (1, 'ready', '["wrench"]')`);
+    assert(count(db, "SELECT COUNT(*) FROM ai_suggestions WHERE model_id = 1 AND status = 'ready'") === 1, 'A suggestion row should be stored');
+    assert(count(db, "SELECT COUNT(*) FROM model_tags WHERE model_id = 1") === 1, 'Storing a suggestion must not tag the model');
+    db.run('DELETE FROM models WHERE id = 1');
+    assert(count(db, 'SELECT COUNT(*) FROM ai_suggestions') === 0, 'Deleting a model should delete its suggestions');
   });
 
   await check('Migrations: a failing migration is rolled back, recorded nowhere, and stops later ones', () => {
@@ -2839,6 +2943,343 @@ async function runHashLibraryTests() {
   }
 }
 
+// ─── SMART COLLECTIONS (#53) ────────────────────────────────────────────────
+
+async function runSmartCollectionTests() {
+  console.log('\n\x1b[1m[Smart collections] Rules, migration 7 and the collection routes\x1b[0m');
+  const initSqlJs = require('sql.js');
+  const SQL = await initSqlJs();
+  const { runMigrations, getSchemaVersion, tableColumns, MIGRATIONS } = require('../server/migrations');
+  const { modelListConditions } = require('../server/utils/modelFilters');
+  const { validateSmartRules, smartCollectionWhere, SmartRulesError } = require('../server/utils/smartRules');
+
+  // A new database as database.js makes it: its CREATE TABLE statements, then every migration.
+  const createTables = fs.readFileSync(path.join(ROOT_DIR, 'server/database.js'), 'utf8')
+    .match(/CREATE TABLE IF NOT EXISTS[\s\S]*?\n\s*\)/g);
+  function freshDb(migrations = MIGRATIONS) {
+    const db = new SQL.Database();
+    for (const stmt of createTables) db.run(stmt);
+    runMigrations(db, { migrations });
+    return db;
+  }
+  const rows = (db, sql, params = []) => {
+    const res = db.exec(sql, params);
+    return res.length ? res[0].values : [];
+  };
+
+  await check('Smart collections: migration 7 adds projects.smart_rules on a new database', () => {
+    assert(createTables && createTables.length >= 8, 'Could not read the CREATE TABLE statements of database.js');
+    const db = freshDb();
+    assert(getSchemaVersion(db) >= 7, `Expected schema version 7 or later, got ${getSchemaVersion(db)}`);
+    assert(tableColumns(db, 'projects').includes('smart_rules'), 'projects.smart_rules missing on a new database');
+    assert(!/smart_rules/.test(createTables.join('\n')), 'smart_rules belongs in a migration, not in the CREATE TABLE of database.js');
+  });
+
+  await check('Smart collections: migration 7 upgrades an older database and keeps every collection and its models', () => {
+    const db = freshDb(MIGRATIONS.filter(m => m.version < 7));
+    assert(!tableColumns(db, 'projects').includes('smart_rules'), 'The older database should not have smart_rules yet');
+    db.run("INSERT INTO users (username, password_hash, role) VALUES ('old', 'x', 'admin')");
+    db.run("INSERT INTO models (name, user_id) VALUES ('Old Model', 1)");
+    db.run("INSERT INTO projects (name, description, user_id, visibility) VALUES ('Old Public', 'kept', 1, 'public'), ('Old Private', '', 1, 'private')");
+    db.run('INSERT INTO project_models (project_id, model_id) VALUES (1, 1), (2, 1)');
+    const before = JSON.stringify(rows(db, 'SELECT id, name, description, user_id, visibility, created_at FROM projects ORDER BY id'));
+    const result = runMigrations(db);
+    assert(result.applied.includes(7), `Migration 7 should run, ran ${result.applied.join(',')}`);
+    assert(JSON.stringify(rows(db, 'SELECT id, name, description, user_id, visibility, created_at FROM projects ORDER BY id')) === before, 'Collections changed during migration 7');
+    assert(rows(db, 'SELECT COUNT(*) FROM project_models')[0][0] === 2, 'Collection models were lost');
+    assert(rows(db, 'SELECT COUNT(*) FROM projects WHERE smart_rules IS NULL')[0][0] === 2, 'Existing collections should stay normal collections (smart_rules NULL)');
+  });
+
+  // A small library to compare the smart rules with the Models page search.
+  const db = freshDb();
+  db.run("INSERT INTO users (username, password_hash, role) VALUES ('admin', 'x', 'admin'), ('alice', 'x', 'uploader'), ('bob', 'x', 'uploader')");
+  db.run("INSERT INTO categories (name) VALUES ('Tools'), ('Toys')");
+  db.run("INSERT INTO tags (name) VALUES ('multicolor'), ('old'), ('gridfinity')");
+  const addModel = (name, { user = 1, cat = null, tags = [], creator = null, license = null, meta = '{}', created = null, parent = null, files = [], printed = false } = {}) => {
+    db.run('INSERT INTO models (name, user_id, category_id, creator, license, custom_meta, parent_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [name, user, cat, creator, license, meta, parent]);
+    const id = rows(db, 'SELECT last_insert_rowid()')[0][0];
+    if (created) db.run('UPDATE models SET created_at = ? WHERE id = ?', [created, id]);
+    tags.forEach(t => db.run('INSERT INTO model_tags (model_id, tag_id) VALUES (?, ?)', [id, t]));
+    files.forEach(([type, size, entry]) => db.run('INSERT INTO files (model_id, filename, original_name, file_type, file_size, is_archive_entry) VALUES (?, ?, ?, ?, ?, ?)', [id, `${name}.${type}`, `${name}.${type}`, type, size, entry ? 1 : 0]));
+    if (printed) db.run('INSERT INTO print_history (model_id) VALUES (?)', [id]);
+    return id;
+  };
+  const MB = 1024 * 1024;
+  const benchy = addModel('Benchy', { cat: 1, tags: [1, 3], creator: 'CreativeTools', license: 'CC-BY 4.0', meta: '{"Nozzle":"0.4 mm","Layer":"0.2"}', files: [['stl', 2 * MB], ['3mf', 60 * MB]], printed: true });
+  const cone = addModel('Cone', { user: 2, cat: 2, tags: [2], creator: 'alice', license: 'CC0', meta: '{"Nozzle":"0.6 mm"}', created: '2020-01-05 10:00:00', files: [['stl', 1 * MB]] });
+  const plain = addModel('Plain Box', { user: 3, meta: 'not json', created: '2021-06-01T08:00:00.000Z', files: [['zip', 10 * MB], ['stl', 70 * MB, true]] });
+  const vase = addModel('Multicolor vase', { tags: [1], license: 'CC-BY-NC', files: [['3mf', 5 * MB]], printed: true });
+  addModel('Benchy v2', { cat: 1, tags: [1], parent: benchy });
+  const all = [benchy, cone, plain, vase];
+  const ids = (where, params) => rows(db, `SELECT m.id FROM models m${where ? ` WHERE ${where}` : ''} ORDER BY m.id`, params).map(r => r[0]);
+  const searchIds = query => { const { conds, params } = modelListConditions(query); return ids(conds.join(' AND '), params); };
+  const admin = { id: 1, role: 'admin' };
+  const smartIds = (rules, viewer = admin) => { const { where, params } = smartCollectionWhere(validateSmartRules(rules), viewer); return ids(where, params); };
+  const same = (a, b, what) => assert(JSON.stringify(a) === JSON.stringify(b), `${what}: expected [${b}], got [${a}]`);
+
+  await check('Smart collections: each rule finds the same models as the matching search or filter on the Models page', () => {
+    const pairs = [
+      [{ tag: '1' }, [{ field: 'tag', op: 'is', value: 1 }]],
+      [{ tag: 'untagged' }, [{ field: 'tag', op: 'isEmpty' }]],
+      [{ category: '1' }, [{ field: 'category', op: 'is', value: 1 }]],
+      [{ category: 'uncategorized' }, [{ field: 'category', op: 'isEmpty' }]],
+      [{ format: '3mf' }, [{ field: 'fileType', op: 'is', value: '3mf' }]],
+      [{ user: '2' }, [{ field: 'uploader', op: 'is', value: 2 }]],
+      [{ printed: 'true' }, [{ field: 'printed', op: 'is', value: true }]],
+      [{ printed: 'false' }, [{ field: 'printed', op: 'is', value: 'false' }]],
+      [{ search: 'tag:multi' }, [{ field: 'tag', op: 'contains', value: 'multi' }]],
+      [{ search: '-tag:old' }, [{ field: 'tag', op: 'notContains', value: 'old' }]],
+      [{ search: 'cat:too' }, [{ field: 'category', op: 'contains', value: 'too' }]],
+      [{ search: 'license:cc-by' }, [{ field: 'license', op: 'contains', value: 'cc-by' }]],
+      [{ search: 'tag:multi format:3mf -tag:old vase' }, [{ field: 'search', op: 'matches', value: 'tag:multi format:3mf -tag:old vase' }]],
+      [{ search: 'benchy' }, [{ field: 'search', op: 'matches', value: 'benchy' }]],
+      [{ tag: '1', format: 'stl', printed: 'true' }, [{ field: 'tag', op: 'is', value: 1 }, { field: 'fileType', op: 'is', value: 'stl' }, { field: 'printed', op: 'is', value: true }]],
+      [{ search: 'creator:alice', user: '2' }, [{ field: 'search', op: 'matches', value: 'creator:alice' }, { field: 'uploader', op: 'is', value: 2 }]]
+    ];
+    for (const [query, rules] of pairs) {
+      const expected = searchIds(query);
+      same(smartIds({ match: 'all', rules }), expected, `Rules ${JSON.stringify(rules)} vs search ${JSON.stringify(query)}`);
+    }
+    // "Any of" is the models either rule finds; versions are left out as on the Models page.
+    same(smartIds({ match: 'any', rules: [{ field: 'tag', op: 'is', value: 2 }, { field: 'fileType', op: 'is', value: 'zip' }] }), [cone, plain], 'Any of two rules');
+    assert(!smartIds({ match: 'all', rules: [{ field: 'tag', op: 'is', value: 1 }] }).includes(benchy + 4), 'An older version of a model should not be in a smart collection');
+  });
+
+  await check('Smart collections: file size, date added, creator, license and custom field rules', () => {
+    same(smartIds({ rules: [{ field: 'fileSize', op: 'greaterThan', value: 50 }] }), [benchy], 'Size over 50 MB (a file inside a ZIP is not counted twice)');
+    same(smartIds({ rules: [{ field: 'fileSize', op: 'lessThan', value: '6' }] }), [cone, vase], 'Size under 6 MB');
+    same(smartIds({ rules: [{ field: 'dateAdded', op: 'inLastDays', value: 7 }] }), [benchy, vase], 'Added in the last 7 days');
+    same(smartIds({ rules: [{ field: 'dateAdded', op: 'before', value: '2021-01-01' }] }), [cone], 'Added before 2021');
+    same(smartIds({ rules: [{ field: 'dateAdded', op: 'after', value: '2021-05-31' }] }), [benchy, plain, vase], 'Added after 31 May 2021 (an ISO date is read too)');
+    same(smartIds({ rules: [{ field: 'creator', op: 'is', value: 'creativetools' }] }), [benchy], 'Creator is (any case)');
+    same(smartIds({ rules: [{ field: 'creator', op: 'isEmpty' }] }), [plain, vase], 'Creator is empty');
+    same(smartIds({ rules: [{ field: 'license', op: 'notContains', value: 'NC' }] }), [benchy, cone, plain], 'License does not contain NC');
+    same(smartIds({ rules: [{ field: 'customField', op: 'contains', key: 'nozzle', value: '0.4' }] }), [benchy], 'Custom field contains (field name in any case)');
+    same(smartIds({ rules: [{ field: 'customField', op: 'is', key: 'Layer', value: '0.2' }] }), [benchy], 'Custom field is');
+    same(smartIds({ rules: [{ field: 'customField', op: 'isSet', key: 'Nozzle' }] }), [benchy, cone], 'Custom field is filled in');
+    same(smartIds({ rules: [{ field: 'customField', op: 'isNotSet', key: 'Nozzle' }] }), [plain, vase], 'Custom field is empty (custom fields that are not JSON count as none)');
+    same(smartIds({ rules: [{ field: 'category', op: 'isNot', value: 1 }] }), [cone, plain, vase], 'Category is not');
+    same(smartIds({ rules: [{ field: 'uploader', op: 'isNot', value: 1 }] }), [cone, plain], 'Uploader is not');
+  });
+
+  await check('Smart collections: wrong rules are refused with a reason, and values never become SQL', () => {
+    const bad = [
+      [null, 'not valid'], ['{nope', 'not valid'], [{ match: 'all', rules: [] }, 'at least one rule'],
+      [{ match: 'some', rules: [{ field: 'tag', op: 'isEmpty' }] }, 'Match must be'],
+      [{ rules: [{ field: 'name; DROP TABLE models', op: 'is', value: 1 }] }, 'unknown field'],
+      [{ rules: [{ field: '__proto__', op: 'is', value: 1 }] }, 'unknown field'],
+      [{ rules: [{ field: 'tag', op: 'constructor' }] }, "operator its field doesn't have"],
+      [{ rules: [{ field: 'tag', op: 'is', value: '1 OR 1=1' }] }, 'choice from the list'],
+      [{ rules: [{ field: 'fileSize', op: 'greaterThan', value: 'big' }] }, 'size in MB'],
+      [{ rules: [{ field: 'dateAdded', op: 'inLastDays', value: 1.5 }] }, 'whole number of days'],
+      [{ rules: [{ field: 'dateAdded', op: 'before', value: "2020-01-01' OR 1=1" }] }, 'date'],
+      [{ rules: [{ field: 'fileType', op: 'is', value: 'st l' }] }, 'file type'],
+      [{ rules: [{ field: 'customField', op: 'isSet' }] }, 'custom field name'],
+      [{ rules: [{ field: 'printed', op: 'is', value: 'maybe' }] }, 'yes or no'],
+      [{ rules: [{ field: 'creator', op: 'contains', value: 'x'.repeat(201) }] }, 'longer than'],
+      [{ rules: Array.from({ length: 21 }, () => ({ field: 'tag', op: 'isEmpty' })) }, 'at most 20']
+    ];
+    for (const [input, reason] of bad) {
+      let err = null;
+      try { validateSmartRules(input); } catch (e) { err = e; }
+      assert(err instanceof SmartRulesError && err.message.includes(reason), `${JSON.stringify(input)} should be refused (${reason}), got ${err ? err.message : 'accepted'}`);
+    }
+    // Text that looks like SQL is only ever a value to look for.
+    same(smartIds({ rules: [{ field: 'tag', op: 'contains', value: "x') OR 1=1 --" }] }), [], 'SQL in a value');
+    same(smartIds({ rules: [{ field: 'customField', op: 'isSet', key: "Nozzle') OR 1=1 --" }] }), [], 'SQL in a custom field name');
+    assert(rows(db, 'SELECT COUNT(*) FROM models')[0][0] === 5, 'The models table should be untouched');
+    const stored = validateSmartRules({ rules: [{ field: 'tag', op: 'isEmpty', value: 'ignored', extra: 'dropped' }] });
+    same(JSON.stringify(stored), JSON.stringify({ match: 'all', rules: [{ field: 'tag', op: 'isEmpty' }] }), 'Rules are stored without values an operator does not take');
+  });
+
+  await check('Smart collections: a model only in private collections is left out unless the viewer may open it', () => {
+    db.run("INSERT INTO projects (name, user_id, visibility) VALUES ('Alice private', 2, 'private'), ('Admin public', 1, 'public')");
+    const alicePrivate = rows(db, "SELECT id FROM projects WHERE name='Alice private'")[0][0];
+    const adminPublic = rows(db, "SELECT id FROM projects WHERE name='Admin public'")[0][0];
+    db.run('INSERT INTO project_models (project_id, model_id) VALUES (?, ?), (?, ?), (?, ?)', [alicePrivate, benchy, alicePrivate, vase, adminPublic, vase]);
+    const rules = { rules: [{ field: 'tag', op: 'is', value: 1 }] };
+    same(smartIds(rules, admin), [benchy, vase], 'An admin sees every model');
+    same(smartIds(rules, { id: 3, role: 'uploader' }), [vase], 'Bob does not see a model only in Alice\'s private collection, but sees one that is in a public collection too');
+    same(smartIds(rules, { id: 2, role: 'uploader' }), [benchy, vase], 'Alice sees the model in her own private collection');
+    same(smartIds({ rules: [{ field: 'uploader', op: 'is', value: 1 }] }, { id: 3, role: 'viewer' }), [vase], 'A viewer is held to the same rule');
+    db.run('DELETE FROM project_models');
+    db.run('DELETE FROM projects');
+  });
+
+  // The routes, on a real server.
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-smart-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  const server = await startTestServer({ dataDir, libDir, port: 3488 });
+  const base = server.baseUrl;
+  const sessions = {};
+  const as = (who, endpoint, opts) => sessionFetch(base, sessions[who], endpoint, opts);
+  try {
+    await check('Smart collections: the server starts on a new database with smart collections', async () => {
+      assert(server.ready, `Server did not start:\n${server.logs()}`);
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: 'smart_admin', email: 'a@test.local', password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register failed: ${reg.status} ${JSON.stringify(reg.data)}`);
+      sessions.admin = await loginSession(base, 'smart_admin', 'Password123!');
+      await as('admin', '/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+      for (const name of ['smart_alice', 'smart_bob']) {
+        const r = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: name, email: `${name}@test.local`, password: 'Password123!' } });
+        assert(r.status === 201 || r.status === 200, `Register ${name} failed: ${r.status} ${JSON.stringify(r.data)}`);
+        sessions[name.replace('smart_', '')] = await loginSession(base, name, 'Password123!');
+      }
+    });
+
+    const made = {};
+    const makeModel = async (who, name, tags, extra = {}) => {
+      const r = await as(who, '/api/models', { method: 'POST', body: { name, tags: tags.map(t => `NEW:${t}`), ...extra } });
+      assert(r.status === 201, `Creating ${name} failed: ${r.status} ${JSON.stringify(r.data)}`);
+      made[name] = r.data.id;
+      return r.data.id;
+    };
+    const modelIdsOf = list => (list || []).map(m => m.id).sort((a, b) => a - b);
+    let smartId;
+    let alicePrivateId;
+
+    await check('Smart collections: a smart collection holds the models its rules find, the same as the search, and stays up to date', async () => {
+      await makeModel('admin', 'Smart Benchy', ['multicolor', 'boat']);
+      await makeModel('admin', 'Smart Cube', ['cubeonly']);
+      await makeModel('alice', 'Alice Secret Vase', ['multicolor']);
+      await makeModel('alice', 'Alice Shared Vase', ['multicolor']);
+      const upload = new FormData();
+      upload.append('files', new Blob([makeStl('smart-benchy')]), 'benchy.stl');
+      const up = await as('admin', `/api/models/${made['Smart Benchy']}/files`, { method: 'POST', body: upload });
+      assert(up.status === 201, `Upload failed: ${up.status} ${JSON.stringify(up.data)}`);
+
+      // Alice keeps one model in her private collection only, and another in a public one too.
+      const priv = await as('alice', '/api/projects', { method: 'POST', body: { name: 'Alice Private', visibility: 'private' } });
+      alicePrivateId = priv.data.id;
+      const pub = await as('alice', '/api/projects', { method: 'POST', body: { name: 'Alice Public' } });
+      await as('alice', `/api/projects/${alicePrivateId}/models/bulk`, { method: 'POST', body: { model_ids: [made['Alice Secret Vase'], made['Alice Shared Vase']] } });
+      await as('alice', `/api/projects/${pub.data.id}/models`, { method: 'POST', body: { model_id: made['Alice Shared Vase'] } });
+
+      const rules = { match: 'all', rules: [{ field: 'tag', op: 'contains', value: 'multicolor' }] };
+      const preview = await as('admin', '/api/projects/smart-preview', { method: 'POST', body: { smart_rules: rules } });
+      assert(preview.status === 200 && preview.data.count === 3, `Expected a live count of 3, got ${preview.status} ${JSON.stringify(preview.data)}`);
+      const created = await as('admin', '/api/projects', { method: 'POST', body: { name: 'Multicolor', smart_rules: rules } });
+      assert(created.status === 201 && created.data.is_smart === true, `Creating the smart collection failed: ${created.status} ${JSON.stringify(created.data)}`);
+      smartId = created.data.id;
+
+      const detail = await as('admin', `/api/projects/${smartId}`);
+      const search = await as('admin', `/api/models?search=${encodeURIComponent('tag:multicolor')}&limit=100`);
+      same(modelIdsOf(detail.data.models), modelIdsOf(search.data.models), 'The smart collection vs the search tag:multicolor');
+      assert(detail.data.is_smart && detail.data.smart_rules.rules[0].value === 'multicolor', 'The collection should come with its rules');
+      const benchyCard = detail.data.models.find(m => m.id === made['Smart Benchy']);
+      assert(benchyCard && benchyCard.stl_file && benchyCard.file_types.includes('stl'), 'Smart collection cards should get the same preview data as normal ones');
+      assert(detail.data.total_files === 1, `Expected the file count of the smart collection's models, got ${detail.data.total_files}`);
+
+      // A new model with the tag is in it straight away.
+      await makeModel('admin', 'Smart New Multicolor', ['multicolor']);
+      const again = await as('admin', `/api/projects/${smartId}`);
+      assert(again.data.models.some(m => m.id === made['Smart New Multicolor']), 'A new matching model should be in the smart collection at once');
+      const list = await as('admin', '/api/projects');
+      const entry = list.data.find(p => p.id === smartId);
+      assert(entry && entry.is_smart && entry.model_count === 4, `Expected the collection list to count 4 models, got ${JSON.stringify(entry)}`);
+      assert(list.data.filter(p => p.id !== smartId).every(p => p.is_smart === false && p.smart_rules === null), 'Normal collections should say they are not smart');
+
+      // The ZIP has the files of the models the rules find.
+      const zip = await as('admin', `/api/projects/${smartId}/download`, { raw: true });
+      assert(zip.status === 200, `ZIP download failed: ${zip.status}`);
+      const names = new AdmZip(zip.data).getEntries().map(e => e.entryName);
+      assert(names.some(n => n.endsWith('benchy.stl')), `The ZIP should hold the Benchy's file, has: ${names.join(', ')}`);
+    });
+
+    await check('Smart collections: the MCP server lists a smart collection with the models its rules find, as a guest sees them', async () => {
+      const call = async (id, name, args) => {
+        const res = await as('admin', '/api/mcp', { method: 'POST', body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } } });
+        assert(res.status === 200 && res.data.result, `MCP ${name} failed: ${res.status} ${JSON.stringify(res.data)}`);
+        return JSON.parse(res.data.result.content[0].text);
+      };
+      // Benchy, Alice Shared Vase and Smart New Multicolor; not Alice Secret Vase, which is only in her private collection.
+      const expected = [made['Smart Benchy'], made['Alice Shared Vase'], made['Smart New Multicolor']];
+      const listed = await call(91, 'list_collections', {});
+      const entry = listed.collections.find(c => c.id === smartId);
+      assert(entry && entry.is_smart === true && entry.model_count === expected.length, `MCP list_collections should count ${expected.length} models in the smart collection, got ${JSON.stringify(entry)}`);
+      assert(!('smart_rules' in entry), 'MCP list_collections should not pass on the stored rules text');
+      const one = await call(92, 'get_collection', { collection_id: smartId });
+      same(one.models.map(m => m.id).sort((a, b) => a - b), [...expected].sort((a, b) => a - b), 'MCP get_collection for the smart collection');
+      assert(one.is_smart === true && one.model_count === expected.length, `MCP get_collection should say it is smart and count its models, got ${JSON.stringify(one)}`);
+    });
+
+    await check('Smart collections: viewers never see a model they could not open, in the collection, its count or its ZIP', async () => {
+      const bob = await as('bob', `/api/projects/${smartId}`);
+      assert(bob.status === 200, `Bob should see the public smart collection, got ${bob.status}`);
+      const bobIds = modelIdsOf(bob.data.models);
+      assert(!bobIds.includes(made['Alice Secret Vase']), 'Bob should not see the model that is only in Alice\'s private collection');
+      assert(bobIds.includes(made['Alice Shared Vase']), 'Bob should see the model that is in a public collection too');
+      // The same answer as opening each model.
+      for (const name of ['Smart Benchy', 'Alice Secret Vase', 'Alice Shared Vase', 'Smart New Multicolor']) {
+        const open = await as('bob', `/api/models/${made[name]}`);
+        assert((open.status === 200) === bobIds.includes(made[name]), `${name}: opening it gives ${open.status}, but the smart collection ${bobIds.includes(made[name]) ? 'shows' : 'hides'} it`);
+      }
+      const bobList = await as('bob', '/api/projects');
+      assert(bobList.data.find(p => p.id === smartId).model_count === 3, 'Bob\'s count should leave out the model he cannot open');
+      const preview = await as('bob', '/api/projects/smart-preview', { method: 'POST', body: { smart_rules: { rules: [{ field: 'tag', op: 'contains', value: 'multicolor' }] } } });
+      assert(preview.data.count === 3, `Bob's live count should leave out the model he cannot open, got ${JSON.stringify(preview.data)}`);
+      const alice = await as('alice', `/api/projects/${smartId}`);
+      assert(modelIdsOf(alice.data.models).includes(made['Alice Secret Vase']), 'Alice should see her own model');
+
+      // A private smart collection is the owner's, as a normal one is.
+      const own = await as('alice', '/api/projects', { method: 'POST', body: { name: 'Alice Smart', visibility: 'private', smart_rules: { rules: [{ field: 'tag', op: 'is', value: 1 }] } } });
+      assert(own.status === 201, `Alice could not make a smart collection: ${own.status} ${JSON.stringify(own.data)}`);
+      assert((await as('bob', `/api/projects/${own.data.id}`)).status === 403, 'Bob should not open Alice\'s private smart collection');
+      assert(!(await as('bob', '/api/projects')).data.some(p => p.id === own.data.id), 'Bob\'s list should not have Alice\'s private smart collection');
+      assert((await as('bob', `/api/projects/${own.data.id}/download`)).status === 403, 'Bob should not download Alice\'s private smart collection');
+      assert((await as('bob', `/api/projects/${smartId}`, { method: 'PUT', body: { name: 'Taken' } })).status === 403, 'Bob should not edit the admin\'s smart collection');
+    });
+
+    await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
+      const benchy = made['Smart Benchy'];
+      const tries = [
+        ['POST', `/api/projects/${smartId}/models`, { model_id: made['Smart Cube'] }],
+        ['POST', `/api/projects/${smartId}/models/bulk`, { model_ids: [made['Smart Cube']] }],
+        ['POST', `/api/projects/${smartId}/models/bulk-remove`, { model_ids: [benchy] }],
+        ['DELETE', `/api/projects/${smartId}/models/${benchy}`, null],
+        ['PUT', `/api/models/${made['Smart Cube']}/projects`, { project_ids: [smartId] }]
+      ];
+      for (const [method, endpoint, body] of tries) {
+        const r = await as('admin', endpoint, { method, body });
+        assert(r.status === 400 && /smart collection/i.test(r.data.error || ''), `${method} ${endpoint} should be refused with a reason, got ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const detail = await as('admin', `/api/projects/${smartId}`);
+      assert(!detail.data.models.some(m => m.id === made['Smart Cube']) && detail.data.models.some(m => m.id === benchy), 'The smart collection should still hold only what its rules find');
+      // A normal collection still works as before.
+      const normal = await as('admin', '/api/projects', { method: 'POST', body: { name: 'Normal One' } });
+      assert(normal.data.is_smart === false, 'A collection made without rules is a normal one');
+      assert((await as('admin', `/api/projects/${normal.data.id}/models`, { method: 'POST', body: { model_id: benchy } })).status === 200, 'Adding to a normal collection should still work');
+      assert((await as('admin', `/api/models/${benchy}/projects`, { method: 'PUT', body: { project_ids: [normal.data.id] } })).status === 200, 'Managing a model\'s normal collections should still work');
+    });
+
+    await check('Smart collections: rules can be changed, wrong rules are refused, and a collection keeps its kind', async () => {
+      const wrong = await as('admin', '/api/projects', { method: 'POST', body: { name: 'Broken', smart_rules: { rules: [{ field: 'nope', op: 'is', value: 1 }] } } });
+      assert(wrong.status === 400 && /unknown field/.test(wrong.data.error), `Wrong rules should be refused with a reason, got ${wrong.status} ${JSON.stringify(wrong.data)}`);
+      assert(!(await as('admin', '/api/projects')).data.some(p => p.name === 'Broken'), 'A refused smart collection should not be made');
+      const noRules = await as('admin', '/api/projects/smart-preview', { method: 'POST', body: { smart_rules: { rules: [] } } });
+      assert(noRules.status === 400, `A preview without rules should be refused, got ${noRules.status}`);
+
+      const changed = await as('admin', `/api/projects/${smartId}`, { method: 'PUT', body: { name: 'Cubes', smart_rules: { match: 'any', rules: [{ field: 'tag', op: 'contains', value: 'cubeonly' }] } } });
+      assert(changed.status === 200 && changed.data.smart_rules.match === 'any', `Changing the rules failed: ${changed.status} ${JSON.stringify(changed.data)}`);
+      const detail = await as('admin', `/api/projects/${smartId}`);
+      same(modelIdsOf(detail.data.models), [made['Smart Cube']], 'After the rules changed');
+      const kept = await as('admin', `/api/projects/${smartId}`, { method: 'PUT', body: { name: 'Cubes', description: 'renamed only' } });
+      assert(kept.status === 200 && kept.data.is_smart && kept.data.smart_rules.rules[0].value === 'cubeonly', 'Saving without rules should keep the rules');
+      const toNormal = await as('admin', `/api/projects/${smartId}`, { method: 'PUT', body: { name: 'Cubes', smart_rules: null } });
+      assert(toNormal.status === 400, `A smart collection should not lose its rules, got ${toNormal.status}`);
+      const normal = (await as('admin', '/api/projects')).data.find(p => p.name === 'Normal One');
+      const toSmart = await as('admin', `/api/projects/${normal.id}`, { method: 'PUT', body: { name: 'Normal One', smart_rules: { rules: [{ field: 'tag', op: 'isEmpty' }] } } });
+      assert(toSmart.status === 400, `A normal collection should not become smart, got ${toSmart.status}`);
+    });
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 // ─── 4. EVERYTHING IN THE STORE (library folder off, the default) ───────────
 
 async function runStoreOnlyTests() {
@@ -3493,6 +3934,278 @@ async function runStoreOnlyTests() {
     });
   } finally {
     await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
+// ─── Add from link (#65): Thingiverse, against a stand-in for its API ──────
+
+async function runModelSiteTests() {
+  console.log('\n\x1b[1m[Add from link] Models from a Thingiverse link (stand-in API, no real calls)\x1b[0m');
+  const modelSites = require('../server/utils/modelSites');
+  const { startThingiverseMock } = require('./e2e/support/thingiverse-mock');
+  const mock = await startThingiverseMock({ bigBytes: 4096 });
+
+  await check('Add from link: Thingiverse links are read in their usual forms, others are refused, Printables and MakerWorld are not supported yet', () => {
+    const good = {
+      'https://www.thingiverse.com/thing:12345': '12345',
+      'http://thingiverse.com/thing:12345/files': '12345',
+      'thingiverse.com/thing:12345': '12345',
+      'www.thingiverse.com/thing:007#comments': '7',
+      'https://www.thingiverse.com/thing:12345?ref=abc': '12345',
+      '  https://www.thingiverse.com/thing:42/remixes  ': '42'
+    };
+    for (const [link, id] of Object.entries(good)) {
+      const p = modelSites.parseModelLink(link);
+      assert(p && p.site === 'thingiverse' && p.id === id && p.url === `https://www.thingiverse.com/thing:${id}`, `${link} read as ${JSON.stringify(p)}`);
+    }
+    for (const bad of ['', 'not a link', 'https://www.thingiverse.com/', 'https://www.thingiverse.com/thing:abc', 'https://www.thingiverse.com/thing:0',
+      'https://evilthingiverse.com/thing:1', 'https://thingiverse.com.example.com/thing:1', 'javascript:alert(1)', 'ftp://www.thingiverse.com/thing:1', 'https://www.thingiverse.com/thing:12345abc']) {
+      assert(modelSites.parseModelLink(bad) === null, `${JSON.stringify(bad)} should not be read as a link: ${JSON.stringify(modelSites.parseModelLink(bad))}`);
+    }
+    for (const [link, label] of [['https://www.printables.com/model/123-box', 'Printables'], ['makerworld.com/en/models/456', 'MakerWorld']]) {
+      const p = modelSites.parseModelLink(link);
+      assert(p && p.unsupported && p.label === label, `${link} read as ${JSON.stringify(p)}`);
+    }
+  });
+
+  await check('Add from link: every ModelLinks.* handler in public/js/model-links.js exists, app.js opens it only through window.ModelLinks, and the settings form never holds a token', () => {
+    const src = fs.readFileSync(path.join(ROOT_DIR, 'public/js/model-links.js'), 'utf8');
+    const sandbox = { window: {}, document: {}, API: {}, App: {}, console };
+    vm.createContext(sandbox);
+    vm.runInContext(src, sandbox);
+    const ML = sandbox.window.ModelLinks;
+    assert(ML && typeof ML.addToNewModelDialog === 'function' && typeof ML.renderSettings === 'function', 'window.ModelLinks is missing its entry points');
+    const missing = [...new Set([...src.matchAll(/\bModelLinks\.([a-zA-Z0-9_]+)\s*\(/g)].map(m => m[1]))].filter(n => typeof ML[n] !== 'function');
+    assert(missing.length === 0, `Missing ModelLinks handlers: ${missing.join(', ')}`);
+    const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
+    assert(appSrc.includes('window.ModelLinks.addToNewModelDialog()') && appSrc.includes('window.ModelLinks.renderSettings(content)'), 'app.js does not open Add from link');
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert(/<script src="\/js\/model-links\.js\?v=\d+"><\/script>/.test(html), 'index.html does not load model-links.js');
+    const form = ML.settingsForm({ thingiverse_enabled: true, thingiverse_token_set: true });
+    assert(form.includes('checked') && form.includes('A token is saved') && form.includes('Remove token') && !/value="[^"]+"[^>]*thingiverse_token|name="thingiverse_token"[^>]*value=/.test(form), 'The settings form shows a token or misses its state');
+    assert(form.includes('https://www.thingiverse.com/apps/create') && /license/i.test(form), 'The settings form lacks the note on where the token comes from and on licenses');
+    const empty = ML.settingsForm({ thingiverse_enabled: false, thingiverse_token_set: false });
+    assert(!empty.includes('Remove token') && empty.includes('No token is saved yet'), 'The settings form with no token is wrong');
+  });
+
+  await check('Add from link: Thingiverse\'s answer is mapped to name, plain-text description, creator, license, tags, pictures (main one first) and files, and odd fields are left out', () => {
+    const thing = {
+      name: 'Clip <b>One</b>', creator: { name: 'maker_jo' }, license: 'Creative Commons - Attribution',
+      description_html: '<p>Hello &amp; <script>alert(1)</script>welcome</p><ul><li>One</li><li>Two</li></ul><a href="https://example.com/x">here</a><a href="javascript:alert(1)">bad</a><img src="https://example.com/t.png" onerror="alert(1)"><style>p{}</style>&#60;b&#62;',
+      instructions: 'Use supports.', default_image: { id: 9 }
+    };
+    const images = [
+      { id: 1, name: 'side.jpg', sizes: [{ type: 'thumb', size: 'small', url: 'https://cdn.example.com/s.jpg' }, { type: 'display', size: 'large', url: 'https://cdn.example.com/side_large.jpg' }] },
+      { id: 9, name: 'main', sizes: [{ type: 'display', size: 'medium', url: 'https://cdn.example.com/main.png' }] },
+      { id: 3, name: 'odd.bmp', sizes: [{ type: 'display', size: 'large', url: 'https://cdn.example.com/odd.bmp' }] },
+      null, 'junk', { id: 4, sizes: 'nope' }
+    ];
+    const tags = [{ name: 'Clip' }, { tag: 'clip' }, 'desk', { name: '' }, 42, null];
+    const files = [{ name: '../../etc/clip.stl', size: 100, download_url: 'https://api.thingiverse.com/files/1/download', direct_url: 'https://cdn.thingiverse.com/x/clip.stl' }, { name: 'x.stl', download_url: 'javascript:alert(1)' }, null];
+    const m = modelSites.mapThing('77', thing, { files, images, tags });
+    assert(m.name === 'Clip One', `name: ${m.name}`);
+    assert(m.description === 'Hello & welcome\n\n- One\n- Two\nhere (https://example.com/x)bad <b>', `description: ${JSON.stringify(m.description)}`);
+    assert(!/<script|alert\(1\)\)|onerror|<img|<style/i.test(m.description) && !m.description.includes('javascript:'), `description kept HTML: ${m.description}`);
+    assert(m.printTips === 'Use supports.', `print tips: ${m.printTips}`);
+    assert(m.creator === 'maker_jo' && m.license === 'Creative Commons - Attribution', `creator/license: ${m.creator} / ${m.license}`);
+    assert(m.sourceUrl === 'https://www.thingiverse.com/thing:77', `source: ${m.sourceUrl}`);
+    assert(JSON.stringify(m.tags) === JSON.stringify(['Clip', 'desk']), `tags: ${JSON.stringify(m.tags)}`);
+    assert(m.pictures.length === 2 && m.pictures[0].name === 'main.png' && m.pictures[0].isDefault && m.pictures[1].url === 'https://cdn.example.com/side_large.jpg',
+      `pictures: ${JSON.stringify(m.pictures)}`);
+    assert(m.files.length === 2 && m.files[0].name === 'clip.stl' && m.files[0].url === 'https://api.thingiverse.com/files/1/download' && m.files[0].fallbackUrl === 'https://cdn.thingiverse.com/x/clip.stl' && m.files[1].url === null, `files: ${JSON.stringify(m.files)}`);
+
+    // A thing with almost nothing in it still maps, with the thing's number as its name.
+    const bare = modelSites.mapThing('5', { creator: { first_name: 'Jo', last_name: 'Maker' }, tags: 'none' }, { files: { hits: [{ name: 'a.stl', direct_url: 'https://x.example.com/a.stl' }] }, images: null, tags: null });
+    assert(bare.name === 'Thingiverse thing 5' && bare.creator === 'Jo Maker' && bare.license === '' && bare.description === '' && bare.tags.length === 0 && bare.files.length === 1,
+      `bare thing: ${JSON.stringify(bare)}`);
+
+    assert(modelSites.thingProblem({ is_private: true }) && /private/.test(modelSites.thingProblem({ is_private: 1 })), 'A private thing is not refused');
+    assert(/published/.test(modelSites.thingProblem({ is_published: false }) || ''), 'An unpublished thing is not refused');
+    assert(/removed/.test(modelSites.thingProblem({ is_deleted: true }) || ''), 'A removed thing is not refused');
+    assert(modelSites.thingProblem(null) && modelSites.thingProblem([]), 'An empty answer is not refused');
+    assert(modelSites.thingProblem({ is_private: false, is_published: true }) === null, 'A public thing is refused');
+  });
+
+  await check('Add from link: downloads stop at the size limit, go only to https on a named host (or the API), and the App Token goes to the API only', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-dl-'));
+    try {
+      const dest = path.join(tmp, 'huge.stl');
+      let err = null;
+      try { await modelSites.downloadFile(`${mock.url}/cdn/huge.stl`, dest, { apiBase: mock.url, maxBytes: 1000 }); } catch (e) { err = e; }
+      assert(err && err.tooLarge, `Expected a size error, got ${err && err.message}`);
+      assert(!fs.existsSync(dest), 'A download over the limit left its file behind');
+      const ok2 = path.join(tmp, 'clip.stl');
+      const bytes = await modelSites.downloadFile(`${mock.url}/cdn/cable_clip.stl`, ok2, { apiBase: mock.url });
+      assert(bytes === mock.stl.length && fs.readFileSync(ok2, 'utf8') === mock.stl, 'The download is not the file');
+      for (const url of ['http://cdn.example.com/a.stl', 'https://127.0.0.1/a.stl', 'https://localhost/a.stl', 'https://[::1]/a.stl', 'file:///etc/passwd']) {
+        let refused = null;
+        try { await modelSites.downloadFile(url, path.join(tmp, 'x.stl'), { apiBase: 'https://api.thingiverse.com' }); } catch (e) { refused = e; }
+        assert(refused && /https|not valid/.test(refused.message), `${url} was not refused: ${refused && refused.message}`);
+      }
+      const api = 'https://api.thingiverse.com';
+      assert(modelSites.downloadHeaders(`${api}/files/1/download`, api, 'tok').Authorization === 'Bearer tok', 'The API gets no token');
+      assert(!('Authorization' in modelSites.downloadHeaders('https://cdn.thingiverse.com/a.stl', api, 'tok')), 'The file host gets the token');
+      assert(!('Authorization' in modelSites.downloadHeaders('https://api.thingiverse.com.evil.example/a', api, 'tok')), 'A look-alike host gets the token');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-modelsites-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const directRequests = mock.requests.length;
+  const server = await startTestServer({ dataDir, libDir, port: 3489, extraEnv: { THINGIVERSE_API_URL: mock.url } });
+  const base = server.baseUrl;
+  let admin;
+  const api = (endpoint, opts, session = admin) => sessionFetch(base, session, endpoint, opts);
+  const thingRequests = () => mock.requests.filter(r => r.path.startsWith('/things') || r.path.startsWith('/files'));
+  const uploadsTemp = () => fs.readdirSync(path.join(dataDir, 'uploads')).filter(n => /^\d+-[0-9a-f]{16}\./.test(n));
+
+  try {
+    await check('Add from link: off until an admin turns it on with a token; nothing is sent to Thingiverse before that', async () => {
+      assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+      const reg = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'tvadmin', password: 'Password123!', email: 'tv@example.com' }) });
+      assert(reg.status === 201 || reg.status === 200, `Register failed: ${reg.status}`);
+      admin = await loginSession(base, 'tvadmin', 'Password123!');
+      const st = await api('/api/model-sites/status');
+      assert(st.status === 200 && st.data.thingiverse === false, `Status: ${st.status} ${JSON.stringify(st.data)}`);
+      const s = await api('/api/model-sites/settings');
+      assert(s.status === 200 && s.data.thingiverse_enabled === false && s.data.thingiverse_token_set === false, `Settings: ${JSON.stringify(s.data)}`);
+      const off = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } });
+      assert(off.status === 403 && /turned off/.test(off.data.error), `Import while off: ${off.status} ${JSON.stringify(off.data)}`);
+      // On, but no token yet.
+      const on = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_enabled: true } });
+      assert(on.status === 200 && on.data.thingiverse_enabled === true && on.data.thingiverse_token_set === false, `Turning on: ${JSON.stringify(on.data)}`);
+      const noToken = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } });
+      assert(noToken.status === 403 && /App Token/.test(noToken.data.error), `Import with no token: ${noToken.status} ${JSON.stringify(noToken.data)}`);
+      assert(mock.requests.length === directRequests, `Thingiverse was called while the feature could not be used: ${JSON.stringify(mock.requests.slice(directRequests))}`);
+      const unsupported = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.printables.com/model/1-box' } });
+      assert(unsupported.status === 400 && /Printables aren't supported yet/.test(unsupported.data.error), `Printables link: ${JSON.stringify(unsupported.data)}`);
+    });
+
+    await check('Add from link: the App Token is saved masked, never sent back (settings, system settings) and never logged, and can be replaced or removed', async () => {
+      const bad = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: 'has spaces in it' } });
+      assert(bad.status === 400, `A token with spaces was taken: ${bad.status}`);
+      const saved = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: 'first-token-to-replace' } });
+      assert(saved.status === 200 && saved.data.thingiverse_token_set === true, `Saving: ${JSON.stringify(saved.data)}`);
+      const replaced = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: mock.token } });
+      assert(replaced.status === 200, `Replacing: ${replaced.status}`);
+      const kept = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_enabled: true, thingiverse_token: '' } });
+      assert(kept.data.thingiverse_token_set === true, 'An empty token field removed the saved token');
+      const file = JSON.parse(fs.readFileSync(path.join(dataDir, 'model-sites.json'), 'utf8'));
+      assert(file.thingiverse.token === mock.token && file.thingiverse.enabled === true, `The settings file: ${JSON.stringify(file)}`);
+      if (process.platform !== 'win32') {
+        const mode = fs.statSync(path.join(dataDir, 'model-sites.json')).mode & 0o777;
+        assert(mode === 0o600, `The settings file can be read by others: ${mode.toString(8)}`);
+      }
+      for (const endpoint of ['/api/model-sites/settings', '/api/model-sites/status', '/api/settings/system', '/api/system/public-config']) {
+        const r = await api(endpoint);
+        assert(!JSON.stringify(r.data).includes(mock.token) && !JSON.stringify(r.data).includes('first-token'), `${endpoint} sends the token back: ${JSON.stringify(r.data)}`);
+      }
+      const removed = await api('/api/model-sites/settings', { method: 'POST', body: { remove_thingiverse_token: true } });
+      assert(removed.data.thingiverse_token_set === false, `Removing: ${JSON.stringify(removed.data)}`);
+      await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: mock.token } });
+      const st = await api('/api/model-sites/status');
+      assert(st.data.thingiverse === true, `Status once on with a token: ${JSON.stringify(st.data)}`);
+    });
+
+    let clipId;
+    await check('Add from link: a Thingiverse thing becomes a model in the store with its details, tags, main picture and files; other file types are skipped and named', async () => {
+      const before = thingRequests().length;
+      const r = await api('/api/model-sites/import', { method: 'POST', body: { url: 'thingiverse.com/thing:4242/files' } });
+      assert(r.status === 201, `Import failed: ${r.status} ${JSON.stringify(r.data)}\n${server.logs().slice(-2000)}`);
+      clipId = r.data.model_id;
+      assert(r.data.name === 'Cable Clip' && r.data.files === 3 && r.data.pictures === 2, `Answer: ${JSON.stringify(r.data)}`);
+      const skippedNames = r.data.skipped.map(s => s.name).sort();
+      assert(JSON.stringify(skippedNames) === JSON.stringify(['cable_clip.skp', 'setup.exe.stl']), `Skipped: ${JSON.stringify(r.data.skipped)}`);
+      assert(r.data.skipped.every(s => typeof s.reason === 'string' && s.reason), 'A skipped file has no reason');
+      assert(thingRequests().slice(before).every(q => q.authorization === `Bearer ${mock.token}`), 'A call to the API went without the token');
+      assert(!mock.requests.some(q => /skp|setup/.test(q.path)) && !thingRequests().some(q => q.path === '/files/103/download' || q.path === '/files/104/download'), 'A skipped file was downloaded');
+
+      const m = await api(`/api/models/${clipId}`);
+      assert(m.status === 200, `Model: ${m.status}`);
+      const d = m.data;
+      assert(d.name === 'Cable Clip' && d.creator === 'maker_jo' && d.license === 'Creative Commons - Attribution' && d.source_url === 'https://www.thingiverse.com/thing:4242',
+        `Details: ${JSON.stringify({ name: d.name, creator: d.creator, license: d.license, source: d.source_url })}`);
+      assert(d.description.startsWith('A clip for cables & wires.') && !/<|script|alert/.test(d.description), `Description: ${JSON.stringify(d.description)}`);
+      assert(d.print_tips === 'Print with 0.2 mm layers.', `Print tips: ${d.print_tips}`);
+      const tagNames = (d.tags || []).map(t => t.name);
+      assert(tagNames.includes('cable') && tagNames.includes('organizer'), `Tags: ${JSON.stringify(tagNames)}`);
+      const names = (d.files || []).map(f => f.original_name).sort();
+      assert(JSON.stringify(names) === JSON.stringify(['cable_clip.stl', 'images/main.png', 'images/side.png', 'notes.txt', 'spare_part.stl']), `Files: ${JSON.stringify(names)}`);
+      assert(d.thumbnail === 'files/images/main.png', `The main picture is not the model's picture: ${d.thumbnail}`);
+      assert(d.content_hash === sha256(Buffer.from(mock.stl)), `The STL is not the model's main file: ${d.content_hash}`);
+      const hashDir = path.join(dataDir, 'store', d.content_hash.slice(0, 2), d.content_hash);
+      assert(fs.readFileSync(path.join(hashDir, 'files', 'cable_clip.stl'), 'utf8') === mock.stl, 'The STL in the store is not the downloaded file');
+      assert(fs.readFileSync(path.join(hashDir, 'files', 'spare_part.stl'), 'utf8') === mock.spareStl, 'The file whose API download is gone was not taken from its direct address');
+      const meta = JSON.parse(fs.readFileSync(path.join(hashDir, 'meta.json'), 'utf8'));
+      assert(meta.source && meta.source.kind === 'modelSite' && meta.source.site === 'thingiverse' && meta.source.thingId === '4242', `meta.json source: ${JSON.stringify(meta.source)}`);
+      assert(meta.creator === 'maker_jo' && meta.sourceUrl === 'https://www.thingiverse.com/thing:4242' && meta.thumbnail === 'files/images/main.png', `meta.json: ${JSON.stringify(meta)}`);
+      assert(uploadsTemp().length === 0, `Temporary downloads were left in uploads: ${uploadsTemp().join(', ')}`);
+      assert(!server.logs().includes(mock.token), 'The App Token is in the server log');
+    });
+
+    await check('Add from link: the same thing again is found in the library instead of added twice', async () => {
+      const again = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } });
+      assert(again.status === 200 && again.data.duplicate === true && again.data.model_id === clipId, `Second import: ${again.status} ${JSON.stringify(again.data)}`);
+      const list = await api('/api/models?search=Cable');
+      const count = (list.data.models || list.data || []).filter(x => /^Cable Clip/.test(x.name)).length;
+      assert(count === 1, `Expected one Cable Clip, found ${count}`);
+      assert(uploadsTemp().length === 0, `Temporary downloads were left in uploads: ${uploadsTemp().join(', ')}`);
+    });
+
+    await check('Add from link: removed, private, sign-in-only and file-less things, an unsafe download and a turned-down token give clear errors and add nothing', async () => {
+      const countModels = async () => { const r = await api('/api/models?limit=1000'); return (r.data.models || r.data || []).length; };
+      const start = await countModels();
+      const cases = [
+        ['4040', 404, /no thing at this link/],
+        ['5050', 403, /private/],
+        ['6060', 403, /signed in/],
+        ['7070', 422, /no files LayerLoft can add.*design\.skp/],
+        ['8080', 502, /isn't https.*Nothing was added/]
+      ];
+      for (const [id, status, re] of cases) {
+        const r = await api('/api/model-sites/import', { method: 'POST', body: { url: `https://www.thingiverse.com/thing:${id}` } });
+        assert(r.status === status && re.test(r.data.error || ''), `Thing ${id}: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: 'a-wrong-token-1234' } });
+      const wrong = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } });
+      assert(wrong.status === 502 && /turned down the App Token/.test(wrong.data.error), `Wrong token: ${wrong.status} ${JSON.stringify(wrong.data)}`);
+      await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: mock.token } });
+      assert(await countModels() === start, 'A failed import left a model behind');
+      assert(uploadsTemp().length === 0, `Temporary downloads were left in uploads: ${uploadsTemp().join(', ')}`);
+      assert(!server.logs().includes('a-wrong-token-1234') && !server.logs().includes(mock.token), 'A token is in the server log');
+    });
+
+    await check('Add from link: admins only change the settings; uploaders may add from a link, viewers and guests may not', async () => {
+      await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+      const reg = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'tvuploader', password: 'Password123!', email: 'tvu@example.com' }) });
+      const regData = await reg.json();
+      assert(regData.role === 'uploader', `New account: ${JSON.stringify(regData)}`);
+      const uploader = await loginSession(base, 'tvuploader', 'Password123!');
+      const get = await api('/api/model-sites/settings', {}, uploader);
+      const post = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_enabled: false } }, uploader);
+      assert(get.status === 403 && post.status === 403, `An uploader reached the settings: ${get.status} ${post.status}`);
+      const st = await api('/api/model-sites/status', {}, uploader);
+      assert(st.status === 200 && st.data.thingiverse === true, `Uploader status: ${JSON.stringify(st.data)}`);
+      const imp = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } }, uploader);
+      assert(imp.status === 200 && imp.data.duplicate === true, `Uploader import: ${imp.status} ${JSON.stringify(imp.data)}`);
+      await api(`/api/users/${regData.id}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      const viewer = await loginSession(base, 'tvuploader', 'Password123!');
+      const vImp = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } }, viewer);
+      assert(vImp.status === 403, `A viewer could add from a link: ${vImp.status}`);
+      const guest = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } }, null);
+      const guestSettings = await api('/api/model-sites/settings', {}, null);
+      assert(guest.status === 401 && guestSettings.status === 401, `A guest got ${guest.status} / ${guestSettings.status}`);
+      const file = JSON.parse(fs.readFileSync(path.join(dataDir, 'model-sites.json'), 'utf8'));
+      assert(file.thingiverse.enabled === true, 'A refused request changed the settings');
+    });
+  } finally {
+    await server.stop();
+    await mock.close();
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
   }
 }
@@ -4758,6 +5471,399 @@ async function runE2ETests() {
   }
 }
 
+// ─── AI TAG SUGGESTIONS (#60) ───────────────────────────────────────────────
+
+/**
+ * A stand-in for the AI providers, on a free local port: Ollama's /api/chat, Gemini's
+ * generateContent and the OpenAI-style /chat/completions of Groq and OpenRouter.
+ * handler(req, body) returns { status, json } or { hang: true }. Every request is kept.
+ */
+async function startMockAi(handler) {
+  const requests = [];
+  const sockets = new Set();
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', d => { raw += d; });
+    req.on('end', () => {
+      let body = null;
+      try { body = JSON.parse(raw); } catch (e) { body = raw; }
+      const entry = { method: req.method, url: req.url, headers: req.headers, body };
+      requests.push(entry);
+      const out = handler(entry) || { status: 404, json: { error: 'not found' } };
+      if (out.hang) return; // never answers
+      res.writeHead(out.status || 200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out.json));
+    });
+  });
+  server.on('connection', s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  return {
+    url, requests,
+    close: () => new Promise(r => { for (const s of sockets) s.destroy(); server.close(() => r()); })
+  };
+}
+
+/** A port nothing listens on. */
+async function closedPort() {
+  const s = http.createServer();
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const port = s.address().port;
+  await new Promise(r => s.close(r));
+  return port;
+}
+
+const ollamaAnswer = obj => ({ status: 200, json: { model: 'llava', message: { role: 'assistant', content: JSON.stringify(obj) }, done: true } });
+const openAiAnswer = obj => ({ status: 200, json: { choices: [{ message: { role: 'assistant', content: '```json\n' + JSON.stringify(obj) + '\n```' } }] } });
+const geminiAnswer = obj => ({ status: 200, json: { candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] } }] } });
+
+async function runAiTests() {
+  console.log('\n\x1b[1m[AI] Tag suggestions: providers, fallback, settings and the API\x1b[0m');
+  const ai = require('../server/utils/ai');
+
+  await check('AI: only OpenRouter models whose name ends in :free are allowed', () => {
+    assert(ai.isFreeOpenRouterModel('google/gemma-3-27b-it:free'), 'A :free model should be allowed');
+    for (const bad of ['google/gemma-3-27b-it', 'openai/gpt-4o', 'x:free ', ':free', 'a b:free', '', null]) {
+      assert(!ai.isFreeOpenRouterModel(bad), `"${bad}" should not count as a free model`);
+    }
+  });
+
+  await check('AI: answers are read with or without code fences, and tags match existing ones ignoring case', () => {
+    let p = ai.parseAnswer('Sure! ```json\n{"tags": ["Gridfinity", " #storage bin ", "gridfinity", "<b>"], "category": "Organizers"}\n``` done');
+    assert(JSON.stringify(p.tags) === JSON.stringify(['Gridfinity', 'storage bin']), `Unexpected tags ${JSON.stringify(p.tags)}`);
+    assert(p.category === 'Organizers', `Unexpected category ${p.category}`);
+    p = ai.parseAnswer('{"tags": "vase, decor", "category": ["Home"]}');
+    assert(p.tags.join('|') === 'vase|decor' && p.category === 'Home', `Comma list not read: ${JSON.stringify(p)}`);
+    assert(ai.parseAnswer('no json here').tags.length === 0, 'An answer without JSON should give no tags');
+    const m = ai.matchExisting({ tags: ['GRIDFINITY', 'bin', 'Printer Part', 'new one'], category: 'tools' },
+      { existingTags: ['gridfinity', 'printer part'], existingCategories: ['Tools', 'Toys'], modelTags: ['Printer Part'], modelCategory: null });
+    assert(JSON.stringify(m.tags) === JSON.stringify([{ name: 'gridfinity', existing: true }, { name: 'bin', existing: false }, { name: 'new one', existing: false }]), `Unexpected match ${JSON.stringify(m.tags)}`);
+    assert(m.category && m.category.name === 'Tools' && m.category.existing, `Category should match "Tools", got ${JSON.stringify(m.category)}`);
+    assert(ai.matchExisting({ tags: [], category: 'Tools' }, { existingCategories: ['Tools'], modelCategory: 'tools' }).category === null, 'The category the model already has should not be suggested');
+    const prompt = ai.buildPrompt({ name: 'Cable Clip', description: 'Holds cables', existingTags: ['gridfinity'], existingCategories: ['Tools'], hasPicture: true });
+    assert(prompt.includes('Cable Clip') && prompt.includes('gridfinity') && prompt.includes('Tools') && /JSON only/.test(prompt), 'The prompt should hold the name, the existing tags and categories, and ask for JSON only');
+  });
+
+  const deadPort = await closedPort();
+  const mock = await startMockAi(({ url, body }) => {
+    const model = body && body.model;
+    if (url === '/api/chat') {
+      if (model === 'missing') return { status: 404, json: { error: `model "${model}" not found, try pulling it first` } };
+      if (model === 'slow') return { hang: true };
+      return ollamaAnswer({ tags: ['ollama tag'], category: 'Tools' });
+    }
+    if (url.startsWith('/gemini/models/')) {
+      if (url.includes('limit')) return { status: 429, json: { error: { code: 429, message: 'Resource has been exhausted (e.g. check quota).', status: 'RESOURCE_EXHAUSTED' } } };
+      return geminiAnswer({ tags: ['gemini tag'], category: 'Toys' });
+    }
+    if (url === '/groq/chat/completions') {
+      return { status: 401, json: { error: { message: `Invalid API Key ${body && body.model} gsk_SECRET_GROQ_KEY_123` } } };
+    }
+    if (url === '/openrouter/chat/completions') return openAiAnswer({ tags: ['openrouter tag', 'second'], category: 'Home' });
+    return null;
+  });
+  const endpoints = { gemini: `${mock.url}/gemini`, groq: `${mock.url}/groq`, openrouter: `${mock.url}/openrouter` };
+  const request = { prompt: 'Suggest tags', image: { mime: 'image/png', base64: TINY_PNG.toString('base64') } };
+
+  try {
+    await check('AI: providers are tried in order, the next one is used when one fails, and each gets the picture in its own format', async () => {
+      mock.requests.length = 0;
+      const providers = [
+        { id: 'ollama', enabled: true, model: 'llava', url: `http://127.0.0.1:${deadPort}` },
+        { id: 'gemini', enabled: true, model: 'gemini-limit', apiKey: 'AIzaSECRET_GEMINI_KEY_1' },
+        { id: 'groq', enabled: true, model: 'vision', apiKey: 'gsk_SECRET_GROQ_KEY_123' },
+        { id: 'openrouter', enabled: false, model: 'x/y:free', apiKey: 'sk-or-SECRET' }
+      ];
+      let err = null;
+      try { await ai.suggestWith(providers, request, { endpoints }); } catch (e) { err = e; }
+      assert(err && err.code === 'failed', `Expected every provider to fail, got ${err && err.message}`);
+      assert(err.message.includes(`Ollama: not running at 127.0.0.1:${deadPort}.`), `Missing the Ollama reason: ${err.message}`);
+      assert(err.message.includes('Gemini: daily limit or rate limit reached.'), `Missing the Gemini reason: ${err.message}`);
+      assert(err.message.includes('Groq: the API key was refused.'), `Missing the Groq reason: ${err.message}`);
+      assert(!err.message.includes('OpenRouter'), 'A provider that is turned off should not be tried');
+      assert(!/SECRET/.test(err.message), `An API key is in the error message: ${err.message}`);
+
+      providers[3].enabled = true;
+      mock.requests.length = 0;
+      const r = await ai.suggestWith(providers, request, { endpoints });
+      assert(r.provider === 'openrouter' && r.tags.join('|') === 'openrouter tag|second' && r.category === 'Home', `Expected OpenRouter's answer, got ${JSON.stringify(r)}`);
+      assert(r.failures.length === 3, `Expected the 3 earlier failures, got ${JSON.stringify(r.failures)}`);
+      const gem = mock.requests.find(q => q.url.startsWith('/gemini/'));
+      assert(gem.headers['x-goog-api-key'] === 'AIzaSECRET_GEMINI_KEY_1' && !gem.url.includes('SECRET'), 'Gemini should get its key in a header, never in the address');
+      assert(gem.body.contents[0].parts.some(p => p.inline_data && p.inline_data.mime_type === 'image/png'), 'Gemini should get the picture');
+      const or = mock.requests.find(q => q.url === '/openrouter/chat/completions');
+      assert(or.headers.authorization === 'Bearer sk-or-SECRET' && or.body.model === 'x/y:free', 'OpenRouter should get its key and the free model');
+      assert(or.body.messages[0].content.some(c => c.type === 'image_url' && c.image_url.url.startsWith('data:image/png;base64,')), 'OpenRouter should get the picture');
+    });
+
+    await check('AI: a model that is not installed, a non-free OpenRouter model, a missing key and a slow answer each give a clear reason', async () => {
+      mock.requests.length = 0;
+      let err = null;
+      try {
+        await ai.suggestWith([
+          { id: 'ollama', enabled: true, model: 'missing', url: mock.url },
+          { id: 'ollama', label: 'Ollama (slow)', enabled: true, model: 'slow', url: mock.url },
+          { id: 'openrouter', enabled: true, model: 'openai/gpt-4o', apiKey: 'sk-or-SECRET' },
+          { id: 'groq', enabled: true, model: 'vision', apiKey: '' }
+        ], request, { endpoints, timeouts: { ollama: 300 } });
+      } catch (e) { err = e; }
+      assert(err, 'Expected an error');
+      assert(err.message.includes('Ollama: the model "missing" is not installed (run: ollama pull missing).'), err.message);
+      assert(err.message.includes('Ollama (slow): no answer within 1 seconds.'), err.message);
+      assert(err.message.includes('OpenRouter: only free models can be used'), err.message);
+      assert(err.message.includes('Groq: no API key.'), err.message);
+      assert(!mock.requests.some(q => q.url.startsWith('/openrouter') || q.url.startsWith('/groq')), 'Nothing should be sent for a non-free model or without a key');
+      let none = null;
+      try { await ai.suggestWith([{ id: 'ollama', enabled: false, model: 'llava', url: mock.url }], request, { endpoints }); } catch (e) { none = e; }
+      assert(none && none.code === 'none' && /No AI provider is turned on/.test(none.message), `Expected "none turned on", got ${none && none.message}`);
+    });
+  } finally {
+    await mock.close();
+  }
+
+  // ─── Through the server ───
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-ai-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  let answer = { tags: ['GRIDFINITY', 'storage bin'], category: 'organizers' };
+  const ollama = await startMockAi(({ url }) => (url === '/api/chat' ? ollamaAnswer(answer) : null));
+  const server = await startTestServer({ dataDir, libDir, port: 3493 });
+  const SECRET = 'AIzaTEST_SECRET_KEY_9f8e7d';
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const reg = await fetch(`${server.baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'ai_admin', email: 'ai@test.local', password: 'Password123!' }) });
+    assert(reg.status === 201 || reg.status === 200, `Register failed (${reg.status})`);
+    const admin = await loginSession(server.baseUrl, 'ai_admin', 'Password123!');
+    const api = (endpoint, opts) => sessionFetch(server.baseUrl, admin, endpoint, opts);
+    await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+    await fetch(`${server.baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'ai_uploader', email: 'up@test.local', password: 'Password123!' }) });
+    const uploader = await loginSession(server.baseUrl, 'ai_uploader', 'Password123!');
+    const asUploader = (endpoint, opts) => sessionFetch(server.baseUrl, uploader, endpoint, opts);
+
+    const makeModel = async (name, files = []) => {
+      const m = await api('/api/models', { method: 'POST', body: { name, description: 'A test model' } });
+      assert(m.status === 201, `Could not make ${name}: ${JSON.stringify(m.data)}`);
+      if (files.length) {
+        const form = new FormData();
+        for (const [fname, content] of files) form.append('files', new Blob([content]), fname);
+        const up = await api(`/api/models/${m.data.id}/files`, { method: 'POST', body: form });
+        assert(up.status === 201, `Upload to ${name} failed (${up.status}): ${JSON.stringify(up.data)}`);
+      }
+      return m.data.id;
+    };
+    const waitFor = async (fn, what) => {
+      const start = Date.now();
+      while (Date.now() - start < 10000) {
+        const v = await fn();
+        if (v) return v;
+        await new Promise(r => setTimeout(r, 150));
+      }
+      throw new Error(`Timed out waiting for ${what}`);
+    };
+
+    await check('AI: nothing is turned on by default, and the settings answers never hold an API key', async () => {
+      let s = await api('/api/ai/settings');
+      assert(s.status === 200 && s.data.available === false && s.data.suggest_new_uploads === false, `Unexpected defaults ${JSON.stringify(s.data)}`);
+      assert(s.data.providers.every(p => !p.enabled), 'No provider should be on by default (Ollama included)');
+      assert(s.data.order.join(',') === 'ollama,gemini,groq,openrouter', `Unexpected default order ${s.data.order}`);
+      const put = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: SECRET } } } });
+      assert(put.status === 200 && !JSON.stringify(put.data).includes(SECRET), 'Saving a key should not send it back');
+      s = await api('/api/ai/settings');
+      assert(!JSON.stringify(s.data).includes(SECRET) && s.data.providers.find(p => p.id === 'gemini').has_key === true, `The key should show only as has_key: ${JSON.stringify(s.data)}`);
+      const sys = await api('/api/settings/system');
+      assert(sys.status === 200 && !JSON.stringify(sys.data).includes(SECRET) && !Object.keys(sys.data).some(k => k.startsWith('ai_')), `System settings show AI settings: ${JSON.stringify(sys.data)}`);
+      // The general settings route can't write AI settings around the checks.
+      await api('/api/settings/system', { method: 'POST', body: { ai_ollama_enabled: 'true', ai_gemini_api_key: '' } });
+      s = await api('/api/ai/settings');
+      assert(!s.data.providers.find(p => p.id === 'ollama').enabled && s.data.providers.find(p => p.id === 'gemini').has_key, 'POST /api/settings/system should not change AI settings');
+      assert((await asUploader('/api/ai/settings')).status === 403, 'A non-admin should not read the AI settings');
+      assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: true } })).status === 403, 'A non-admin should not change the AI settings');
+    });
+
+    await check('AI: bad settings are refused, a non-free OpenRouter model included, and a key can be removed', async () => {
+      const bad = [
+        [{ providers: { openrouter: { model: 'openai/gpt-4o' } } }, /free models/],
+        [{ providers: { ollama: { url: 'ftp://localhost:11434' } } }, /http/],
+        [{ providers: { groq: { api_key: 'has space' } } }, /API key/],
+        [{ order: ['ollama', 'paidai'] }, /order/],
+        [{ providers: { paidai: { enabled: true } } }, /Unknown/]
+      ];
+      for (const [body, re] of bad) {
+        const r = await api('/api/ai/settings', { method: 'PUT', body });
+        assert(r.status === 400 && re.test(r.data.error), `Expected 400 ${re} for ${JSON.stringify(body)}, got ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const ok = await api('/api/ai/settings', { method: 'PUT', body: { providers: { openrouter: { model: 'meta-llama/llama-4-maverick:free' }, gemini: { remove_key: true } } } });
+      assert(ok.status === 200 && ok.data.providers.find(p => p.id === 'openrouter').model === 'meta-llama/llama-4-maverick:free', 'A :free model should be saved');
+      assert(ok.data.providers.find(p => p.id === 'gemini').has_key === false, 'The Gemini key should be removed');
+    });
+
+    await check('AI: Suggest tags asks the AI only once a provider is on, and saves nothing on the model until a chip is accepted', async () => {
+      await api('/api/tags', { method: 'POST', body: { name: 'gridfinity' } });
+      await api('/api/categories', { method: 'POST', body: { name: 'Organizers', color: '#123456' } });
+      const id = await makeModel('AI Bin <b>', [['part.stl', makeStl('ai-bin')]]);
+      const start = (await api(`/api/models/${id}`)).data;
+      const tagNames = m => m.tags.map(t => t.name).sort().join('|');
+      const off = await api(`/api/ai/models/${id}/suggestions`, { method: 'POST' });
+      assert(off.status === 409 && /No AI provider is turned on/.test(off.data.error), `Expected "none turned on", got ${off.status} ${JSON.stringify(off.data)}`);
+      assert(ollama.requests.length === 0, 'Nothing should be sent while no provider is on');
+
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' } } } });
+      const r = await api(`/api/ai/models/${id}/suggestions`, { method: 'POST' });
+      assert(r.status === 200, `Suggest failed (${r.status}): ${JSON.stringify(r.data)}`);
+      assert(JSON.stringify(r.data.tags) === JSON.stringify([{ name: 'gridfinity', existing: true }, { name: 'storage bin', existing: false }]), `Unexpected tags ${JSON.stringify(r.data.tags)}`);
+      assert(r.data.category && r.data.category.name === 'Organizers' && r.data.category.existing, `Unexpected category ${JSON.stringify(r.data.category)}`);
+      const sent = ollama.requests[ollama.requests.length - 1].body;
+      assert(sent.model === 'llava' && sent.messages[0].content.includes('AI Bin <b>') && sent.messages[0].content.includes('gridfinity'), 'The name and the existing tags should be in the question');
+      let model = await api(`/api/models/${id}`);
+      assert(tagNames(model.data) === tagNames(start) && model.data.category_id === start.category_id, 'Nothing should be saved on the model before a suggestion is accepted');
+      assert(!start.tags.some(t => t.name === 'gridfinity') && start.category_name !== 'Organizers', `The test model should not start with the suggested tag or category: ${JSON.stringify(start.tags)} ${start.category_name}`);
+
+      const acc = await api(`/api/ai/models/${id}/suggestions/accept`, { method: 'POST', body: { tag: 'gridfinity' } });
+      assert(acc.status === 200 && acc.data.tags.map(t => t.name).join() === 'storage bin', `Accepted tag should leave the list: ${JSON.stringify(acc.data)}`);
+      const ign = await api(`/api/ai/models/${id}/suggestions/ignore`, { method: 'POST', body: { tag: 'storage bin' } });
+      assert(ign.status === 200 && ign.data.tags.length === 0 && ign.data.category, `Ignored tag should leave the list: ${JSON.stringify(ign.data)}`);
+      await api(`/api/ai/models/${id}/suggestions/accept`, { method: 'POST', body: { category: 'organizers' } });
+      model = await api(`/api/models/${id}`);
+      assert(tagNames(model.data) === [...start.tags.map(t => t.name), 'gridfinity'].sort().join('|'), `Expected only the accepted tag to be added, got ${JSON.stringify(model.data.tags)}`);
+      assert(model.data.category_name === 'Organizers', `Expected the accepted category, got ${model.data.category_name}`);
+      const tags = await api('/api/tags');
+      assert(!tags.data.some(t => t.name === 'storage bin'), 'An ignored tag should not be made');
+      const after = await api(`/api/ai/models/${id}/suggestions`);
+      assert(after.data.status === null, 'Once every suggestion is accepted or ignored, none are kept');
+    });
+
+    await check('AI: only those who may change a model can ask for, accept or read its suggestions', async () => {
+      const id = await makeModel('AI Admin Only');
+      for (const [method, url, body] of [['GET', `/api/ai/models/${id}/suggestions`], ['POST', `/api/ai/models/${id}/suggestions`], ['POST', `/api/ai/models/${id}/suggestions/accept`, { tag: 'x' }]]) {
+        const r = await asUploader(url, { method, body });
+        assert(r.status === 403, `${method} ${url} as another user should be 403, got ${r.status}`);
+      }
+      const st = await asUploader('/api/ai/status');
+      assert(st.status === 200 && st.data.available === true && Object.keys(st.data).length === 2, `Status should only say whether AI is on: ${JSON.stringify(st.data)}`);
+    });
+
+    await check('AI: when every provider fails, one message says why each failed, and no key is in it or in the logs', async () => {
+      const dead = await closedPort();
+      await api('/api/ai/settings', { method: 'PUT', body: { order: ['ollama', 'gemini', 'groq', 'openrouter'], providers: { ollama: { url: `http://127.0.0.1:${dead}` }, groq: { enabled: true, api_key: SECRET } } } });
+      // Groq would be called over the internet: this checks the message before any call, with no key.
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { groq: { remove_key: true } } } });
+      const id = await makeModel('AI Fail');
+      const r = await api(`/api/ai/models/${id}/suggestions`, { method: 'POST' });
+      assert(r.status === 502, `Expected 502, got ${r.status}`);
+      assert(r.data.error === `No AI provider could suggest tags. Ollama: not running at 127.0.0.1:${dead}. Groq: no API key.`, `Unexpected message: ${r.data.error}`);
+      const view = await api(`/api/ai/models/${id}/suggestions`);
+      assert(view.data.status === 'failed' && view.data.error === r.data.error, 'The model page should show why it failed');
+      assert(!server.logs().includes(SECRET), 'An API key was written to the server log');
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { url: ollama.url }, groq: { enabled: false } } } });
+    });
+
+    await check('AI: "Suggest tags for new uploads" keeps suggestions for new models once they have a picture, and never applies them', async () => {
+      answer = { tags: ['auto tag'], category: 'Organizers' };
+      const before = await makeModel('AI Before Setting', [['a.stl', makeStl('ai-before')], ['cover.png', TINY_PNG]]);
+      assert((await api(`/api/ai/models/${before}/suggestions`)).data.status === null, 'With the setting off, a new model gets no suggestions');
+
+      await api('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: true } });
+      const calls = ollama.requests.length;
+      const withPic = await makeModel('AI With Picture', [['b.stl', makeStl('ai-with-pic')], ['cover.png', TINY_PNG]]);
+      const ready = await waitFor(async () => { const v = await api(`/api/ai/models/${withPic}/suggestions`); return v.data.status === 'ready' && v.data; }, 'suggestions of the model with a picture');
+      assert(ready.tags.map(t => t.name).join() === 'auto tag', `Unexpected suggestions ${JSON.stringify(ready)}`);
+      const sent = ollama.requests[ollama.requests.length - 1].body;
+      assert(ollama.requests.length === calls + 1 && Array.isArray(sent.messages[0].images) && sent.messages[0].images[0] === TINY_PNG.toString('base64'), 'The model\'s picture should be sent');
+      const m = await api(`/api/models/${withPic}`);
+      assert(!m.data.tags.some(t => t.name === 'auto tag') && m.data.category_name !== 'Organizers', 'Suggestions for a new upload must not be applied by themselves');
+
+      // Only a 3D file: it waits for the picture the browser makes.
+      const noPic = await makeModel('AI No Picture', [['c.stl', makeStl('ai-no-pic')]]);
+      await new Promise(r => setTimeout(r, 300));
+      assert((await api(`/api/ai/models/${noPic}/suggestions`)).data.status === 'waiting', 'A new model without a picture should wait for it');
+      const form = new FormData();
+      form.append('thumbnail', new Blob([TINY_PNG], { type: 'image/png' }), 'snap.png');
+      const th = await api(`/api/models/${noPic}/thumbnail`, { method: 'POST', body: form });
+      assert(th.status === 200, `Thumbnail upload failed: ${JSON.stringify(th.data)}`);
+      await waitFor(async () => (await api(`/api/ai/models/${noPic}/suggestions`)).data.status === 'ready', 'suggestions after the picture');
+      await api('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: false, providers: { ollama: { enabled: false } } } });
+    });
+
+    await check('AI settings: a saved key is shown only masked, can be replaced and removed, and is never sent back in full', async () => {
+      const SHORT = 'gsk_short1';
+      let r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: SECRET }, groq: { api_key: SHORT } } } });
+      assert(r.status === 200, `Saving keys failed: ${JSON.stringify(r.data)}`);
+      const gem = () => r.data.providers.find(p => p.id === 'gemini');
+      const grq = () => r.data.providers.find(p => p.id === 'groq');
+      assert(gem().has_key && gem().key_hint === '\u2022'.repeat(8) + SECRET.slice(-4), `Expected the masked Gemini key, got ${gem().key_hint}`);
+      assert(grq().has_key && grq().key_hint === '\u2022'.repeat(8), `A short key should show no characters, got ${grq().key_hint}`);
+      r = await api('/api/ai/settings');
+      assert(!JSON.stringify(r.data).includes(SECRET) && !JSON.stringify(r.data).includes(SHORT), 'A key was sent back');
+      // An empty key field keeps the saved key.
+      r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: '', enabled: false } } } });
+      assert(gem().key_hint.endsWith(SECRET.slice(-4)), 'An empty key field should keep the saved key');
+      r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: 'AIzaREPLACED_KEY_000000wxyz' } } } });
+      assert(gem().key_hint.endsWith('wxyz'), `The key should be replaced, got ${gem().key_hint}`);
+      r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { remove_key: true }, groq: { remove_key: true } } } });
+      assert(!gem().has_key && !grq().has_key && gem().key_hint === undefined, `Keys should be removed: ${JSON.stringify(r.data)}`);
+    });
+
+    await check('AI settings: Test tries the form\'s values without saving them, sends nothing from the library, and gives one message for every provider', async () => {
+      const dead = await closedPort();
+      const before = (await api('/api/ai/settings')).data;
+      const calls = ollama.requests.length;
+      let r = await api('/api/ai/test', { method: 'POST', body: { only: 'ollama', providers: { ollama: { enabled: false, url: ollama.url, model: 'llava-test' } } } });
+      assert(r.status === 200 && r.data.ok === true && r.data.label === 'Ollama' && r.data.tags.length > 0, `Ollama test should work: ${JSON.stringify(r.data)}`);
+      assert(ollama.requests.length === calls + 1, 'The test should ask Ollama once');
+      const sent = ollama.requests[ollama.requests.length - 1].body;
+      assert(sent.model === 'llava-test' && sent.messages[0].content.includes('Test cube'), 'The test should use the model in the form and the made-up name');
+      assert(!/AI Bin|AI Fail|gridfinity|Organizers/.test(sent.messages[0].content), 'The test should send nothing from the library');
+      assert(Array.isArray(sent.messages[0].images) && sent.messages[0].images[0] === fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'logo-icon-64.png')).toString('base64'), 'The test should send the LayerLoft logo');
+      const after = (await api('/api/ai/settings')).data;
+      assert(JSON.stringify(after) === JSON.stringify(before), `Testing should not save anything: ${JSON.stringify(after)}`);
+
+      r = await api('/api/ai/test', { method: 'POST', body: { only: 'ollama', providers: { ollama: { url: `http://127.0.0.1:${dead}` } } } });
+      assert(r.status === 200 && r.data.ok === false && r.data.failures.length === 1 && r.data.failures[0].reason === `not running at 127.0.0.1:${dead}`, `Expected Ollama to fail: ${JSON.stringify(r.data)}`);
+
+      // Every provider in the form's order; Groq has no key, so nothing goes over the internet.
+      r = await api('/api/ai/test', { method: 'POST', body: { order: ['groq', 'ollama', 'gemini', 'openrouter'], providers: { groq: { enabled: true }, ollama: { enabled: true, url: `http://127.0.0.1:${dead}` }, gemini: { enabled: false }, openrouter: { enabled: false } } } });
+      assert(r.data.ok === false && r.data.message === `No AI provider could suggest tags. Groq: no API key. Ollama: not running at 127.0.0.1:${dead}.`, `Unexpected combined message: ${r.data.message}`);
+      r = await api('/api/ai/test', { method: 'POST', body: { order: ['groq', 'ollama'], providers: { groq: { enabled: true }, ollama: { enabled: true, url: ollama.url } } } });
+      assert(r.data.ok === true && r.data.label === 'Ollama' && r.data.message === 'Groq: no API key.', `Ollama should answer after Groq fails: ${JSON.stringify(r.data)}`);
+      r = await api('/api/ai/test', { method: 'POST', body: { providers: { ollama: { enabled: false }, gemini: { enabled: false }, groq: { enabled: false }, openrouter: { enabled: false } } } });
+      assert(r.data.ok === false && /No AI provider is turned on/.test(r.data.message), `Expected "none turned on": ${JSON.stringify(r.data)}`);
+
+      for (const [body, re] of [[{ only: 'paidai' }, /Unknown/], [{ only: 'openrouter', providers: { openrouter: { model: 'openai/gpt-4o' } } }, /free models/], [{ only: 'groq', providers: { groq: { api_key: 'two words' } } }, /API key/]]) {
+        const bad = await api('/api/ai/test', { method: 'POST', body });
+        assert(bad.status === 400 && re.test(bad.data.error), `Expected 400 ${re} for ${JSON.stringify(body)}, got ${bad.status} ${JSON.stringify(bad.data)}`);
+      }
+      assert((await asUploader('/api/ai/test', { method: 'POST', body: { only: 'ollama' } })).status === 403, 'A non-admin should not run AI tests');
+      assert(ollama.requests.length === calls + 2, 'Only the two working Ollama tests should reach Ollama');
+    });
+
+    await check('AI settings: keys stay out of the logs, the backup a non-admin can get, and meta.json', async () => {
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: SECRET } } } });
+      const dead = await closedPort();
+      await api('/api/ai/test', { method: 'POST', body: { providers: { ollama: { enabled: true, url: `http://127.0.0.1:${dead}` } } } });
+      const id = await makeModel('AI Meta', [['m.stl', makeStl('ai-meta')]]);
+      const logs = await api('/api/system/logs');
+      assert(logs.status === 200 && !JSON.stringify(logs.data).includes(SECRET), 'An API key is in the system logs');
+      assert(!server.logs().includes(SECRET), 'An API key was written to the server log');
+      const backup = await asUploader('/api/system/backup');
+      assert(backup.status === 403, `A non-admin should not download the backup, got ${backup.status}`);
+      const meta = await api(`/api/store/models/${id}/meta`);
+      assert(meta.status === 200, `Could not read meta.json (${meta.status}): ${JSON.stringify(meta.data)}`);
+      const metaText = JSON.stringify(meta.data);
+      assert(!metaText.includes(SECRET) && !/ai_|api_key/i.test(metaText), `meta.json holds AI settings: ${metaText}`);
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { remove_key: true } } } });
+    });
+
+  } catch (e) {
+    fail('AI: server tests', e);
+  } finally {
+    await server.stop();
+    await ollama.close();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 (async () => {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
@@ -4765,8 +5871,11 @@ async function runE2ETests() {
   await runMigrationTests();
   await runHashLibraryTests();
   await runStoreOnlyTests();
+  await runAiTests();
   await runE2ETests();
+  await runModelSiteTests();
   await runUpdateScriptTests();
+  await runSmartCollectionTests();
   const elapsed = ((Date.now() - start) / 1000).toFixed(2);
 
   console.log(`\n\x1b[1mSummary:\x1b[0m \x1b[32m${passed} passed\x1b[0m, \x1b[31m${failed} failed\x1b[0m (${elapsed}s)`);

@@ -62,6 +62,11 @@ router.post('/import', authenticate, requireUploader, upload.array('files', 200)
       source: { kind: 'upload', names: files.map(f => f.relPath) }
     });
 
+    if (result.status === 'imported') {
+      // AI tag suggestions for new uploads (#60): only kept for the model page.
+      const aiSuggestions = require('../utils/aiSuggestions');
+      if (aiSuggestions.noteNewModel(result.modelId)) aiSuggestions.suggestWhenReady(result.modelId);
+    }
     res.status(result.status === 'imported' ? 201 : 200).json({
       status: result.status,
       model_id: result.modelId,

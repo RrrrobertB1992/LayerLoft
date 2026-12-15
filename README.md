@@ -12,6 +12,9 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- ✨ **Smart collections:** a collection can fill itself from rules, such as "tag contains benchy" or "added in the last 30 days", with a live count while you build them. **Save search as smart collection** on the Models page turns a search into one. See [Smart collections](#smart-collections).
+- 🏷️ **AI tag suggestions:** **Suggest tags** on a model's page asks an AI to look at its picture and suggest tags and a category, which you accept or ignore. Off until an admin sets up a free provider (Ollama on your own computer, or the free tiers of Gemini, Groq or OpenRouter) in **Settings > AI**. See [AI tag suggestions](#ai-tag-suggestions).
+- 🔗 **Add from link:** paste a Thingiverse link in the New Model dialog to add that model with its files, pictures, tags, creator and license. Off until an admin saves a free Thingiverse App Token in **Settings > Model Sites**. See [Add from link](#add-from-link-thingiverse).
 - 📁 **Folders button:** the Models page has a **Folders** button next to Grid and List, and every sort, size included, now works on the folders.
 - 🗂️ **Collection buttons:** collections can be searched, sorted, selected and deleted together, and a collection's page has buttons to add, take out or copy models, edit it and download it as a ZIP.
 - 🔒 **Package updates:** `npm audit` reports no known vulnerabilities any more, and `multer` is now 2.x. LayerLoft needs Node.js 20 or newer from 4.0.0 on.
@@ -163,9 +166,23 @@ Every way of adding a model puts it in the store:
 - **New Model** with files, or **Upload** on a model's page. If the main file is already in the store under another model, LayerLoft opens that model instead, adds the files it didn't have yet, keeps the tags you typed, and removes the empty new model.
 - **Send from a slicer** (`/api/upload-slicer`). The file becomes a model named after the file. Sending the same file again finds the model it is already in. A file that isn't a model or G-code (a `.txt`, a picture) is refused.
 - **Import Folder** for a folder or USB drive, described below.
-- Files you download from sites such as Printables or Thingiverse: upload the downloaded files or ZIP with **New Model**. LayerLoft can't download from a link yet.
+- **Add from link** in the New Model dialog, for a Thingiverse link, described below. For Printables, MakerWorld and other sites, upload the downloaded files or ZIP with **New Model**.
 
 Files are copied into a staging folder and only take their place in the store once every file is complete. If a copy fails (a full disk, a file that changed while it was read), the model is left exactly as it was and the upload reports the error. Temporary upload files are removed either way.
+
+### Add from link (Thingiverse)
+
+Paste a Thingiverse link (`https://www.thingiverse.com/thing:12345`, with or without `https://`, `www.` or a tab such as `/files` after it) in the **Add from link** box at the top of the New Model dialog. LayerLoft gets the thing's name, description, printing instructions, creator, license, tags, pictures and files through Thingiverse's official API, and adds them like an upload: the files go into the store, the thing's main picture becomes the model's picture, the tags are added, and **Source** links to the thing's page. A category picked in the dialog is used; otherwise the sorting rules choose one.
+
+- It is off until an admin turns it on. Create a free app at [thingiverse.com/apps/create](https://www.thingiverse.com/apps/create) (you accept Thingiverse's API terms there), copy its **App Token**, and in **Settings, Model Sites** tick **Turn on Add from link for Thingiverse**, paste the token and save. Nothing is sent to Thingiverse until it is on and a token is saved.
+- The token is kept on the server in `data/model-sites.json`, readable only by the user LayerLoft runs as. It is never shown again, sent to the browser or written to the log, and it is not in the database or its backups: save it again after moving to a new server. **Remove token** deletes it.
+- Admins, uploaders and users can add from a link, like uploads; viewers can't.
+- Only the file types an upload takes are added. Others (such as `.skp`) are skipped, and LayerLoft says which ones. Each file may be up to 500 MB, and all of a thing's files together up to 2 GB.
+- Private, unpublished and removed things, and files that Thingiverse only gives to signed-in people, can't be added, and LayerLoft says so. A thing that is already in the library opens that model instead of adding it twice.
+- Models added this way keep their creator's name, license and a link to their page. Follow each model's license.
+- Printables and MakerWorld links aren't supported yet.
+
+For tests, `THINGIVERSE_API_URL` points LayerLoft at a stand-in for Thingiverse's API (the tests use `tests/e2e/support/thingiverse-mock.js`). Leave it unset to use `https://api.thingiverse.com`.
 
 ### The old library folder
 
@@ -204,6 +221,24 @@ Every model that goes into the store gets a category and tags from keyword rules
 
 The built-in rules are a generic starting point for common 3D-print categories (miniatures, terrain, tabletop, storage, tools, printer parts, electronics, household, decor, toys and more). Refine them for your own collection.
 
+### AI tag suggestions
+
+LayerLoft can ask an AI that looks at pictures for tags and a category for a model. It is off until an admin turns a provider on, and only free providers are offered: **Ollama** on your own computer (nothing leaves it), or the free tiers of **Google Gemini**, **Groq** and **OpenRouter** (OpenRouter's free models only, whose names end in `:free`). The server makes the calls, so API keys never reach the browser.
+
+- **Suggest tags** on a model's page sends the model's picture, name and description to the first provider that is turned on. If it fails (not running, no answer, daily limit reached, bad key), the next one is tried. When none works, one message says why each failed.
+- The AI is asked for tags only, preferring tags you already have, and one category, preferring your categories. The suggestions show as chips: accept one with ✓ or ignore it with ✕. Nothing is saved on the model until you accept it.
+- Select several models on the Models page and press **Suggest tags** to get suggestions for each of them, one after another.
+- **Settings > AI > Suggest tags for new uploads** (off by default): new uploads get suggestions once they have a picture, ready on their page. They are never added by themselves.
+- Free online providers may use what is sent to them (pictures, names, descriptions) to train their models. Ollama keeps everything on your computer.
+- An admin sets the providers up in **Settings > AI**: turn each one on or off, drag them (or use the arrows) into the order they are tried in, set the Ollama address and the model each one uses, and paste the API keys. Keys are saved on the server, shown only masked (the last 4 characters at most), and can be replaced or removed; they are never sent back in full and never written to the logs. **Test** tries one provider with what is in the form, and **Try them in order** tries every provider that is on and shows the one message for all of them. A test sends only a made-up name and the LayerLoft logo.
+
+Setting up a provider (all free, none needs a payment method):
+
+- **Ollama**: install it from [ollama.com](https://ollama.com) on the computer that runs LayerLoft (or one it can reach), then get a model that can look at pictures, for example `ollama pull llava` or `ollama pull qwen2.5vl`. The address is usually `http://localhost:11434`.
+- **Google Gemini**: get a free API key in [Google AI Studio](https://aistudio.google.com/apikey). Use a key from a project without billing: a key from a Google Cloud project with billing turned on can be charged.
+- **Groq**: get a free API key at [console.groq.com](https://console.groq.com/keys).
+- **OpenRouter**: get a free API key at [openrouter.ai](https://openrouter.ai/settings/keys). Only free models, whose names end in `:free`, can be used.
+
 ### Folders view
 
 The **Folders** page shows the store as **LayerLoft Library**: one folder per category, and inside it one folder per model, named after the model. Hash folders are never shown. Models without a category are under **No category**. **New Model** inside a category folder gives the new model that category. Folders on disk are not shown.
@@ -216,6 +251,18 @@ The **Folders** page shows the store as **LayerLoft Library**: one folder per ca
 - Bulk tag and bulk category work on library folders too, and update `meta.json`.
 - Moving or deleting single files inside a stored model is not offered. Edit the model instead.
 - Nothing on the Folders page creates, moves, renames or deletes anything on disk outside the store.
+
+### Smart collections
+
+A smart collection fills itself from rules instead of from models added by hand. Pick **Smart** under **Kind** when you make a collection, then add rules: a field, a test and a value, such as **Tag** name contains `benchy` or **Date added** is in the last 30 days. Models that match **all** of the rules need every rule to match; **any** needs one. The form shows how many models match while you build the rules.
+
+- Rules can use the category, tags, creator, license, file type, file size, date added, the account that uploaded it, custom fields, whether it has been printed, and the same search text as the Models page.
+- The models are worked out each time the collection is opened, listed or downloaded as a ZIP, so a new model that matches shows up by itself. A smart collection shows a lightning icon in the sidebar and on its card.
+- Models can't be added to or taken out of a smart collection by hand; change its rules instead. A smart collection stays smart, and a normal one stays normal.
+- **Save search as smart collection** on the Models page turns the current search and filters into a smart collection.
+- A smart collection follows the same visibility and owner rules as a normal one, and only lists models the person looking at it may open.
+- The MCP server lists a smart collection's models too. It has no account, so it lists them as a guest would see them.
+- Smart collections only read the library: they never change, move or delete any file.
 
 ### Rebuild the database from the store
 
@@ -259,6 +306,7 @@ When a new version changes the database, it upgrades the file in `data/` by itse
 - **100% Local & Self-Hosted:** Everything lives on your own storage in a lightweight SQLite database. No mandatory cloud accounts, no third-party trackers, no telemetry.
 - **Strict Path Confinement:** LayerLoft only writes to its own store, `data/uploads` and the database. It never changes, moves or deletes your own files: folders you import from and an old `LIBRARY_PATH` are only read. File reads stay inside the store, `data/uploads` and `LIBRARY_PATH` — no directory escaping.
 - **Brute-Force Protection:** Rate limiting on logins and sensitive actions. Malicious IPs are temporarily blocked and can be inspected or unblocked from admin settings.
+- **Outside services only when you turn them on:** AI tag suggestions and Add from link send nothing anywhere until an admin turns them on and saves a key or token. Keys and tokens stay on the server and are never sent to the browser or written to the logs.
 - **Session Tokens & Safe Queries:** Parameterized database queries and securely generated session secrets keep your vault private.
 
 ---

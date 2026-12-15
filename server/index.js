@@ -37,10 +37,12 @@ const modelsRoutes = require('./routes/models');
 const { router: filesRoutes, uploadSlicerHandler } = require('./routes/files');
 const projectsRoutes = require('./routes/projects');
 const browseRoutes = require('./routes/browse');
+const modelSitesRoutes = require('./routes/modelSites');
 const taxonomyRoutes = require('./routes/taxonomy');
 const settingsRoutes = require('./routes/settings');
 const mcpRoutes = require('./routes/mcp');
 const storeRoutes = require('./routes/store');
+const aiRoutes = require('./routes/ai');
 
 const app = express();
 
@@ -180,10 +182,12 @@ app.use('/api/files', filesRoutes);
 app.post('/api/upload-slicer', uploadSlicerHandler); // Legacy / direct slicer upload hook
 app.use('/api/projects', projectsRoutes);
 app.use('/api/browse', browseRoutes);
+app.use('/api/model-sites', modelSitesRoutes);
 app.use('/api', taxonomyRoutes);
 app.use('/api', settingsRoutes);
 app.use('/api/mcp', mcpRoutes);
 app.use('/api/store', storeRoutes);
+app.use('/api/ai', aiRoutes);
 
 // ─── SPA Fallback & Global Error Handler ───────────────────────────────────
 

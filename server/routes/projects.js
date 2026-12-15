@@ -8,18 +8,76 @@ const { UPLOADS_DIR } = require('../config');
 const { authenticate } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { getFileUrl, getThumbUrl, mtlFilesForObj, upAxisOf } = require('../utils/modelHelpers');
+const { SmartRulesError, validateSmartRules, smartCollectionWhere, storedSmartRules, isSmartCollection } = require('../utils/smartRules');
 
 // Only a collection's owner and admins may change which models are in it.
 // Answers the request itself and returns null when the user may not.
 function editableProject(req, res) {
-  const project = get('SELECT id, user_id, visibility FROM projects WHERE id=?', [Number(req.params.id)]);
+  const project = get('SELECT id, user_id, visibility, smart_rules FROM projects WHERE id=?', [Number(req.params.id)]);
   if (!project) { res.status(404).json({ error: 'Collection not found' }); return null; }
   if (req.user.role !== 'admin' && project.user_id !== req.user.id) {
     res.status(403).json({ error: 'Only the owner of this collection or an admin can change it' });
     return null;
   }
+  // A smart collection's models come from its rules (#53), so none are added or taken out by hand.
+  if (isSmartCollection(project)) {
+    res.status(400).json({ error: "This is a smart collection: its models come from its rules, so models can't be added to it or removed from it by hand. Edit its rules instead." });
+    return null;
+  }
   return project;
 }
+
+// ─── Smart collections (#53) ──────────────────────────────────────────────────
+
+// Which models (`models m`) a smart collection holds for this viewer, as { where, params }.
+// Worked out each time it is asked for, so the collection is always up to date. Rules
+// that no longer check out find nothing.
+function smartModelsWhere(project, viewer) {
+  const checked = storedSmartRules(project);
+  if (!checked) return { where: '0', params: [] };
+  return smartCollectionWhere(checked, viewer);
+}
+
+function countSmartModels(checked, viewer) {
+  const { where, params } = smartCollectionWhere(checked, viewer);
+  return get(`SELECT COUNT(m.id) AS total FROM models m WHERE ${where}`, params).total;
+}
+
+// What the API answers for a collection's smart rules: the rules, or null for a normal collection.
+function describeSmart(project) {
+  const smart = isSmartCollection(project);
+  project.is_smart = smart;
+  project.smart_rules = smart ? storedSmartRules(project) : null;
+  // Stored rules that no longer check out show no models, and say so.
+  if (smart && !project.smart_rules) project.smart_rules_error = 'The rules of this smart collection are not valid any more. Edit them to fix it.';
+  return project;
+}
+
+// Reads smart_rules from a request body: undefined when it isn't there, null for none,
+// or the checked rules. Answers the request itself (400) and returns false when they are wrong.
+function smartRulesFromBody(req, res) {
+  if (!Object.prototype.hasOwnProperty.call(req.body || {}, 'smart_rules')) return undefined;
+  const raw = req.body.smart_rules;
+  if (raw === null || raw === '') return null;
+  try {
+    return validateSmartRules(raw);
+  } catch (e) {
+    if (e instanceof SmartRulesError) { res.status(400).json({ error: e.message }); return false; }
+    throw e;
+  }
+}
+
+// ─── POST /api/projects/smart-preview ─────────────────────────────────────────
+// How many models the rules of a smart collection would hold for this user, for the
+// live count in the rule builder. Nothing is saved.
+router.post('/smart-preview', authenticate, (req, res) => {
+  try {
+    const checked = smartRulesFromBody(req, res);
+    if (checked === false) return;
+    if (!checked) return res.status(400).json({ error: 'A smart collection needs at least one rule' });
+    res.json({ count: countSmartModels(checked, req.user) });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to count the matching models' }); }
+});
 
 // ─── GET /api/projects ────────────────────────────────────────────────────────
 router.get('/', authenticate, (req, res) => {
@@ -57,6 +115,15 @@ router.get('/', authenticate, (req, res) => {
       projects.forEach(p => {
         p.sample_thumbnails = samplesByProject[p.id] || [];
       });
+
+      // A smart collection's count and pictures come from its rules (#53), as this user sees them.
+      projects.filter(isSmartCollection).forEach(p => {
+        const { where, params } = smartModelsWhere(p, req.user);
+        p.model_count = get(`SELECT COUNT(m.id) AS total FROM models m WHERE ${where}`, params).total;
+        const withPictures = all(`SELECT m.thumbnail, m.library_path FROM models m WHERE ${where} AND m.thumbnail IS NOT NULL AND m.thumbnail != '' ORDER BY m.updated_at DESC, m.id DESC LIMIT 8`, params);
+        p.sample_thumbnails = withPictures.map(t => getThumbUrl(t.thumbnail, t.library_path)).filter(Boolean).slice(0, 4);
+      });
+      projects.forEach(describeSmart);
     }
 
     res.json(projects);
@@ -71,6 +138,18 @@ router.get('/:id', authenticate, (req, res) => {
     if (project.visibility === 'private' && req.user.role !== 'admin' && project.user_id !== req.user.id) {
       return res.status(403).json({ error: 'Forbidden: Private project' });
     }
+    // A smart collection (#53) holds the models its rules find right now, that this user may open.
+ const smart = isSmartCollection(project) ? smartModelsWhere(project, req.user) : null;
+    const modelSource = smart
+      ? `FROM models m
+      LEFT JOIN categories c ON m.category_id=c.id
+      WHERE ${smart.where}
+      ORDER BY m.updated_at DESC, m.id DESC`
+      : `FROM models m 
+      JOIN project_models pm ON m.id=pm.model_id 
+      LEFT JOIN categories c ON m.category_id=c.id 
+      WHERE pm.project_id=?`;
+    describeSmart(project);
     project.models = all(`
       SELECT m.*, c.name as category_name, c.color as category_color,
       (SELECT COUNT(*) FROM files WHERE model_id=m.id) as file_count,
@@ -98,10 +177,7 @@ router.get('/:id', authenticate, (req, res) => {
       (SELECT filename FROM files WHERE model_id=m.id AND file_type='obj' ORDER BY uploaded_at DESC LIMIT 1) as obj_file,
       (SELECT library_path FROM files WHERE model_id=m.id AND file_type='obj' ORDER BY uploaded_at DESC LIMIT 1) as obj_library_path,
       (SELECT id FROM files WHERE model_id=m.id AND file_type='obj' ORDER BY uploaded_at DESC LIMIT 1) as obj_file_id
-      FROM models m 
-      JOIN project_models pm ON m.id=pm.model_id 
-      LEFT JOIN categories c ON m.category_id=c.id 
-      WHERE pm.project_id=?`, [project.id]);
+      ${modelSource}`, smart ? smart.params : [project.id]);
 
     project.models = project.models.map(m => {
       let stl_url = null;
@@ -165,8 +241,11 @@ router.post('/', authenticate, (req, res) => {
     const { name, description, visibility } = req.body;
     if (!name) return res.status(400).json({ error: 'Name is required' });
     const vis = visibility === 'private' ? 'private' : 'public';
-    const r = run('INSERT INTO projects (name, description, user_id, visibility) VALUES (?, ?, ?, ?)', [name, description||'', req.user.id, vis]);
-    res.status(201).json({ id: r.lastId, name, description, visibility: vis });
+    // Smart collections (#53) are made with their rules; a normal one has none.
+    const smart = smartRulesFromBody(req, res);
+    if (smart === false) return;
+    const r = run('INSERT INTO projects (name, description, user_id, visibility, smart_rules) VALUES (?, ?, ?, ?, ?)', [name, description||'', req.user.id, vis, smart ? JSON.stringify(smart) : null]);
+    res.status(201).json({ id: r.lastId, name, description, visibility: vis, is_smart: !!smart, smart_rules: smart || null });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to create project' }); }
 });
 
@@ -182,8 +261,18 @@ router.put('/:id', authenticate, (req, res) => {
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
     const vis = visibility === 'private' ? 'private' : (visibility || project.visibility || 'public');
 
+    // A smart collection's rules can be changed, but a collection stays the kind it was made as (#53).
+    const smart = smartRulesFromBody(req, res);
+    if (smart === false) return;
+    if (smart !== undefined && !!smart !== isSmartCollection(project)) {
+      return res.status(400).json({ error: isSmartCollection(project)
+        ? 'A smart collection keeps its rules. Make a normal collection to add models by hand.'
+        : 'A normal collection can\'t be turned into a smart collection. Make a new smart collection instead.' });
+    }
+
     run('UPDATE projects SET name=?, description=?, visibility=? WHERE id=?', [name.trim(), description !== undefined ? description : project.description, vis, id]);
-    res.json(get('SELECT * FROM projects WHERE id=?', [id]));
+    if (smart) run('UPDATE projects SET smart_rules=? WHERE id=?', [JSON.stringify(smart), id]);
+    res.json(describeSmart(get('SELECT * FROM projects WHERE id=?', [id])));
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Failed to update project' });
@@ -306,7 +395,11 @@ router.get('/:id/download', authenticate, heavyLimiter, (req, res) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
-    const models = all(`
+    // A smart collection (#53) downloads the models its rules find now, that this user may open.
+    const smart = isSmartCollection(project) ? smartModelsWhere(project, req.user) : null;
+    const models = smart
+      ? all(`SELECT m.id, m.name FROM models m WHERE ${smart.where}`, smart.params)
+      : all(`
       SELECT m.id, m.name
       FROM models m
       JOIN project_models pm ON m.id = pm.model_id
