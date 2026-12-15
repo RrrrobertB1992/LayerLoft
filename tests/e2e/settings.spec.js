@@ -72,7 +72,10 @@ test('adding and deleting tags, materials and printers stays on their tab', asyn
 });
 
 test('Database Backup downloads a ZIP with the database', async ({ page }) => {
+  // System & Storage points to the Backup & Data Protection tab (#55), where the backup now is.
   await page.goto('/#/settings?tab=system');
+  await page.locator('#settings-content').getByRole('button', { name: 'Open Backup & Data Protection' }).click();
+  await expect(page.locator('.settings-nav-btn.active')).toHaveAttribute('data-tab', 'backup');
   const link = page.locator('a[href="/api/system/backup"]');
   await expect(link).toBeVisible();
   const downloadPromise = page.waitForEvent('download');

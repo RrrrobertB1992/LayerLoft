@@ -75,6 +75,28 @@ const API = {
   testSMTP(data) { return this.request('/api/settings/smtp/test', { method: 'POST', body: JSON.stringify(data) }); },
   testOidcDiscovery(issuer_url) { return this.request('/api/settings/oidc/test', { method: 'POST', body: JSON.stringify({ issuer_url }) }); },
   getViewMode() { return this.request('/api/settings/view-mode'); },
+  // Backup & Data Protection (#54, #55, #56)
+  getBackups() { return this.request('/api/system/backups'); },
+  saveBackupSettings(data) { return this.request('/api/system/backups/settings', { method: 'PUT', body: JSON.stringify(data) }); },
+  backupNow() { return this.request('/api/system/backups', { method: 'POST' }); },
+  restoreSavedBackup(name, mode) {
+    return this.request(`/api/system/backups/${encodeURIComponent(name)}/restore`, { method: 'POST', body: JSON.stringify({ mode }) });
+  },
+  deleteSavedBackup(name) { return this.request(`/api/system/backups/${encodeURIComponent(name)}`, { method: 'DELETE' }); },
+  async infoImport(formData) {
+    const res = await fetch('/api/system/info-import', {
+      method: 'POST',
+      headers: { 'x-csrf-token': localStorage.getItem('pv_csrf_token') || '' },
+      credentials: 'same-origin',
+      body: formData
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to read the info file');
+    }
+    return res.json();
+  },
+
   async restoreBackup(formData) {
     const res = await fetch('/api/system/restore', {
       method: 'POST',
