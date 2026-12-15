@@ -13,7 +13,7 @@
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
 - 🧊 **More 3D file types:** AMF, GLB and glTF (with its `.bin` and texture files), and PLY models (meshes and point clouds) open in the 3D viewer and get grid pictures, with their own colors. STEP models now get grid pictures too.
-
+- 📱 **Open it from your phone anywhere:** the README now explains how to reach LayerLoft from your phone, at home or away, through Tailscale, with an address that doesn't change. See [Phone and remote access](#phone-and-remote-access).
 - 🎨 **A logo of its own:** LayerLoft's new logo, a printer nozzle printing an L in a hexagon, replaces the GyroidVault key in the menu, the browser tab and the home screen icon.
 - 🛡️ **Private collections and roles hold everywhere:** a model only in someone else's private collection no longer shows on the Dashboard or in Folders, and its files follow the model page's rule. A change of role, or a deleted account, counts at once for logins and API keys, and viewers can make a read-only API key for the MCP server.
 - 🔑 **The MCP server needs an API key:** AI tools that connect over HTTP (the SSE or JSON-RPC endpoint) now send a LayerLoft API key, made under **Profile > API & Integrations**, and see and change only what that account may. See **Settings > MCP** for the setup.
