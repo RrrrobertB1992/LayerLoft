@@ -100,3 +100,26 @@ test('Clear Logs stays on the Maintenance & Logs tab', async ({ page }) => {
   await expect(content.locator('#system-logs-list')).toContainText('No logs available');
   expectNoBrowserErrors(page);
 });
+
+// The MCP server needs an account (#103): the MCP tab says how to add an API key,
+// Test Connection works with the page's own login, and a call without one is refused.
+test('the MCP tab asks for an API key, and only a logged-in caller gets an answer', async ({ page, playwright }) => {
+  await page.goto('/#/settings?tab=mcp');
+  const content = page.locator('#settings-content');
+  await expect(content.locator('#mcp-api-key-note')).toContainText('An API key is needed');
+  await expect(content.locator('#mcp-api-key-note').getByRole('link', { name: 'Profile > API & Integrations' })).toHaveAttribute('href', '#/profile');
+  await expect(content.locator('#mcp-json-sse')).toContainText('Bearer YOUR_LAYERLOFT_API_KEY');
+
+  await content.getByRole('button', { name: 'Test Connection (Ping)' }).click();
+  await expect(content.locator('#mcp-test-status')).toContainText('MCP Server Connection Successful');
+
+  // Without a login or an API key, the MCP server answers nothing and changes nothing.
+  const anonymous = await playwright.request.newContext({ baseURL: page.url().split('#')[0] });
+  try {
+    const res = await anonymous.post('/api/mcp', { data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_collections', arguments: {} } } });
+    expect(res.status()).toBe(401);
+  } finally {
+    await anonymous.dispose();
+  }
+  expectNoBrowserErrors(page);
+});
