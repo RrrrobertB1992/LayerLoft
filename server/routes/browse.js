@@ -173,9 +173,9 @@ router.post('/bulk-category', authenticate, (req, res) => {
 router.get('/', authenticate, (req, res) => {
   try {
     const reqPath = req.query.path || '';
-    if (!reqPath) return res.json(storeBrowse.list(storeBrowse.ROOT));
+    if (!reqPath) return res.json(storeBrowse.list(storeBrowse.ROOT, req.user));
     if (!isStorePath(reqPath)) return res.status(404).json({ error: NOT_IN_LIBRARY });
-    res.json(storeBrowse.list(reqPath));
+    res.json(storeBrowse.list(reqPath, req.user));
   } catch (e) {
     sendBrowseError(res, e, 'Failed to browse library');
   }
@@ -184,7 +184,7 @@ router.get('/', authenticate, (req, res) => {
 // ─── GET /api/browse/tree ────────────────────────────────────────────────────
 router.get('/tree', authenticate, (req, res) => {
   try {
-    res.json(storeBrowse.storeModelCount() > 0 ? [storeBrowse.tree()] : []);
+    res.json(storeBrowse.storeModelCount(req.user) > 0 ? [storeBrowse.tree(req.user)] : []);
   } catch (e) {
     sendBrowseError(res, e, 'Failed to load folder tree');
   }
@@ -195,7 +195,7 @@ router.get('/search', authenticate, (req, res) => {
   try {
     const q = (req.query.q || '').toLowerCase();
     if (!q) return res.json({ folders: [], files: [] });
-    res.json({ folders: storeBrowse.search(q), files: [] });
+    res.json({ folders: storeBrowse.search(q, req.user), files: [] });
   } catch (e) {
     sendBrowseError(res, e, 'Failed to search library');
   }

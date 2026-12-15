@@ -6,7 +6,6 @@ const helmet = require('helmet');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const multer = require('multer');
-const jwt = require('jsonwebtoken');
 
 // Centralized configuration and logging
 const { PORT, UPLOADS_DIR, LIBRARY_PATH, STORE_PATH } = require('./config');
@@ -24,7 +23,7 @@ process.on('unhandledRejection', (reason, promise) => {
 const { initDatabase, get, saveDb } = require('./database');
 const serverLock = require('./utils/serverLock');
 const { setUploadsDir } = require('./middleware/upload');
-const { getJwtSecret } = require('./middleware/auth');
+const { userFromToken } = require('./middleware/auth');
 const { apiLimiter } = require('./middleware/rateLimit');
 const { getSettingBool } = require('./utils/modelHelpers');
 
@@ -105,12 +104,14 @@ app.use((req, res, next) => {
     token = req.headers.authorization.split(' ')[1];
   }
   if (token) {
+    // The account as it is now (#118): a deleted account's token counts as no login.
+    let user = null;
     try {
-      req.user = jwt.verify(token, getJwtSecret());
-    } catch (e) {
-      if (getSettingBool('require_login_to_view')) {
-        return res.status(401).json({ error: 'Private instance - invalid token' });
-      }
+      user = userFromToken(token);
+    } catch (e) { /* invalid or expired */ }
+    if (user) req.user = user;
+    else if (getSettingBool('require_login_to_view')) {
+      return res.status(401).json({ error: 'Private instance - invalid token' });
     }
   } else if (getSettingBool('require_login_to_view')) {
     return res.status(401).json({ error: 'Private instance - login required' });

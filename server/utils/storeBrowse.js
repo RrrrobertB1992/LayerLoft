@@ -13,6 +13,7 @@ const fs = require('fs');
 const { get, all, run } = require('../database');
 const { getThumbUrl, getFileUrl, deleteModelInternal } = require('./modelHelpers');
 const store = require('./store');
+const { viewableModelCondition } = require('./modelFilters');
 
 const ROOT = '@store';
 const NONE = '@none';
@@ -75,6 +76,14 @@ function parse(p) {
   return { kind: 'file', category, model, fileName: parts.slice(3).join('/') };
 }
 
+// The models an account may see here: the same rule as the Models page, so a model
+// only in someone else's private collection is left out (#111). Gives an extra
+// " AND ..." for a query on models m, or nothing for an admin.
+function viewable(user) {
+  const c = viewableModelCondition(user);
+  return c ? { sql: ` AND ${c.sql}`, params: c.params } : { sql: '', params: [] };
+}
+
 function categoryWhere(category) {
   return category.none ? 'category_id IS NULL' : 'category_id = ?';
 }
@@ -86,16 +95,17 @@ function modelThumb(m) {
   return m.thumbnail ? getThumbUrl(m.thumbnail, m.library_path) : null;
 }
 
-function categoryFolder(category, count) {
+function categoryFolder(category, count, user) {
   const seg = category.none ? NONE : segment(category.name);
+  const vis = viewable(user);
   const thumbs = all(
-    `SELECT thumbnail, library_path FROM models WHERE content_hash IS NOT NULL AND ${categoryWhere(category)} AND thumbnail IS NOT NULL ORDER BY updated_at DESC LIMIT 4`,
-    categoryArgs(category)
+    `SELECT m.thumbnail, m.library_path FROM models m WHERE m.content_hash IS NOT NULL AND m.${categoryWhere(category)} AND m.thumbnail IS NOT NULL${vis.sql} ORDER BY m.updated_at DESC LIMIT 4`,
+    [...categoryArgs(category), ...vis.params]
   ).map(modelThumb).filter(Boolean);
   const totals = get(
-    `SELECT COALESCE(SUM(${MODEL_SIZE}),0) AS size, MAX(created_at) AS created_at, MAX(updated_at) AS updated_at, COALESCE(SUM(${MODEL_PRINTS}),0) AS print_count
-     FROM models m WHERE content_hash IS NOT NULL AND ${categoryWhere(category)}`,
-    categoryArgs(category)
+    `SELECT COALESCE(SUM(${MODEL_SIZE}),0) AS size, MAX(m.created_at) AS created_at, MAX(m.updated_at) AS updated_at, COALESCE(SUM(${MODEL_PRINTS}),0) AS print_count
+     FROM models m WHERE m.content_hash IS NOT NULL AND m.${categoryWhere(category)}${vis.sql}`,
+    [...categoryArgs(category), ...vis.params]
   );
   return {
     name: category.none ? NONE_NAME : category.name,
@@ -155,33 +165,42 @@ function fileEntry(f, folderPath) {
 }
 
 /** The categories that hold stored models, as folders. */
-function categoryFolders() {
-  const rows = all(`SELECT category_id, COUNT(*) AS c FROM models WHERE content_hash IS NOT NULL GROUP BY category_id`);
+function categoryFolders(user) {
+  const vis = viewable(user);
+  const rows = all(`SELECT m.category_id, COUNT(*) AS c FROM models m WHERE m.content_hash IS NOT NULL${vis.sql} GROUP BY m.category_id`, vis.params);
   const out = [];
   for (const r of rows) {
-    if (r.category_id == null) { out.push(categoryFolder({ none: true }, r.c)); continue; }
+    if (r.category_id == null) { out.push(categoryFolder({ none: true }, r.c, user)); continue; }
     const cat = get('SELECT id, name FROM categories WHERE id = ?', [r.category_id]);
-    out.push(categoryFolder(cat || { none: true }, r.c));
+    out.push(categoryFolder(cat || { none: true }, r.c, user));
   }
   // Empty categories too, so a new one made here shows up and can take models.
   for (const c of all('SELECT id, name FROM categories ORDER BY name')) {
-    if (!out.some(f => f.path === `${ROOT}/${segment(c.name)}`)) out.push(categoryFolder(c, 0));
+    if (!out.some(f => f.path === `${ROOT}/${segment(c.name)}`)) out.push(categoryFolder(c, 0, user));
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function storeModelCount() {
-  return get('SELECT COUNT(*) AS c FROM models WHERE content_hash IS NOT NULL').c;
+function storeModelCount(user) {
+  const vis = viewable(user);
+  return get(`SELECT COUNT(*) AS c FROM models m WHERE m.content_hash IS NOT NULL${vis.sql}`, vis.params).c;
 }
 
 /** The root folder card that leads into the library. */
-function rootFolder() {
-  const thumbs = all('SELECT thumbnail, library_path FROM models WHERE content_hash IS NOT NULL AND thumbnail IS NOT NULL ORDER BY updated_at DESC LIMIT 4')
+function rootFolder(user) {
+  const vis = viewable(user);
+  const thumbs = all(`SELECT m.thumbnail, m.library_path FROM models m WHERE m.content_hash IS NOT NULL AND m.thumbnail IS NOT NULL${vis.sql} ORDER BY m.updated_at DESC LIMIT 4`, vis.params)
     .map(modelThumb).filter(Boolean);
-  return { name: ROOT_NAME, path: ROOT, itemCount: storeModelCount(), thumbnails: thumbs, model_id: null, virtual: 'root' };
+  return { name: ROOT_NAME, path: ROOT, itemCount: storeModelCount(user), thumbnails: thumbs, model_id: null, virtual: 'root' };
 }
 
-function list(p) {
+/** Whether the account may see this model here. */
+function canSee(user, modelId) {
+  const vis = viewable(user);
+  return !!get(`SELECT 1 AS ok FROM models m WHERE m.id = ?${vis.sql}`, [modelId, ...vis.params]);
+}
+
+function list(p, user) {
   const target = parse(p);
   let folders = [];
   let files = [];
@@ -190,13 +209,15 @@ function list(p) {
   if (target.kind === 'root') {
     currentPath = ROOT;
     parentPath = '';
-    folders = categoryFolders();
+    folders = categoryFolders(user);
   } else if (target.kind === 'category') {
     currentPath = `${ROOT}/${categorySegment(target.category.none ? null : target.category)}`;
     parentPath = ROOT;
-    const models = all(`SELECT * FROM models WHERE content_hash IS NOT NULL AND ${categoryWhere(target.category)} ORDER BY name COLLATE NOCASE`, categoryArgs(target.category));
+    const vis = viewable(user);
+    const models = all(`SELECT m.* FROM models m WHERE m.content_hash IS NOT NULL AND m.${categoryWhere(target.category)}${vis.sql} ORDER BY m.name COLLATE NOCASE`, [...categoryArgs(target.category), ...vis.params]);
     folders = models.map(m => modelFolder(m, currentPath));
   } else if (target.kind === 'model') {
+    if (!canSee(user, target.model.id)) throw new BrowseError(403, 'Access denied to private model');
     currentPath = `${ROOT}/${categorySegment(target.category.none ? null : target.category)}/${modelSegment(target.model)}`;
     parentPath = currentPath.slice(0, currentPath.lastIndexOf('/'));
     const rows = all('SELECT * FROM files WHERE model_id = ? AND (is_archive_entry IS NULL OR is_archive_entry = 0) ORDER BY original_name', [target.model.id]);
@@ -207,11 +228,11 @@ function list(p) {
   return { currentPath, parentPath, folders, files, model_id: target.model ? target.model.id : null, virtual: true };
 }
 
-function tree() {
+function tree(user) {
   return {
     name: ROOT_NAME,
     path: ROOT,
-    children: categoryFolders().map(f => ({ name: f.name, path: f.path, children: [] }))
+    children: categoryFolders(user).map(f => ({ name: f.name, path: f.path, children: [] }))
   };
 }
 
@@ -301,15 +322,16 @@ function remove(p) {
 }
 
 /** Stored models whose name, description, category or tags match, as folders. */
-function search(q) {
+function search(q, user) {
   const like = `%${String(q || '').toLowerCase()}%`;
+  const vis = viewable(user);
   const rows = all(`
     SELECT m.* FROM models m
     WHERE m.content_hash IS NOT NULL AND (
       LOWER(m.name) LIKE ? OR LOWER(m.description) LIKE ?
       OR m.category_id IN (SELECT id FROM categories WHERE LOWER(name) LIKE ?)
       OR m.id IN (SELECT mt.model_id FROM model_tags mt JOIN tags t ON mt.tag_id = t.id WHERE LOWER(t.name) LIKE ?)
-    ) ORDER BY m.name COLLATE NOCASE LIMIT 500`, [like, like, like, like]);
+    )${vis.sql} ORDER BY m.name COLLATE NOCASE LIMIT 500`, [like, like, like, like, ...vis.params]);
   return rows.map(m => {
     const p = modelPath(m);
     return modelFolder(m, p.slice(0, p.lastIndexOf('/')));

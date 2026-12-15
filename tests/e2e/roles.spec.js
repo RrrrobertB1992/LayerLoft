@@ -4,7 +4,7 @@ const { test, expect, expectNoBrowserErrors, preparePage, toasts, modal, api, cr
 
 const VIEWER = { username: 'e2e-viewer', email: 'viewer@example.test', password: 'ViewerPass456' };
 
-test('an invited account made a viewer can look at models but not change them', async ({ page, browser }) => {
+test('an invited account made a viewer can look at models but not change them', async ({ page, browser, playwright }) => {
   // The admin adds a model and a collection, and invites the new account.
   await page.goto('/#/dashboard');
   const modelId = await createModel(page, { name: 'E2E Viewer Can See', files: ['cube.stl'], variant: 'viewer' });
@@ -14,9 +14,12 @@ test('an invited account made a viewer can look at models but not change them', 
   expect(invite.status).toBe(200);
   expect(invite.body.token).toBeTruthy();
 
-  // The invited person registers with the invite link, in a browser of their own.
-  const guestContext = await browser.newContext({ baseURL: BASE_URL, acceptDownloads: true });
+  // The invited person registers with the invite link, in a browser of their own. A new
+  // context gets the admin's login from the config unless it's given an empty one (#115).
+  const guestContext = await browser.newContext({ baseURL: BASE_URL, acceptDownloads: true, storageState: { cookies: [], origins: [] } });
   const guest = await preparePage(await guestContext.newPage());
+  // Nobody is logged in there yet.
+  expect((await api(guest, 'GET', '/api/auth/me')).status).toBe(401);
   await guest.goto(`/#/register?token=${invite.body.token}`);
   const dialog = modal(guest);
   await expect(dialog.locator('#modal-title')).toHaveText('Register');
@@ -80,6 +83,21 @@ test('an invited account made a viewer can look at models but not change them', 
   // Settings is for admins only.
   await guest.goto('/#/settings');
   await expect(toasts(guest)).toContainText('Admin access required');
+
+  // A viewer can make an API key for the MCP server (#114); it only reads.
+  await guest.goto('/#/profile');
+  await guest.locator('.tab-btn[data-tab="api"]').click();
+  await guest.getByRole('button', { name: 'Generate New API Key' }).click();
+  await expect(toasts(guest)).toContainText('API Key generated successfully');
+  const viewerKey = (await guest.locator('#api-key-result').textContent()).trim();
+  expect(viewerKey.length).toBeGreaterThan(20);
+  const keyOnly = await playwright.request.newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { Authorization: `Bearer ${viewerKey}` } });
+  try {
+    expect((await keyOnly.get('/api/auth/me')).status()).toBe(200);
+    expect((await keyOnly.post('/api/models', { data: { name: 'Viewer key model' } })).status()).toBe(403);
+  } finally {
+    await keyOnly.dispose();
+  }
 
   // And the server turns away changes, whatever the page shows.
   expect((await api(guest, 'POST', '/api/projects', { name: 'Not allowed' })).status).toBe(403);

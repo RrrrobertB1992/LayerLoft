@@ -11,6 +11,16 @@ const { heavyLimiter } = require('../middleware/rateLimit');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny } = require('../middleware/security');
 const { getSettingBool, getZipEntryBuffer, removeOwnUpload, upAxisOf, clearSnapshotThumbnail } = require('../utils/modelHelpers');
+const { viewableModelCondition } = require('../utils/modelFilters');
+
+// A model's files follow the same rule as the model page (#113): a model only in
+// private collections is for admins, the owner of one of those collections and the
+// model's owner; a model that is also in a public collection is for everyone.
+function canSeeModel(user, modelId) {
+  const c = viewableModelCondition(user);
+  if (!c) return true;
+  return !!get(`SELECT 1 AS ok FROM models m WHERE m.id = ? AND ${c.sql}`, [modelId, ...c.params]);
+}
 
 // ─── GET /api/files/:id/stream ────────────────────────────────────────────────
 router.get('/:id/stream', (req, res, next) => {
@@ -28,11 +38,8 @@ router.get('/:id/stream', (req, res, next) => {
         }
       } else {
         // Enforce privacy check: if model is in private project(s), ensure user is owner or admin
-        const privateProjects = all('SELECT p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="private"', [file.model_id]);
-        if (privateProjects.length > 0) {
-          if (!req.user || (req.user.role !== 'admin' && !privateProjects.some(p => p.user_id === req.user.id))) {
-            return res.status(403).json({ error: 'Access denied to private file' });
-          }
+        if (!canSeeModel(req.user, file.model_id)) {
+          return res.status(403).json({ error: 'Access denied to private file' });
         }
       }
 
@@ -109,11 +116,8 @@ function with3mfFile(req, res, label, read) {
     try {
       const file = get('SELECT * FROM files WHERE id=?', [Number(req.params.id)]);
       if (!file || file.file_type !== '3mf') return res.status(404).json({ error: '3MF file not found' });
-      const privateProjects = all('SELECT p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="private"', [file.model_id]);
-      if (privateProjects.length > 0) {
-        if (!req.user || (req.user.role !== 'admin' && !privateProjects.some(p => p.user_id === req.user.id))) {
-          return res.status(403).json({ error: 'Access denied to private file' });
-        }
+      if (!canSeeModel(req.user, file.model_id)) {
+        return res.status(403).json({ error: 'Access denied to private file' });
       }
       read(file);
     } catch (e) {
@@ -179,11 +183,8 @@ router.get('/:id/download/:filename?', heavyLimiter, (req, res, next) => {
           return res.status(403).json({ error: 'Invalid or expired share link' });
         }
       } else {
-        const privateProjects = all('SELECT p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="private"', [file.model_id]);
-        if (privateProjects.length > 0) {
-          if (!req.user || (req.user.role !== 'admin' && !privateProjects.some(p => p.user_id === req.user.id))) {
-            return res.status(403).json({ error: 'Access denied to private file' });
-          }
+        if (!canSeeModel(req.user, file.model_id)) {
+          return res.status(403).json({ error: 'Access denied to private file' });
         }
       }
 
@@ -239,11 +240,8 @@ router.get('/:id/3mf/:filename?', heavyLimiter, (req, res) => {
           return res.status(403).json({ error: 'Invalid or expired share link' });
         }
       } else {
-        const privateProjects = all('SELECT p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="private"', [file.model_id]);
-        if (privateProjects.length > 0) {
-          if (!req.user || (req.user.role !== 'admin' && !privateProjects.some(p => p.user_id === req.user.id))) {
-            return res.status(403).json({ error: 'Access denied to private file' });
-          }
+        if (!canSeeModel(req.user, file.model_id)) {
+          return res.status(403).json({ error: 'Access denied to private file' });
         }
       }
 
@@ -378,6 +376,7 @@ router.post('/:id/send-to-printer', authenticate, async (req, res) => {
     
     const file = get('SELECT f.*, m.user_id as model_owner FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
     if (!file) return res.status(404).json({ error: 'File not found' });
+    if (!canSeeModel(req.user, file.model_id)) return res.status(403).json({ error: 'Access denied to private file' });
     
     const settings = get("SELECT value FROM system_settings WHERE key='printers'");
     if (!settings || !settings.value) return res.status(400).json({ error: 'No printers configured' });

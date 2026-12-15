@@ -2520,7 +2520,7 @@ const UI = {
 
         <!-- API key needed (#103) -->
         <div id="mcp-api-key-note" style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius-md); padding: 14px 16px; margin-bottom: 24px; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5;">
-          <strong style="color: var(--text-primary);">An API key is needed.</strong> The SSE and JSON-RPC endpoints answer only with a LayerLoft API key, sent as <code>Authorization: Bearer &lt;key&gt;</code>. Make one under <a href="#/profile" style="color: var(--accent-cyan);">Profile &gt; API &amp; Integrations</a>. The AI tool then sees and changes only what that account may: private collections stay private, and only a model's owner or an admin can change it. The stdio server runs on the LayerLoft computer itself and reads the database directly, so it needs no key and has full access.
+          <strong style="color: var(--text-primary);">An API key is needed.</strong> The SSE and JSON-RPC endpoints answer only with a LayerLoft API key, sent as <code>Authorization: Bearer &lt;key&gt;</code>. Make one under <a href="#/profile" style="color: var(--accent-cyan);">Profile &gt; API &amp; Integrations</a>. The AI tool then sees and changes only what that account may: private collections stay private, and only a model's owner or an admin can change it. A viewer account's key can search and read but changes nothing. The stdio server runs on the LayerLoft computer itself and reads the database directly, so it needs no key and has full access.
         </div>
 
         <!-- 1. Connection Endpoints -->

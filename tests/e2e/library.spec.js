@@ -117,9 +117,9 @@ test('a slow dashboard does not draw over the page opened after it', async ({ pa
   expectNoBrowserErrors(page);
 });
 
-// A model that is only in a private collection is not on the Models page for anyone
-// who can't open it (#104), and its search finds nothing.
-test('the Models page leaves out a model that is only in a private collection for a guest', async ({ page, browser }) => {
+// A model that is only in a private collection is not on the Models page or the
+// Dashboard for anyone who can't open it (#104, #110), and its search finds nothing.
+test('the Models page and the Dashboard leave out a model that is only in a private collection for a guest', async ({ page, browser }) => {
   await page.goto('/#/dashboard');
   const shown = await api(page, 'POST', '/api/models', { name: 'E2E Public Pot' });
   const hidden = await api(page, 'POST', '/api/models', { name: 'E2E Private Pot' });
@@ -141,6 +141,12 @@ test('the Models page leaves out a model that is only in a private collection fo
     await guest.goto('/#/models');
     await expect(guest.locator(`#models-grid .model-card[data-model-id="${shown.body.id}"]`)).toBeVisible();
     await expect(guest.locator(`#models-grid .model-card[data-model-id="${hidden.body.id}"]`)).toHaveCount(0);
+
+    // The Dashboard's recent models leave it out too (#110).
+    await guest.goto('/#/dashboard');
+    const recent = guest.locator('.activity-item');
+    await expect(recent.filter({ hasText: 'E2E Public Pot' })).toHaveCount(1);
+    await expect(recent.filter({ hasText: 'E2E Private Pot' })).toHaveCount(0);
     expectNoBrowserErrors(guest);
   } finally {
     await guestContext.close();

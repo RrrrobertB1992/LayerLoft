@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🛡️ **Private collections and roles hold everywhere:** a model only in someone else's private collection no longer shows on the Dashboard or in Folders, and its files follow the model page's rule. A change of role, or a deleted account, counts at once for logins and API keys, and viewers can make a read-only API key for the MCP server.
 - 🔑 **The MCP server needs an API key:** AI tools that connect over HTTP (the SSE or JSON-RPC endpoint) now send a LayerLoft API key, made under **Profile > API & Integrations**, and see and change only what that account may. See **Settings > MCP** for the setup.
 - ✨ **Smart collections:** a collection can fill itself from rules, such as "tag contains benchy" or "added in the last 30 days", with a live count while you build them. **Save search as smart collection** on the Models page turns a search into one. See [Smart collections](#smart-collections).
 - 🏷️ **AI tag suggestions:** **Suggest tags** on a model's page asks an AI to look at its picture and suggest tags and a category, which you accept or ignore. Off until an admin sets up a free provider (Ollama on your own computer, or the free tiers of Gemini, Groq or OpenRouter) in **Settings > AI**. See [AI tag suggestions](#ai-tag-suggestions).

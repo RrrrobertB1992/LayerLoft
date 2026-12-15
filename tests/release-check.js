@@ -3349,6 +3349,15 @@ async function runSmartCollectionTests() {
       const adminEdit = result(await withKey(keys.admin, tool(16, 'update_model', { model_id: made['Alice Shared Vase'], print_tips: 'Vase mode, 0.6 nozzle' })));
       assert(adminEdit.success === true, `The admin should change any model, got ${JSON.stringify(adminEdit)}`);
       assert((await as('alice', `/api/models/${made['Alice Shared Vase']}`)).data.print_tips === 'Vase mode, 0.6 nozzle', 'update_model should save the print tips');
+      // A model in the store gets the change in its meta.json too, so a rebuild keeps it (#112).
+      const benchyBefore = (await as('admin', `/api/models/${made['Smart Benchy']}`)).data;
+      assert(benchyBefore.content_hash && benchyBefore.library_path, 'Smart Benchy should be in the store');
+      const storeEdit = result(await withKey(keys.admin, tool(30, 'update_model', { model_id: made['Smart Benchy'], print_tips: 'Brim on' })));
+      assert(storeEdit.success === true, `The admin's update_model on Smart Benchy failed: ${JSON.stringify(storeEdit)}`);
+      const benchyMeta = JSON.parse(fs.readFileSync(path.join(benchyBefore.library_path, 'meta.json'), 'utf8'));
+      assert(benchyMeta.printTips === 'Brim on', `meta.json should have the new print tips, got ${JSON.stringify(benchyMeta.printTips)}`);
+      const benchyAfter = (await as('admin', `/api/models/${made['Smart Benchy']}`)).data;
+      assert(benchyAfter.updated_at && benchyAfter.updated_at >= benchyBefore.updated_at, 'update_model should set updated_at');
 
       // A viewer may read but not change anything; the role counts as it is now, not as when the key was made.
       const bobId = (await as('admin', '/api/users')).data.find(u => u.username === 'smart_bob').id;
@@ -3359,6 +3368,75 @@ async function runSmartCollectionTests() {
       const viewerEdit = result(await withKey(keys.bob, tool(18, 'update_model', { model_id: bobOwn, name: 'Viewer Edit' })));
       assert(/Viewer accounts cannot change/.test(viewerEdit.error || ''), `A viewer should not change models, got ${JSON.stringify(viewerEdit)}`);
       await as('admin', `/api/users/${bobId}/role`, { method: 'PUT', body: { role: 'uploader' } });
+    });
+
+    await check('Viewers: a viewer can make an API key that only reads, and change their own profile (#114)', async () => {
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: 'smart_vic', email: 'smart_vic@test.local', password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register smart_vic failed: ${reg.status} ${JSON.stringify(reg.data)}`);
+      const vicId = (await as('admin', '/api/users')).data.find(u => u.username === 'smart_vic').id;
+      assert((await as('admin', `/api/users/${vicId}/role`, { method: 'PUT', body: { role: 'viewer' } })).status === 200, 'Making Vic a viewer failed');
+      sessions.vic = await loginSession(base, 'smart_vic', 'Password123!');
+
+      // An API key, with the viewer role in it.
+      const made = await as('vic', '/api/auth/api-key', { method: 'POST' });
+      assert(made.status === 200 && made.data.api_key, `A viewer should get an API key, got ${made.status} ${JSON.stringify(made.data)}`);
+      const key = made.data.api_key;
+      const call = async (body) => {
+        const r = await fetch(`${base}/api/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+        return { status: r.status, data: await r.json().catch(() => ({})) };
+      };
+      const content = r => { try { return JSON.parse(r.data.result.content[0].text); } catch (e) { return { error: r.data.error ? r.data.error.message : JSON.stringify(r.data) }; } };
+      const search = await call({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_models', arguments: { query: 'Benchy' } } });
+      assert(search.status === 200 && !content(search).error, `The viewer's key should search through MCP, got ${search.status} ${JSON.stringify(search.data).slice(0, 200)}`);
+      const edit = await call({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'update_model', arguments: { model_id: 1, name: 'Viewer Was Here' } } });
+      assert(/Viewer accounts cannot change/.test(content(edit).error || JSON.stringify(edit.data)), `The viewer's key should not change models, got ${JSON.stringify(edit.data).slice(0, 200)}`);
+      // On the rest of the API the key reads but changes nothing.
+      const restRead = await fetch(`${base}/api/models?limit=5`, { headers: { Authorization: `Bearer ${key}` } });
+      assert(restRead.status === 200, `The viewer's key should read models, got ${restRead.status}`);
+      const restWrite = await fetch(`${base}/api/models`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify({ name: 'Viewer Model' }) });
+      assert(restWrite.status === 403, `The viewer's key should not add a model, got ${restWrite.status}`);
+      assert((await as('vic', '/api/projects', { method: 'POST', body: { name: 'Vic Collection' } })).status === 403, 'A viewer still makes no collections');
+
+      // Their own profile is theirs to change (the exception never matched inside the router).
+      const profile = await as('vic', '/api/auth/profile', { method: 'PUT', body: { email: 'vic.new@test.local' } });
+      assert(profile.status === 200, `A viewer should change their own profile, got ${profile.status} ${JSON.stringify(profile.data)}`);
+      const me = (await as('admin', '/api/users')).data.find(u => u.id === vicId);
+      assert(me.email === 'vic.new@test.local' && me.role === 'viewer', `The profile change should save and keep the viewer role, got ${JSON.stringify(me)}`);
+    });
+
+    await check('Logins and API keys: the account\'s current role counts, and a deleted account\'s stop working (#118)', async () => {
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: 'smart_temp', email: 'smart_temp@test.local', password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register smart_temp failed: ${reg.status} ${JSON.stringify(reg.data)}`);
+      const tempId = (await as('admin', '/api/users')).data.find(u => u.username === 'smart_temp').id;
+      assert((await as('admin', `/api/users/${tempId}/role`, { method: 'PUT', body: { role: 'admin' } })).status === 200, 'Making smart_temp an admin failed');
+      sessions.temp = await loginSession(base, 'smart_temp', 'Password123!');
+      const key = (await as('temp', '/api/auth/api-key', { method: 'POST' })).data.api_key;
+      assert(key, 'smart_temp should get an API key');
+      const withKey = (endpoint, opts = {}) => fetch(`${base}${endpoint}`, { method: opts.method || 'GET', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: opts.body ? JSON.stringify(opts.body) : undefined }).then(r => r.status);
+      assert((await withKey('/api/users')) === 200, 'An admin\'s key should list the users');
+      assert((await as('temp', '/api/users')).status === 200, 'An admin\'s login should list the users');
+
+      // Made a viewer: the same key and login can't do an admin's or an uploader's work any more.
+      assert((await as('admin', `/api/users/${tempId}/role`, { method: 'PUT', body: { role: 'viewer' } })).status === 200, 'Making smart_temp a viewer failed');
+      assert((await withKey('/api/users')) === 403, 'The old admin key of a viewer should not list the users');
+      assert((await as('temp', '/api/users')).status === 403, 'The old login of a viewer should not list the users');
+      assert((await withKey('/api/projects', { method: 'POST', body: { name: 'Old Key Collection' } })) === 403, 'The old key of a viewer should not make a collection');
+      assert((await as('temp', '/api/models', { method: 'POST', body: { name: 'Old Login Model' } })).status === 403, 'The old login of a viewer should not add a model');
+      const me = await as('temp', '/api/auth/me');
+      assert(me.status === 200 && me.data.role === 'viewer', `The page should see the viewer role at once, got ${JSON.stringify(me.data)}`);
+      assert((await withKey('/api/models?limit=1')) === 200, 'A viewer\'s key still reads');
+
+      // Back to uploader: it can add a model again with the same key.
+      assert((await as('admin', `/api/users/${tempId}/role`, { method: 'PUT', body: { role: 'uploader' } })).status === 200, 'Making smart_temp an uploader failed');
+      assert((await withKey('/api/models', { method: 'POST', body: { name: 'Temp Key Model' } })) === 201, 'An uploader\'s key should add a model');
+
+      // Deleted: the key and the login stop working.
+      assert((await as('admin', `/api/users/${tempId}`, { method: 'DELETE' })).status === 200, 'Deleting smart_temp failed');
+      assert((await withKey('/api/auth/me')) === 401, 'A deleted account\'s key should be refused');
+      assert((await as('temp', '/api/auth/me')).status === 401, 'A deleted account\'s login should be refused');
+      assert((await withKey('/api/models', { method: 'POST', body: { name: 'Ghost Model' } })) === 401, 'A deleted account\'s key should add nothing');
+      // Everyone else carries on as before.
+      assert((await as('admin', '/api/users')).status === 200 && (await as('alice', '/api/auth/me')).data.username === 'smart_alice', 'Other accounts should be unaffected');
     });
 
     await check('Smart collections: viewers never see a model they could not open, in the collection, its count or its ZIP', async () => {
@@ -3424,6 +3502,105 @@ async function runSmartCollectionTests() {
         const byCollection = await as(who, `/api/models?project_id=${alicePrivateId}`);
         assert(byCollection.status === 200 && byCollection.data.models.some(m => m.id === secret), `${who} should list Alice's private collection, got ${byCollection.status}`);
       }
+    });
+
+    await check('Dashboard, Folders and file downloads follow the model page\'s rule for private collections (#110, #111, #113)', async () => {
+      const secret = made['Alice Secret Vase'];
+      const shared = made['Alice Shared Vase'];
+      // Give both vases a file, so they are in the library's store, and a print.
+      const fileOf = {};
+      for (const [name, id] of [['secret', secret], ['shared', shared]]) {
+        const form = new FormData();
+        form.append('files', new Blob([makeStl(`alice-${name}-vase`)]), `${name}-vase.stl`);
+        const up = await as('alice', `/api/models/${id}/files`, { method: 'POST', body: form });
+        assert(up.status === 201, `Upload to Alice's ${name} vase failed: ${up.status} ${JSON.stringify(up.data)}`);
+        fileOf[id] = (await as('alice', `/api/models/${id}`)).data.files[0].id;
+        const print = await as('alice', `/api/models/${id}/prints`, { method: 'POST', body: { successful: true } });
+        assert(print.status === 201, `Adding a print failed: ${print.status}`);
+      }
+      // Bob adds a model, and Alice puts it in her private collection only.
+      const bobBowl = await makeModel('bob', 'Bob Lent Bowl', ['bowl']);
+      const bowlForm = new FormData();
+      bowlForm.append('files', new Blob([makeStl('bob-bowl')]), 'bowl.stl');
+      assert((await as('bob', `/api/models/${bobBowl}/files`, { method: 'POST', body: bowlForm })).status === 201, 'Upload to Bob\'s bowl failed');
+      fileOf[bobBowl] = (await as('bob', `/api/models/${bobBowl}`)).data.files[0].id;
+      assert((await as('alice', `/api/projects/${alicePrivateId}/models`, { method: 'POST', body: { model_id: bobBowl } })).status === 200, 'Alice should be able to put Bob\'s bowl in her private collection');
+      // And a new model of Alice's, only in her private collection: the newest of all.
+      const newestSecret = await makeModel('alice', 'Alice Newest Secret', ['secret']);
+      assert((await as('alice', `/api/projects/${alicePrivateId}/models`, { method: 'POST', body: { model_id: newestSecret } })).status === 200, 'Alice should put her newest model in her private collection');
+
+      const fetchAs = (who, endpoint, opts) => who ? as(who, endpoint, opts) : sessionFetch(base, null, endpoint, opts);
+      // Who may open each model, by the model page; everything below must agree.
+      const opens = async (who, id) => (await fetchAs(who, `/api/models/${id}`)).status === 200;
+      const expected = { admin: [secret, shared, bobBowl], alice: [secret, shared, bobBowl], bob: [shared, bobBowl], null: [shared] };
+      for (const [who, ids] of Object.entries(expected)) {
+        const w = who === 'null' ? null : who;
+        for (const id of [secret, shared, bobBowl]) {
+          assert((await opens(w, id)) === ids.includes(id), `The model page for model ${id} should be ${ids.includes(id) ? 'open' : 'refused'} to ${w || 'a guest'}`);
+        }
+      }
+
+      for (const [who, ids] of Object.entries(expected)) {
+        const w = who === 'null' ? null : who;
+        const label = w || 'a guest';
+        // #110: the Dashboard's recent models and prints.
+        const stats = await fetchAs(w, '/api/stats');
+        assert(stats.status === 200, `Stats for ${label} failed: ${stats.status}`);
+        // Only the 5 newest are listed, so earlier checks' models can push older ones out:
+        // check that each one listed opens for this account, the private one is left out,
+        // and the newest (Bob's bowl, made just now) is there for everyone who may open it.
+        const recent = stats.data.recentModels.map(m => m.id);
+        for (const id of recent) {
+          assert(await opens(w, id), `Recent models for ${label} lists model ${id}, which ${label} can't open`);
+        }
+        for (const id of [secret, shared, bobBowl]) {
+          if (!ids.includes(id)) assert(!recent.includes(id), `Recent models for ${label}: model ${id} should be left out, got ${JSON.stringify(recent)}`);
+        }
+        assert(recent.includes(bobBowl) === ids.includes(bobBowl), `Recent models for ${label}: Bob's bowl, made just now, should be ${ids.includes(bobBowl) ? 'shown' : 'left out'}, got ${JSON.stringify(recent)}`);
+        const seesNewest = ['admin', 'alice'].includes(who);
+        assert(recent.includes(newestSecret) === seesNewest, `Recent models for ${label}: Alice's newest private model should be ${seesNewest ? 'shown' : 'left out'}, got ${JSON.stringify(recent)}`);
+        const printed = stats.data.recentPrints.map(p => p.model_id);
+        assert(printed.includes(secret) === ids.includes(secret) && printed.includes(shared), `Recent prints for ${label} should follow the same rule, got ${JSON.stringify(printed)}`);
+
+        // #113: downloading and streaming each model's file.
+        for (const id of [secret, shared, bobBowl]) {
+          const want = ids.includes(id) ? 200 : 403;
+          for (const kind of ['download', 'stream']) {
+            const r = await fetchAs(w, `/api/files/${fileOf[id]}/${kind}`, { raw: true });
+            assert(r.status === want, `${label}: ${kind} of model ${id}'s file should give ${want}, got ${r.status}`);
+          }
+        }
+
+        // #111: the Folders view (it needs a login, so not for a guest).
+        if (!w) {
+          assert((await fetchAs(null, '/api/browse/search?q=vase')).status === 401, 'The Folders view should need a login');
+          continue;
+        }
+        const search = await as(w, '/api/browse/search?q=' + encodeURIComponent('o')); // matches Vase and Bowl
+        const found = search.data.folders.map(f => f.model_id);
+        for (const id of [secret, shared, bobBowl]) {
+          assert(found.includes(id) === ids.includes(id), `Folders search for ${label}: model ${id} should be ${ids.includes(id) ? 'found' : 'left out'}, got ${JSON.stringify(found)}`);
+        }
+        const root = await as(w, '/api/browse?path=' + encodeURIComponent('@store'));
+        const counted = root.data.folders.reduce((n, f) => n + f.itemCount, 0);
+        const listed = [];
+        for (const folder of root.data.folders) {
+          const inside = await as(w, '/api/browse?path=' + encodeURIComponent(folder.path));
+          listed.push(...inside.data.folders.map(f => f.model_id));
+        }
+        assert(counted === listed.length, `Folder counts for ${label} should match the models listed: ${counted} vs ${listed.length}`);
+        for (const id of [secret, shared, bobBowl]) {
+          assert(listed.includes(id) === ids.includes(id), `Folders for ${label}: model ${id} should be ${ids.includes(id) ? 'listed' : 'left out'}`);
+        }
+        const tree = await as(w, '/api/browse/tree');
+        assert(tree.status === 200 && Array.isArray(tree.data), `The folder tree for ${label} failed: ${tree.status}`);
+      }
+      // Opening the private model's folder by its path is refused to Bob.
+      const adminHit = (await as('admin', '/api/browse/search?q=' + encodeURIComponent('Alice Secret Vase'))).data.folders.find(f => f.model_id === secret);
+      assert(adminHit, 'The admin should find Alice\'s private model in Folders');
+      assert((await as('alice', '/api/browse?path=' + encodeURIComponent(adminHit.path))).status === 200, 'Alice should open her model\'s folder');
+      const bobOpen = await as('bob', '/api/browse?path=' + encodeURIComponent(adminHit.path));
+      assert(bobOpen.status === 403, `Bob should not open the folder of Alice's private model, got ${bobOpen.status}`);
     });
 
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
