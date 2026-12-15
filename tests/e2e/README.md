@@ -34,6 +34,11 @@ Useful options: `npm run test:e2e -- --headed` shows the browser,
   each test can check a page loaded cleanly.
 - `auth.setup.js` makes the admin account and logs in once; the other tests
   reuse that login (LayerLoft allows 5 logins per 15 minutes from one address).
+- A test that needs someone who isn't logged in (a guest, or a new person who
+  registers) makes its own browser with
+  `browser.newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] } })`.
+  Without the empty `storageState`, a new context (and `playwright.request.newContext`)
+  gets the admin's login from the config.
 - `restore.spec.js` runs last, because restoring a backup rolls the database back.
 
 All tests share one LayerLoft, so they run one at a time.

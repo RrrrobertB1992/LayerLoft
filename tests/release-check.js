@@ -3349,6 +3349,15 @@ async function runSmartCollectionTests() {
       const adminEdit = result(await withKey(keys.admin, tool(16, 'update_model', { model_id: made['Alice Shared Vase'], print_tips: 'Vase mode, 0.6 nozzle' })));
       assert(adminEdit.success === true, `The admin should change any model, got ${JSON.stringify(adminEdit)}`);
       assert((await as('alice', `/api/models/${made['Alice Shared Vase']}`)).data.print_tips === 'Vase mode, 0.6 nozzle', 'update_model should save the print tips');
+      // A model in the store gets the change in its meta.json too, so a rebuild keeps it (#112).
+      const benchyBefore = (await as('admin', `/api/models/${made['Smart Benchy']}`)).data;
+      assert(benchyBefore.content_hash && benchyBefore.library_path, 'Smart Benchy should be in the store');
+      const storeEdit = result(await withKey(keys.admin, tool(30, 'update_model', { model_id: made['Smart Benchy'], print_tips: 'Brim on' })));
+      assert(storeEdit.success === true, `The admin's update_model on Smart Benchy failed: ${JSON.stringify(storeEdit)}`);
+      const benchyMeta = JSON.parse(fs.readFileSync(path.join(benchyBefore.library_path, 'meta.json'), 'utf8'));
+      assert(benchyMeta.printTips === 'Brim on', `meta.json should have the new print tips, got ${JSON.stringify(benchyMeta.printTips)}`);
+      const benchyAfter = (await as('admin', `/api/models/${made['Smart Benchy']}`)).data;
+      assert(benchyAfter.updated_at && benchyAfter.updated_at >= benchyBefore.updated_at, 'update_model should set updated_at');
 
       // A viewer may read but not change anything; the role counts as it is now, not as when the key was made.
       const bobId = (await as('admin', '/api/users')).data.find(u => u.username === 'smart_bob').id;
@@ -3359,6 +3368,40 @@ async function runSmartCollectionTests() {
       const viewerEdit = result(await withKey(keys.bob, tool(18, 'update_model', { model_id: bobOwn, name: 'Viewer Edit' })));
       assert(/Viewer accounts cannot change/.test(viewerEdit.error || ''), `A viewer should not change models, got ${JSON.stringify(viewerEdit)}`);
       await as('admin', `/api/users/${bobId}/role`, { method: 'PUT', body: { role: 'uploader' } });
+    });
+
+    await check('Viewers: a viewer can make an API key that only reads, and change their own profile (#114)', async () => {
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: 'smart_vic', email: 'smart_vic@test.local', password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register smart_vic failed: ${reg.status} ${JSON.stringify(reg.data)}`);
+      const vicId = (await as('admin', '/api/users')).data.find(u => u.username === 'smart_vic').id;
+      assert((await as('admin', `/api/users/${vicId}/role`, { method: 'PUT', body: { role: 'viewer' } })).status === 200, 'Making Vic a viewer failed');
+      sessions.vic = await loginSession(base, 'smart_vic', 'Password123!');
+
+      // An API key, with the viewer role in it.
+      const made = await as('vic', '/api/auth/api-key', { method: 'POST' });
+      assert(made.status === 200 && made.data.api_key, `A viewer should get an API key, got ${made.status} ${JSON.stringify(made.data)}`);
+      const key = made.data.api_key;
+      const call = async (body) => {
+        const r = await fetch(`${base}/api/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+        return { status: r.status, data: await r.json().catch(() => ({})) };
+      };
+      const content = r => { try { return JSON.parse(r.data.result.content[0].text); } catch (e) { return { error: r.data.error ? r.data.error.message : JSON.stringify(r.data) }; } };
+      const search = await call({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_models', arguments: { query: 'Benchy' } } });
+      assert(search.status === 200 && !content(search).error, `The viewer's key should search through MCP, got ${search.status} ${JSON.stringify(search.data).slice(0, 200)}`);
+      const edit = await call({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'update_model', arguments: { model_id: 1, name: 'Viewer Was Here' } } });
+      assert(/Viewer accounts cannot change/.test(content(edit).error || JSON.stringify(edit.data)), `The viewer's key should not change models, got ${JSON.stringify(edit.data).slice(0, 200)}`);
+      // On the rest of the API the key reads but changes nothing.
+      const restRead = await fetch(`${base}/api/models?limit=5`, { headers: { Authorization: `Bearer ${key}` } });
+      assert(restRead.status === 200, `The viewer's key should read models, got ${restRead.status}`);
+      const restWrite = await fetch(`${base}/api/models`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify({ name: 'Viewer Model' }) });
+      assert(restWrite.status === 403, `The viewer's key should not add a model, got ${restWrite.status}`);
+      assert((await as('vic', '/api/projects', { method: 'POST', body: { name: 'Vic Collection' } })).status === 403, 'A viewer still makes no collections');
+
+      // Their own profile is theirs to change (the exception never matched inside the router).
+      const profile = await as('vic', '/api/auth/profile', { method: 'PUT', body: { email: 'vic.new@test.local' } });
+      assert(profile.status === 200, `A viewer should change their own profile, got ${profile.status} ${JSON.stringify(profile.data)}`);
+      const me = (await as('admin', '/api/users')).data.find(u => u.id === vicId);
+      assert(me.email === 'vic.new@test.local' && me.role === 'viewer', `The profile change should save and keep the viewer role, got ${JSON.stringify(me)}`);
     });
 
     await check('Smart collections: viewers never see a model they could not open, in the collection, its count or its ZIP', async () => {

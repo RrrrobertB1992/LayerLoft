@@ -289,7 +289,7 @@ async function handleToolCall(name, args = {}, user = null) {
 
     case 'update_model': {
       const id = Number(args.model_id);
-      const model = get('SELECT id, user_id FROM models WHERE id = ?', [id]);
+      const model = get('SELECT id, user_id, content_hash FROM models WHERE id = ?', [id]);
       if (!model) throw new Error(`Model #${id} not found`);
       // The same rule as the model page's Edit (PUT /api/models/:id): admins, and the
       // account that added the model. Viewers change nothing.
@@ -316,6 +316,11 @@ async function handleToolCall(name, args = {}, user = null) {
           run('INSERT OR IGNORE INTO model_tags (model_id, tag_id) VALUES (?, ?)', [id, tag.id]);
         }
       }
+
+      // Saved like the model page's Edit: updated_at moves, and a model in the store gets
+      // its meta.json rewritten, so `npm run rebuild` keeps the change (#112).
+      run("UPDATE models SET updated_at=datetime('now') WHERE id=?", [id]);
+      if (model.content_hash) require('../utils/store').syncMetaFromDb(id);
 
       return {
         success: true,
