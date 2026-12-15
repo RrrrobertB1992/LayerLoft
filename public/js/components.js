@@ -65,6 +65,10 @@ const UI = {
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   },
 
+  // The 3D file types the viewer can show (the same list as Viewer.MODEL_TYPES in viewer.js).
+  MODEL_TYPES: ['stl', '3mf', 'step', 'obj', 'amf', 'gltf', 'ply'],
+  isModelType(type) { return this.MODEL_TYPES.includes(String(type || '').toLowerCase()); },
+
   fileTypeIcon(type) {
     const icons = {
       stl: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>',
@@ -74,7 +78,10 @@ const UI = {
       '3mf': '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>',
       step: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11.5 2.1-4.8 1.4c-.6.2-1 .6-1.1 1.2l-.7 4.2c-.1.5.1 1 .5 1.3l3.2 2.7c.4.3.9.4 1.4.2l4.8-1.4c.6-.2 1-.6 1.1-1.2l.7-4.2c.1-.5-.1-1-.5-1.3L12.9 2.3c-.4-.3-.9-.4-1.4-.2Z"></path><path d="M6 15v4a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path><path d="m12 11 4 3"></path><path d="m12 11-4 3"></path><path d="M12 11v6"></path></svg>',
       f3d: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><path d="M3.27 6.96L12 12.01l8.73-5.05"></path><path d="M12 22.08V12"></path></svg>',
-      obj: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>'
+      obj: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>',
+      amf: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>',
+      gltf: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>',
+      ply: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>'
     };
     const icon = icons[type] || `<span style="font-size:.65rem">${this.esc(String(type).toUpperCase().substring(0,3))}</span>`;
     return `<div class="file-icon ${this.esc(type)}">${icon}</div>`;
@@ -175,7 +182,9 @@ const UI = {
   },
 
   browseFileCard(file) {
-    const is3D = file.type === 'stl' || file.type === '3mf' || file.type === 'obj';
+    // A STEP file in the Folders view keeps its icon: drawing it needs the 7.6 MB converter.
+    // So does a .gltf, which may keep its mesh in a .bin file this card doesn't list.
+    const is3D = this.isModelType(file.type) && file.type !== 'step' && !/\.gltf$/i.test(String(file.name || ''));
     const isGcode = file.type === 'gcode';
     let thumb;
     if (file.thumbnailUrl) {
@@ -240,7 +249,9 @@ const UI = {
       const mtlAttr = Array.isArray(m.mtl_files) && m.mtl_files.length ? ` data-mtl-files="${this.esc(JSON.stringify(m.mtl_files))}"` : '';
       // The up axis set for the file with the viewer's Upright button, if any.
       const upAttr = m.up_axis === 'y' || m.up_axis === 'z' ? ` data-up-axis="${m.up_axis}"` : '';
-      thumb = `<div class="model-card-placeholder stl-thumb-target" data-stl-url="${this.esc(stlUrl)}?t=${Date.now()}"${fileTypeAttr}${mtlAttr}${upAttr} style="background:${this.gradient(String(m.name))};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
+      // A .gltf's .bin and texture files, which it keeps apart from itself.
+      const gltfAttr = Array.isArray(m.gltf_files) && m.gltf_files.length ? ` data-gltf-files="${this.esc(JSON.stringify(m.gltf_files))}"` : '';
+      thumb = `<div class="model-card-placeholder stl-thumb-target" data-stl-url="${this.esc(stlUrl)}?t=${Date.now()}"${fileTypeAttr}${mtlAttr}${upAttr}${gltfAttr} style="background:${this.gradient(String(m.name))};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
     } else {
       thumb = `<div class="model-card-placeholder" style="background:${this.gradient(String(m.name))};display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.35"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
     }
@@ -687,8 +698,8 @@ const UI = {
       ? `<a href="${this.escapeHtml(cleanSourceUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-category" style="background:var(--bg-tertiary);color:var(--accent-cyan);text-decoration:none;border:1px solid var(--border)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Source</a>`
       : '';
 
-    // Find first STL, 3MF, STEP or OBJ file for 3D preview
-    const stlFile = (model.files || []).find(f => f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'step' || f.file_type === 'obj');
+    // Find the first file the 3D viewer can show (STL, 3MF, STEP, OBJ, AMF, glTF or PLY)
+    const stlFile = (model.files || []).find(f => this.isModelType(f.file_type));
     let viewerHtml;
 
     if (stlFile) {
@@ -848,7 +859,9 @@ const UI = {
     const filesHtml = (model.files || []).filter(f => f.file_type !== 'document').map(f => {
       let metaHtml = '';
       const isPreview = Boolean(f.is_preview || f.id === model.preview_file_id);
-      const is3D = f.file_type === 'stl' || f.file_type === '3mf' || f.file_type === 'step' || f.file_type === 'obj';
+      const is3D = this.isModelType(f.file_type);
+      // Slicers don't open glTF or PLY files, so those get no "Open in slicer" button.
+      const canSlice = is3D && f.file_type !== 'gltf' && f.file_type !== 'ply';
       const isImage = f.file_type === 'image';
       const isGcode = f.file_type === 'gcode' || f.file_type === 'bgcode';
       const canBePreview = is3D || isImage;
@@ -863,7 +876,7 @@ const UI = {
       const pref = App.currentUser?.preferred_slicer;
 
       let slicerBtnHtml = '';
-      if (is3D) {
+      if (canSlice) {
         if (pref && slicerLinks[pref]) {
           slicerBtnHtml = `
             <div style="display:inline-flex;align-items:stretch">
@@ -897,7 +910,7 @@ const UI = {
         }
       }
 
-      const hasBottomBar = (canEdit && !isPreview && canBePreview) || is3D;
+      const hasBottomBar = (canEdit && !isPreview && canBePreview) || canSlice;
 
       return `
       <div class="file-item-card" style="padding:10px 14px;border-bottom:1px solid var(--border);transition:background var(--transition)">
@@ -1235,7 +1248,7 @@ const UI = {
             <div class="upload-zone-icon" style="color:var(--accent-cyan);opacity:0.8"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
             <div class="upload-zone-text"><strong>Click to browse</strong> or drag & drop files</div>
             <div style="color:var(--text-muted);font-size:.7rem;margin-top:4px">STL · Gcode · BGCODE · 3MF · OBJ · STEP · F3D · Images · Documents</div>
-            <input type="file" id="create-file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.mtl,.step,.stp,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleCreateFileSelect(event)">
+            <input type="file" id="create-file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.mtl,.step,.stp,.amf,.glb,.gltf,.bin,.ply,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleCreateFileSelect(event)">
           </div>
           <div id="create-file-list" class="upload-file-list" style="display:none"></div>
           <div id="create-upload-progress" style="margin-top:12px"></div>
@@ -1257,7 +1270,7 @@ const UI = {
         <div class="upload-zone-icon" style="color:var(--accent-cyan);opacity:0.8"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
         <div class="upload-zone-text"><strong>Click to browse</strong> or drag & drop files</div>
         <div style="color:var(--text-muted);font-size:.75rem;margin-top:6px">STL · Gcode · BGCODE · 3MF · OBJ · STEP · F3D · Images · Documents</div>
-        <input type="file" id="file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.mtl,.step,.stp,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleFileSelect(event,${modelId})">
+        <input type="file" id="file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.mtl,.step,.stp,.amf,.glb,.gltf,.bin,.ply,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleFileSelect(event,${modelId})">
       </div>
       <div id="upload-progress" style="margin-top:14px"></div>`;
   },
@@ -1352,7 +1365,10 @@ const UI = {
       { id: '3mf', label: '3MF' },
       { id: 'step', label: 'STEP' },
       { id: 'gcode', label: 'G-Code' },
-      { id: 'obj', label: 'OBJ' }
+      { id: 'obj', label: 'OBJ' },
+      { id: 'amf', label: 'AMF' },
+      { id: 'gltf', label: 'glTF' },
+      { id: 'ply', label: 'PLY' }
     ];
     const formatPills = formats.map(f =>
       `<button type="button" id="pill-format-${f.id}" class="format-pill ${activeFormat === f.id ? 'active' : ''}" onclick="App.setFormatFilter('${f.id}', this)">${f.label}</button>`
@@ -3040,7 +3056,7 @@ const UI = {
     ];
   },
 
-  smartFileTypes: ['stl', '3mf', 'step', 'obj', 'gcode', 'f3d', 'scad', 'zip', 'image', 'document'],
+  smartFileTypes: ['stl', '3mf', 'step', 'obj', 'amf', 'gltf', 'ply', 'gcode', 'f3d', 'scad', 'zip', 'image', 'document'],
 
   /** The small icon beside a smart collection's name. */
   smartIcon(size = 13) {
@@ -3200,7 +3216,8 @@ const UI = {
 
   publicModelDetail(model) {
     // Simplified version of modelDetail for public viewing
-    const stlFile = model.files.find(f => f.file_type === 'stl') || model.files.find(f => f.file_type === '3mf') || model.files.find(f => f.file_type === 'step') || model.files.find(f => f.file_type === 'obj');
+    // The first file the 3D viewer can show, in the order the model cards use.
+    const stlFile = ['stl', '3mf', 'obj', 'amf', 'gltf', 'ply', 'step'].map(t => model.files.find(f => f.file_type === t)).find(Boolean);
     return `
       <div style="max-width:1000px;margin:0 auto;padding:20px">
         <div class="detail-header">
