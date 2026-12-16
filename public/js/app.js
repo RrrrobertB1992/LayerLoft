@@ -3818,14 +3818,32 @@ const App = {
         <main id="settings-content" style="min-width:0"></main>
       </div>`;
 
-    const content = this.el.querySelector('#settings-content');
+    const settingsContent = this.el.querySelector('#settings-content');
     const navBtns = this.el.querySelectorAll('.settings-nav-btn');
+    let shownTab = null;
 
-    const switchTab = async (tab) => {
+    // Each tab draws into its own box. Opening another tab replaces the box, so a
+    // tab that finishes loading late draws into a box that is no longer on the page
+    // and can't cover the tab picked after it.
+    const switchTab = async (tab, { fromUser = false } = {}) => {
+      // Drawing the open tab again, after a change on it, keeps the page where it was.
+      const keepScroll = tab === shownTab ? window.scrollY : null;
+      shownTab = tab;
       navBtns.forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === tab);
       });
+      // The address names the open tab, so a reload or Back opens it again.
+      if (location.hash.startsWith('#/settings') && location.hash !== `#/settings?tab=${tab}`) {
+        history.replaceState(null, '', `#/settings?tab=${tab}`);
+      }
+      const content = document.createElement('div');
+      // While it loads, the box keeps the old tab's height, so the page doesn't
+      // shrink and lose its place.
+      content.style.minHeight = `${Math.max(settingsContent.offsetHeight, window.innerHeight)}px`;
+      settingsContent.replaceChildren(content);
       content.innerHTML = '<div class="skeleton" style="height:320px;width:100%;border-radius:10px"></div>';
+      // A tab picked from the menu or a button on another tab opens at its top.
+      if (fromUser && keepScroll === null) this.scrollSettingsIntoView(settingsContent);
 
       try {
         if (tab === 'categories') {
@@ -3971,9 +3989,11 @@ const App = {
           content.innerHTML = UI.aboutSection(this.versionInfo || { currentVersion: (this.publicConfig && this.publicConfig.version) || '' });
         }
       } catch (e) { console.error(e); }
+      content.style.minHeight = '';
+      if (keepScroll !== null && content.isConnected) window.scrollTo(0, keepScroll);
     };
 
-    navBtns.forEach(btn => btn.addEventListener('click', () => { this.editingPrinterId = null; switchTab(btn.dataset.tab); }));
+    navBtns.forEach(btn => btn.addEventListener('click', () => { this.editingPrinterId = null; switchTab(btn.dataset.tab, { fromUser: true }); }));
     await switchTab(initialTab);
   },
 
@@ -4473,6 +4493,22 @@ const App = {
       // The logs are on Maintenance & Logs, so stay there and show the empty list (issue #76).
       this.switchSettingsTab('maintenance');
     } catch (e) { this.toast(e.message, 'error'); }
+  },
+
+  /**
+   * Brings the top of the Settings tab into view when it is above the screen (the
+   * page was scrolled down) or below it (on a phone the menu comes first). When it
+   * is already in view the page stays where it is.
+   */
+  scrollSettingsIntoView(el) {
+    const bar = document.querySelector('.app-topbar');
+    const barBottom = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    const top = el.getBoundingClientRect().top;
+    if (top >= barBottom && top <= window.innerHeight - 160) return;
+    // At the very top of the page the tab shows, under the page title: go there.
+    // Otherwise put the tab's top just under the top bar.
+    const pageTop = window.scrollY + top;
+    window.scrollTo(0, pageTop <= window.innerHeight - 160 ? 0 : pageTop - barBottom - 16);
   },
 
   async switchSettingsTab(tab) {

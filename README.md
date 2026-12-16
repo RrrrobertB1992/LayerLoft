@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🧭 **Settings opens where you expect:** a tab opened from the menu or from a button on another tab (like **Configure MCP & View Guides**) opens at its top, a reload keeps the tab you were on, and on a phone the Settings menu no longer gets covered.
 - 📐 **Bed check:** a model's page says which of your printers it fits on, whole or in batches, and the Models page can list only the models that fit a printer (**Fits on**), as can a smart collection.
 - 💾 **Backup & Data Protection:** a new settings page holds the database backup and restore, **scheduled backups** that keep the newest ones you choose, and an **info export** of your categories, tags, collections and each model's details that you can import again, with a preview first. See [Backing up](#backing-up).
 - 🖨️ **Edit printers, and printers with only a bed size:** each printer in **Settings > 3D Printers** has an **Edit** button, a bed size (with presets for common printers), and the Moonraker URL is optional, so a printer can be added just for its bed size. The sidebar printer status can now connect to the printers; the browser blocked it before.
