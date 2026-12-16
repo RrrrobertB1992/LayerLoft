@@ -404,25 +404,18 @@ const App = {
               <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${UI.esc(p.name)}</span>
             </span>
           </div>
-          <div class="sidebar-printer-temps" style="display:none">
-            <span class="nozzle-temp">N: --°C</span>
-            <span class="bed-temp">B: --°C</span>
-          </div>
+          ${p.hide_temps ? '' : `<div class="sidebar-printer-temps" style="display:none">${UI.printerTempsHtml({}, ['extruder'])}</div>`}
         </div>
       `).join('');
 
       printers.forEach(p => {
         const existing = this.printerSockets[p.id];
         if (existing) {
-          // Still connected: show it as connected again on the new widget.
+          // Still connected: show it as connected again on the new widget,
+          // with the temperatures it already had.
           if (existing.readyState === WebSocket.OPEN) {
-            const widget = document.getElementById(`printer-widget-${p.id}`);
-            if (widget) {
-              const dot = widget.querySelector('.status-dot');
-              if (dot) dot.style.background = 'var(--success)';
-              const temps = widget.querySelector('.sidebar-printer-temps');
-              if (temps) temps.style.display = 'flex';
-            }
+            this.markPrinterConnected(p.id);
+            this.drawPrinterTemps(p.id);
           }
           return;
         }
@@ -432,60 +425,47 @@ const App = {
           wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
           const ws = new WebSocket(wsUrl.toString());
           this.printerSockets[p.id] = ws;
-          
-          ws.onopen = () => {
-            const widget = document.getElementById(`printer-widget-${p.id}`);
-            if(widget) {
-              const dot = widget.querySelector('.status-dot');
-              if (dot) dot.style.background = 'var(--success)';
-              const temps = widget.querySelector('.sidebar-printer-temps');
-              if (temps) temps.style.display = 'flex';
-            }
-            // Subscribe to temperature updates
-            ws.send(JSON.stringify({
-              jsonrpc: "2.0",
-              method: "printer.objects.subscribe",
-              params: {
-                objects: {
-                  extruder: ["temperature", "target"],
-                  heater_bed: ["temperature", "target"]
-                }
-              },
-              id: 1
-            }));
+          // What this connection knows: the nozzle heaters shown and each heater's temperature.
+          ws.layerloft = { extruders: ['extruder'], temps: {} };
+
+          const subscribe = (extruders) => {
+            ws.layerloft.extruders = extruders;
+            const objects = { heater_bed: ['temperature', 'target'] };
+            extruders.forEach(name => { objects[name] = ['temperature', 'target']; });
+            ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'printer.objects.subscribe', params: { objects }, id: 1 }));
+            this.drawPrinterTemps(p.id);
           };
-          
+
+          ws.onopen = () => {
+            this.markPrinterConnected(p.id);
+            // Temperatures turned off for this printer: stay connected for the status dot only.
+            if (p.hide_temps) return;
+            if (p.show_all_nozzles) {
+              // Ask Klipper which nozzle heaters the printer has (extruder, extruder1...).
+              ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'printer.objects.list', id: 2 }));
+            } else {
+              subscribe(['extruder']);
+            }
+          };
+
           ws.onmessage = (event) => {
             try {
               const msg = JSON.parse(event.data);
-              if (msg.method === 'notify_status_update' && msg.params && msg.params[0]) {
-                const status = msg.params[0];
-                const widget = document.getElementById(`printer-widget-${p.id}`);
-                if (!widget) return;
-                
-                if (status.extruder && status.extruder.temperature !== undefined) {
-                  const nt = widget.querySelector('.nozzle-temp');
-                  if (nt) nt.innerText = `N: ${Math.round(status.extruder.temperature)}°C`;
-                }
-                if (status.heater_bed && status.heater_bed.temperature !== undefined) {
-                  const bt = widget.querySelector('.bed-temp');
-                  if (bt) bt.innerText = `B: ${Math.round(status.heater_bed.temperature)}°C`;
-                }
+              if (msg.id === 2) {
+                // The printer's object list (or an error): subscribe to every nozzle it has.
+                const found = UI.printerExtruders(msg.result && msg.result.objects);
+                subscribe(found.length ? found : ['extruder']);
+                return;
               }
-              if (msg.id === 1 && msg.result && msg.result.status) {
-                // Initial response
-                const status = msg.result.status;
-                const widget = document.getElementById(`printer-widget-${p.id}`);
-                if (!widget) return;
-                if (status.extruder) {
-                  const nt = widget.querySelector('.nozzle-temp');
-                  if (nt) nt.innerText = `N: ${Math.round(status.extruder.temperature)}°C`;
-                }
-                if (status.heater_bed) {
-                  const bt = widget.querySelector('.bed-temp');
-                  if (bt) bt.innerText = `B: ${Math.round(status.heater_bed.temperature)}°C`;
-                }
-              }
+              let status = null;
+              if (msg.method === 'notify_status_update' && msg.params && msg.params[0]) status = msg.params[0];
+              else if (msg.id === 1 && msg.result && msg.result.status) status = msg.result.status;
+              if (!status) return;
+              // Updates only carry what changed, so keep the rest.
+              Object.keys(status).forEach(name => {
+                if (status[name] && typeof status[name].temperature === 'number') ws.layerloft.temps[name] = status[name].temperature;
+              });
+              this.drawPrinterTemps(p.id);
             } catch(e){}
           };
           
@@ -504,6 +484,25 @@ const App = {
         }
       });
     } catch(err) { console.error('Failed to init printers', err); }
+  },
+
+  /** Shows a printer's sidebar widget as connected, with its temperatures if it has them. */
+  markPrinterConnected(id) {
+    const widget = document.getElementById(`printer-widget-${id}`);
+    if (!widget) return;
+    const dot = widget.querySelector('.status-dot');
+    if (dot) dot.style.background = 'var(--success)';
+    const temps = widget.querySelector('.sidebar-printer-temps');
+    if (temps) temps.style.display = 'flex';
+  },
+
+  /** Draws a printer's temperatures in its sidebar widget from what its connection knows. */
+  drawPrinterTemps(id) {
+    const ws = this.printerSockets && this.printerSockets[id];
+    const widget = document.getElementById(`printer-widget-${id}`);
+    const box = widget && widget.querySelector('.sidebar-printer-temps');
+    if (!ws || !ws.layerloft || !box) return;
+    box.innerHTML = UI.printerTempsHtml(ws.layerloft.temps, ws.layerloft.extruders);
   },
 
   /** Closes a printer's sidebar connection without marking its widget as failed. */
@@ -1911,6 +1910,10 @@ const App = {
       // An empty key field keeps the saved key, so it never has to be shown again.
       if (newKey) printer.api_key = newKey;
       else if (!old || fd.get('remove_api_key') === 'true') printer.api_key = '';
+      // How the sidebar shows its temperatures. Printers saved before these
+      // switches have neither, which means: the first nozzle and the bed.
+      printer.show_all_nozzles = fd.get('show_all_nozzles') === 'true';
+      printer.hide_temps = fd.get('hide_temps') === 'true';
       if (filled === 3) {
         [printer.bed_width, printer.bed_depth, printer.bed_height] = bed;
       } else {
