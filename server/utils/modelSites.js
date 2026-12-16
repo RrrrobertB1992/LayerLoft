@@ -21,6 +21,10 @@ const { Transform, Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 
 const THINGIVERSE_DEFAULT_API = 'https://api.thingiverse.com';
+// Every request to Thingiverse names LayerLoft. A bot check in front of Thingiverse's
+// API turns away requests that carry a generic client's name, like Node's own "node",
+// with a 403 page, so LayerLoft never sends the default one.
+const USER_AGENT = `LayerLoft/${require('../../package.json').version} (+https://github.com/RrrrobertB1992/LayerLoft)`;
 const SETTINGS_FILE_NAME = 'model-sites.json';
 
 // Limits for one import. Per file the same as an upload (500 MB).
@@ -166,6 +170,34 @@ function thingiverseApiBase() {
   return THINGIVERSE_DEFAULT_API;
 }
 
+/**
+ * Whether an answer came from the bot check in front of Thingiverse (Cloudflare's
+ * "Just a moment..." page) and not from Thingiverse's API. Such an answer says nothing
+ * about the thing or the token. Cloudflare marks it with cf-mitigated: challenge; the
+ * API itself always answers with JSON, so a 403 or 503 with an HTML page is one too.
+ */
+function isBotCheck(res) {
+  if (/challenge/i.test(res.headers.get('cf-mitigated') || '')) return true;
+  if (res.status !== 403 && res.status !== 503) return false;
+  return /text\/html/i.test(res.headers.get('content-type') || '');
+}
+
+const BOT_CHECK_MESSAGE = 'Thingiverse\'s bot protection stopped LayerLoft\'s request before it reached Thingiverse, so this says nothing about the thing or the App Token. Try again in a few minutes. If it keeps happening, the server\'s internet address may be blocked by Thingiverse.';
+
+/** The error text in a JSON answer, or ''. Never more than one short line. */
+async function errorText(res) {
+  try {
+    const text = (await res.text()).slice(0, 4000);
+    const data = JSON.parse(text);
+    if (data && typeof data === 'object') {
+      for (const key of ['error', 'message', 'detail']) {
+        if (typeof data[key] === 'string' && data[key].trim()) return oneLine(data[key], 200);
+      }
+    }
+  } catch (e) { /* not JSON */ }
+  return '';
+}
+
 async function readJsonLimited(res, maxBytes) {
   const len = Number(res.headers.get('content-length'));
   if (Number.isFinite(len) && len > maxBytes) {
@@ -190,7 +222,7 @@ function thingiverseClient({ token, baseUrl = thingiverseApiBase(), limits = LIM
     let res;
     try {
       res = await fetch(baseUrl + apiPath, {
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': USER_AGENT },
         redirect: 'error',
         signal: AbortSignal.timeout(limits.apiTimeoutMs)
       });
@@ -198,15 +230,22 @@ function thingiverseClient({ token, baseUrl = thingiverseApiBase(), limits = LIM
       if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new ModelSiteError(504, 'Thingiverse did not answer in time. Try again later.');
       throw new ModelSiteError(502, 'LayerLoft could not reach Thingiverse. Check the server\'s internet connection and try again.');
     }
+    if (isBotCheck(res)) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new ModelSiteError(502, BOT_CHECK_MESSAGE);
+    }
     if (res.status === 401) {
       if (res.body) res.body.cancel().catch(() => {});
-      throw new ModelSiteError(502, 'Thingiverse turned down the App Token. An admin can check it in Settings, Model Sites.');
+      throw new ModelSiteError(502, 'Thingiverse turned down the App Token: it is wrong or no longer valid. An admin can check it in Settings, Model Sites. It has to be the App Token from your app on thingiverse.com/apps, not the Client ID or the Client Secret.');
     }
     if (res.status === 403) {
-      if (res.body) res.body.cancel().catch(() => {});
-      throw new ModelSiteError(403, what === 'files'
+      // Thingiverse's own refusal. Its words go in the message, so the person sees
+      // what Thingiverse said and not only LayerLoft's guess.
+      const said = await errorText(res);
+      const because = said && !/^forbidden$/i.test(said) ? ` Thingiverse said: "${said}".` : '';
+      throw new ModelSiteError(403, (what === 'files'
         ? 'Thingiverse doesn\'t let this thing\'s files be downloaded: it may be private, or only for people signed in to Thingiverse.'
-        : 'Thingiverse doesn\'t let LayerLoft see this thing: it may be private, or only for people signed in to Thingiverse.');
+        : 'Thingiverse doesn\'t let LayerLoft see this thing: it may be private, or only for people signed in to Thingiverse.') + because);
     }
     if (res.status === 404 || res.status === 410) {
       if (res.body) res.body.cancel().catch(() => {});
@@ -358,9 +397,14 @@ function mapThing(thingId, thing, { files = [], images = [], tags = [] } = {}) {
 
 // ─── Downloads ──────────────────────────────────────────────────────────────
 
-/** The headers for one download request: the App Token goes to the API's own address only. */
+/**
+ * The headers for one download request: LayerLoft's name always, and the App Token to
+ * the API's own address only.
+ */
 function downloadHeaders(url, apiOrigin, token) {
-  return new URL(url).origin === apiOrigin && token ? { Authorization: `Bearer ${token}` } : {};
+  const headers = { 'User-Agent': USER_AGENT };
+  if (new URL(url).origin === apiOrigin && token) headers.Authorization = `Bearer ${token}`;
+  return headers;
 }
 
 function isLocalHost(hostname) {
@@ -402,6 +446,10 @@ async function downloadFile(url, dest, { token = null, apiBase = thingiverseApiB
       if (!location) throw new Error('the download was redirected without an address');
       current = new URL(location, u).href;
       continue;
+    }
+    if (isBotCheck(res)) {
+      if (res.body) res.body.cancel().catch(() => {});
+      throw new Error('Thingiverse\'s bot protection stopped the download, so this says nothing about the file. Try again in a few minutes');
     }
     if (res.status === 401 || res.status === 403) {
       if (res.body) res.body.cancel().catch(() => {});
@@ -733,6 +781,7 @@ function removeEmptyModel(modelId, run) {
 module.exports = {
   LIMITS,
   THINGIVERSE_DEFAULT_API,
+  USER_AGENT,
   SETTINGS_FILE_NAME,
   ModelSiteError,
   parseModelLink,
@@ -741,6 +790,7 @@ module.exports = {
   thingiverseApiBase,
   thingiverseClient,
   thingProblem,
+  isBotCheck,
   mapThing,
   downloadFile,
   downloadHeaders,
