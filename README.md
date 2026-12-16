@@ -13,6 +13,7 @@
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
 - 🧹 **Reset LayerLoft to stock:** the master admin can clear every model and everything in the database except their own account, to start over without test models, from **Settings > Backup & Data Protection**. See [Reset to stock](#reset-to-stock).
+- 🎨 **Themes set every color:** each color theme now sets all of the page's colors in one place, which fixes a few spots in the Light theme that were hard to read and makes adding a new theme a single block in the stylesheet.
 - 🧭 **Settings opens where you expect:** a tab opened from the menu or from a button on another tab (like **Configure MCP & View Guides**) opens at its top, a reload keeps the tab you were on, and on a phone the Settings menu no longer gets covered.
 - 🔗 **Add from link works on public Thingiverse things:** LayerLoft now names itself to Thingiverse, so the bot check in front of Thingiverse's API lets it through, and each error says what really happened (the bot check, a refusal with Thingiverse's own reason, a wrong App Token, or a missing thing).
 - 📐 **Bed check:** a model's page says which of your printers it fits on, whole or in batches, and the Models page can list only the models that fit a printer (**Fits on**), as can a smart collection.
