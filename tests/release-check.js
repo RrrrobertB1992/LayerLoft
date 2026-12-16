@@ -246,6 +246,57 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('Page colors come from the theme: no typed colors in the page JS or stylesheet rules, and no undefined color variables', () => {
+    // A typed color like #3b82f6 or rgba(...) in an inline style or a stylesheet rule
+    // never changes with the theme. Use a variable from style.css instead, and add a new
+    // one (with a value in every theme block that needs it) when none fits.
+    const COLOR = /(?<![\w(&/])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![\w-])|\brgba?\(/;
+    // Colors that stay the same in every theme on purpose.
+    const fixedInJs = [
+      /accent-color-btn/,                 // accent color choices show their own color
+      /viewer-swatch/,                    // model color choices in the 3D viewer
+      /currentColorHex = '#00ccee'/,      // default model color in the 3D viewer
+      /getHexString\(\) : '#00d4ff'/,     // a part's color from the model file
+      /logo-icon\.png/,                   // glow around the logo
+      /UNKNOWN_FILAMENT/,                 // filament color data from 3MF files
+      /add-\$\{type\}-color/,             // default color for a new category or tag
+      /\|\| '#8b5cf6'/,
+      /#78350f, #b45309/                  // G-code file placeholder art
+    ];
+    const problems = [];
+    const pageJs = fs.readdirSync(path.join(ROOT_DIR, 'public/js')).filter(f => f.endsWith('.js'));
+    for (const f of pageJs) {
+      fs.readFileSync(path.join(ROOT_DIR, 'public/js', f), 'utf8').split('\n').forEach((line, i) => {
+        if (/^\s*(\/\/|\*)/.test(line)) return;
+        if (COLOR.test(line) && !fixedInJs.some(r => r.test(line))) problems.push(`public/js/${f}:${i + 1}`);
+      });
+    }
+    const css = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // Theme and accent blocks hold the values; the logo wordmark, the Ko-fi button and the
+    // 3D viewer's backdrop (which matches the 3D scene) stay the same in every theme.
+    const fixedRules = /data-theme|data-accent|^:root|^@|kofi|nav-title-loft|viewer-container|viewer-fullscreen-active/i;
+    const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+    let m;
+    while ((m = ruleRe.exec(css))) {
+      const selector = m[1].trim();
+      if (fixedRules.test(selector)) continue;
+      for (const decl of m[2].split(';')) {
+        if (decl.trim().startsWith('--')) continue;
+        if (COLOR.test(decl)) problems.push(`style.css ${selector.slice(0, 60)} { ${decl.trim().slice(0, 60)} }`);
+      }
+    }
+    assert(problems.length === 0, `Typed colors that won't follow the theme:\n      ${problems.join('\n      ')}`);
+
+    // Every color variable used must exist, or the color silently disappears.
+    const defined = new Set(css.match(/--[\w-]+(?=\s*:)/g));
+    const used = new Set();
+    for (const src of [css, ...pageJs.map(f => fs.readFileSync(path.join(ROOT_DIR, 'public/js', f), 'utf8'))]) {
+      for (const u of src.matchAll(/var\((--[\w-]+)/g)) used.add(u[1]);
+    }
+    const missing = [...used].filter(v => !defined.has(v) && !/^--(x|accent-)$/.test(v));
+    assert(missing.length === 0, `CSS variables used but never defined: ${missing.join(', ')}`);
+  });
+
   await check('Static AST scope & undeclared identifier scanner across all server & client JS files (Issue #81 guard)', () => {
     const { checkAllScopes } = require('./ast-scope-checker');
     checkAllScopes(ROOT_DIR);
@@ -1583,7 +1634,8 @@ async function runStaticAndUiChecks() {
     // 7. Multi-line Print Tips CSS & Rendering Guard (Issue #85)
     const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8');
     assert(styleCss.includes('.detail-tips{font-size:.875rem;color:var(--text-secondary);line-height:1.6;white-space:pre-wrap;word-break:break-word}'), 'Expected white-space: pre-wrap on .detail-tips (Issue #85)');
-    assert(styleCss.includes('.detail-tips-box{background:rgba(245,158,11,0.06);border:1px solid rgba(245,158,11,0.18);border-radius:6px;padding:14px 16px;color:var(--text-secondary);font-size:.8125rem;line-height:1.6;margin-bottom:16px;white-space:pre-wrap;word-break:break-word}'), 'Expected white-space: pre-wrap on .detail-tips-box (Issue #85)');
+    const tipsRule = (styleCss.match(/\.detail-tips-box\{[^}]*\}/) || [''])[0];
+    assert(tipsRule.includes('white-space:pre-wrap') && tipsRule.includes('word-break:break-word'), 'Expected white-space: pre-wrap on .detail-tips-box (Issue #85)');
 
     // 8. Model Versions Ordering, Banner & Card Badges (Issue #87)
     const olderModel = {

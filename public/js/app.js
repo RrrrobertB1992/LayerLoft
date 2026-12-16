@@ -76,7 +76,7 @@ const App = {
     }
 
     if (this.publicConfig.require_login_to_view && !this.currentUser) {
-      document.getElementById('app').innerHTML = '<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg-color)"><h1 style="margin-bottom:20px">LayerLoft</h1><button class="btn btn-primary btn-lg" onclick="App.showLogin()">Login to Access LayerLoft</button></div>';
+      document.getElementById('app').innerHTML = '<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg-primary)"><h1 style="margin-bottom:20px">LayerLoft</h1><button class="btn btn-primary btn-lg" onclick="App.showLogin()">Login to Access LayerLoft</button></div>';
       this.showLogin();
       return;
     }
@@ -333,7 +333,7 @@ const App = {
       if (group) group.style.display = 'flex';
       list.innerHTML = projects.slice(0, 8).map(p => `
         <a href="#/projects/${p.id}" class="sidebar-sub-item" title="${UI.esc(p.name)} (${UI.countOf(p.model_count, 'model')})">
-          <span style="display:inline-flex;align-items:center;color:${p.visibility === 'private' ? 'var(--accent-purple)' : '#f59e0b'};opacity:0.95">
+          <span style="display:inline-flex;align-items:center;color:${p.visibility === 'private' ? 'var(--accent-purple)' : 'var(--amber)'};opacity:0.95">
             ${p.visibility === 'private'
               ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
               : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'
@@ -411,7 +411,7 @@ const App = {
             const widget = document.getElementById(`printer-widget-${p.id}`);
             if (widget) {
               const dot = widget.querySelector('.status-dot');
-              if (dot) dot.style.background = 'var(--accent-green)';
+              if (dot) dot.style.background = 'var(--success)';
               const temps = widget.querySelector('.sidebar-printer-temps');
               if (temps) temps.style.display = 'flex';
             }
@@ -429,7 +429,7 @@ const App = {
             const widget = document.getElementById(`printer-widget-${p.id}`);
             if(widget) {
               const dot = widget.querySelector('.status-dot');
-              if (dot) dot.style.background = 'var(--accent-green)';
+              if (dot) dot.style.background = 'var(--success)';
               const temps = widget.querySelector('.sidebar-printer-temps');
               if (temps) temps.style.display = 'flex';
             }
@@ -826,7 +826,7 @@ const App = {
         </div>`;
     } catch (e) {
       if (seq !== this.routeSeq) return;
-      this.el.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--accent-yellow)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Failed to load dashboard</div></div>';
+      this.el.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--warning)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Failed to load dashboard</div></div>';
     }
   },
 
@@ -1036,7 +1036,7 @@ const App = {
     } catch(e) {
       console.error(e);
       const container = document.getElementById('browse-content');
-      if (container) container.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--accent-yellow)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Failed to load folder</div></div>';
+      if (container) container.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--warning)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Failed to load folder</div></div>';
     }
   },
 
@@ -1073,7 +1073,7 @@ const App = {
         this.renderBulkBrowseBar();
         if (typeof Viewer !== 'undefined' && Viewer.generateThumbnails) setTimeout(() => Viewer.generateThumbnails(), 50);
       } catch(err) {
-        container.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--accent-yellow)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Search failed</div></div>';
+        container.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--warning)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Search failed</div></div>';
       }
     }, 400);
   },
@@ -1086,12 +1086,12 @@ const App = {
     dragIcon.style.position = 'absolute';
     dragIcon.style.top = '-1000px';
     dragIcon.style.background = 'var(--accent-cyan)';
-    dragIcon.style.color = '#fff';
+    dragIcon.style.color = 'var(--on-accent)';
     dragIcon.style.padding = '6px 12px';
     dragIcon.style.borderRadius = '20px';
     dragIcon.style.fontWeight = 'bold';
     dragIcon.style.fontSize = '12px';
-    dragIcon.style.boxShadow = '0 4px 8px rgba(0,0,0,0.5)';
+    dragIcon.style.boxShadow = '0 4px 8px color-mix(in srgb, var(--shade) 50%, transparent)';
     dragIcon.style.pointerEvents = 'none';
     dragIcon.innerText = itemPath.split('/').pop();
     
@@ -1184,7 +1184,7 @@ const App = {
       }
     } catch (e) {
       console.error(e);
-      document.getElementById('models-grid').innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--accent-yellow)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Failed to load models</div></div>';
+      document.getElementById('models-grid').innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--warning)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Failed to load models</div></div>';
     }
   },
 
@@ -2347,7 +2347,7 @@ const App = {
             <div class="panel-body">
               <div class="form-group" style="margin-bottom:0">
                 <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 20px; line-height: 1.5;">Generate an API key to allow external tools (like OrcaSlicer post-processing scripts) to securely interact with your LayerLoft account. Keep this key secret.</p>
-                <div id="api-key-result" style="display:none; margin-bottom:15px; background:rgba(16,185,129,0.1); padding:12px; border-radius:var(--radius-sm); border:1px solid var(--success); color:var(--success); word-break:break-all; font-family:monospace; font-size:0.85rem"></div>
+                <div id="api-key-result" style="display:none; margin-bottom:15px; background:color-mix(in srgb, var(--success) 10%, transparent); padding:12px; border-radius:var(--radius-sm); border:1px solid var(--success); color:var(--success); word-break:break-all; font-family:monospace; font-size:0.85rem"></div>
                 <button type="button" class="btn btn-secondary" onclick="App.generateApiKey()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
                   Generate New API Key
@@ -3129,7 +3129,7 @@ const App = {
         }, 100);
       }
     } catch (e) {
-      this.el.innerHTML = `<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--accent-yellow)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Share link invalid or expired</div></div>`;
+      this.el.innerHTML = `<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--warning)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Share link invalid or expired</div></div>`;
     }
   },
 
@@ -3189,7 +3189,7 @@ const App = {
         }, 100);
       }
     } catch (e) {
-      this.el.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--accent-yellow)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Model not found</div></div>';
+      this.el.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--warning)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Model not found</div></div>';
     }
   },
 
@@ -3400,7 +3400,7 @@ const App = {
         <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap">
           <div style="font-size:0.8rem;color:var(--text-muted);display:flex;align-items:center;gap:6px">
             <span>Size: <strong>${UI.formatSize(file.size)}</strong></span>
-            ${file.folderPath ? `<span>·</span><span style="display:inline-flex;align-items:center;gap:3px;color:#f59e0b"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${UI.esc(file.folderPath)}</span>` : ''}
+            ${file.folderPath ? `<span>·</span><span style="display:inline-flex;align-items:center;gap:3px;color:var(--folder)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${UI.esc(file.folderPath)}</span>` : ''}
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             ${(is3D || isGcode) ? `<button class="btn btn-secondary btn-sm" onclick="App.previewFileModal(${UI.jsArg(file.url)}, ${UI.jsArg(file.name)}, ${UI.jsArg(file.type)}, ${UI.jsArg(JSON.stringify(file.gltfFiles || []))})">Full Screen</button>` : ''}
@@ -3635,7 +3635,7 @@ const App = {
   previewFileModal(url, name, fileType = null, gltfFilesJson = '') {
     if (typeof Viewer === 'undefined') return;
     const modalHtml = `
-      <div class="modal-overlay active" id="preview-file-overlay" style="z-index:9999;background:rgba(0,0,0,0.85)">
+      <div class="modal-overlay active" id="preview-file-overlay" style="z-index:9999;background:color-mix(in srgb, var(--shade) 85%, transparent)">
         <div class="modal" style="width:96vw;max-width:1400px;height:92vh;max-height:92vh;display:flex;flex-direction:column;overflow:hidden">
           <div class="modal-header" style="padding:16px 24px">
             <h5 class="modal-title" style="margin:0">${UI.esc(name)}</h5>
@@ -3888,7 +3888,7 @@ const App = {
               <div class="panel-body no-pad">
                 <div id="system-logs-list" style="max-height:400px;overflow-y:auto;font-family:monospace;font-size:.75rem">
                   ${logs.length ? logs.map(l => `
-                    <div style="padding:8px 16px;border-bottom:1px solid var(--border);display:flex;gap:12px;${l.level === 'warning' ? 'background:rgba(245,158,11,0.05);' : ''}">
+                    <div style="padding:8px 16px;border-bottom:1px solid var(--border);display:flex;gap:12px;${l.level === 'warning' ? 'background:color-mix(in srgb, var(--warning) 5%, transparent);' : ''}">
                       <span style="color:var(--text-muted);white-space:nowrap">${new Date(l.created_at).toLocaleString()}</span>
                       <span style="color:var(--accent-${l.level === 'warning' ? 'pink' : 'cyan'});font-weight:700;width:60px">[${UI.esc(String(l.level).toUpperCase())}]</span>
                       <span style="color:var(--text-secondary)">${UI.esc(l.message)}</span>
@@ -4052,7 +4052,7 @@ const App = {
     });
     if (tabEl) {
       tabEl.style.borderBottomColor = 'var(--accent-cyan)';
-      tabEl.style.color = 'var(--text)';
+      tabEl.style.color = 'var(--text-primary)';
     }
     
     container.querySelector('#tab-content-files').style.display = tab === 'files' ? 'block' : 'none';
@@ -4263,7 +4263,7 @@ const App = {
           size: stlFile.file_size
         })));
       } else if (model.thumbnail_url) {
-        this.openModal(model.name, `<div style="display:flex;justify-content:center;align-items:center;background:var(--bg-dark);height:400px"><img src="${UI.esc(model.thumbnail_url)}" style="max-width:100%;max-height:100%;object-fit:contain"></div>`);
+        this.openModal(model.name, `<div style="display:flex;justify-content:center;align-items:center;background:var(--bg-primary);height:400px"><img src="${UI.esc(model.thumbnail_url)}" style="max-width:100%;max-height:100%;object-fit:contain"></div>`);
       } else {
         this.navigate(`/models/${modelId}`);
       }
@@ -4523,7 +4523,7 @@ const App = {
     const statusEl = document.getElementById('mcp-test-status');
     if (statusEl) {
       statusEl.style.display = 'block';
-      statusEl.innerHTML = '<div style="padding: 12px 16px; background: rgba(0,212,255,0.08); border: 1px solid rgba(0,212,255,0.25); border-radius: var(--radius-md); font-size: 0.85rem; color: var(--accent-cyan)">Connecting to MCP server...</div>';
+      statusEl.innerHTML = '<div style="padding: 12px 16px; background: color-mix(in srgb, var(--accent-cyan) 8%, transparent); border: 1px solid color-mix(in srgb, var(--accent-cyan) 25%, transparent); border-radius: var(--radius-md); font-size: 0.85rem; color: var(--accent-cyan)">Connecting to MCP server...</div>';
     }
     const startTime = Date.now();
     try {
@@ -4533,8 +4533,8 @@ const App = {
       const toolCount = (toolsRes && toolsRes.result && toolsRes.result.tools && toolsRes.result.tools.length) || 6;
       if (statusEl) {
         statusEl.innerHTML = `
-          <div style="padding: 14px 18px; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); border-radius: var(--radius-md); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-            <div style="color: #34d399; font-weight: 600; font-size: 0.85rem; display: flex; align-items: center; gap: 8px;">
+          <div style="padding: 14px 18px; background: color-mix(in srgb, var(--success) 10%, transparent); border: 1px solid color-mix(in srgb, var(--success) 30%, transparent); border-radius: var(--radius-md); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div style="color: var(--success-text); font-weight: 600; font-size: 0.85rem; display: flex; align-items: center; gap: 8px;">
               <span>✓ MCP Server Connection Successful!</span>
               <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">(Protocol: 2024-11-05 | Latency: ${latency}ms | Tools Available: ${toolCount})</span>
             </div>
@@ -4546,7 +4546,7 @@ const App = {
     } catch (err) {
       if (statusEl) {
         statusEl.innerHTML = `
-          <div style="padding: 14px 18px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); border-radius: var(--radius-md); color: #f87171; font-size: 0.85rem;">
+          <div style="padding: 14px 18px; background: color-mix(in srgb, var(--error) 10%, transparent); border: 1px solid color-mix(in srgb, var(--error) 30%, transparent); border-radius: var(--radius-md); color: var(--error-text); font-size: 0.85rem;">
             ✗ MCP Connection Failed: ${UI.esc(err.message || 'Server error')}
           </div>
         `;
@@ -4601,7 +4601,7 @@ const App = {
     try {
       const res = await API.scanDuplicates();
       if (!res.groups || res.groups.length === 0) {
-        el.innerHTML = '<div style="color:var(--accent-green);font-size:.85rem;padding:8px 0">✓ Great news! No duplicate 3D model files found in your library.</div>';
+        el.innerHTML = '<div style="color:var(--success);font-size:.85rem;padding:8px 0">✓ Great news! No duplicate 3D model files found in your library.</div>';
         return;
       }
       el.innerHTML = `

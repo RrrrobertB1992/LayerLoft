@@ -618,7 +618,7 @@ const Viewer = {
       container.style.position = 'relative';
       container.innerHTML = `
         <canvas style="width:100%;height:100%;display:block;"></canvas>
-        <div class="gcode-controls-bar" style="position:absolute;bottom:12px;left:12px;right:12px;background:rgba(18,18,30,0.85);backdrop-filter:blur(8px);border:1px solid var(--border);border-radius:8px;padding:8px 14px;display:flex;align-items:center;gap:12px;color:var(--text-primary);z-index:10;font-size:0.85rem;box-shadow:0 4px 12px rgba(0,0,0,0.3);">
+        <div class="gcode-controls-bar" style="position:absolute;bottom:12px;left:12px;right:12px;background:color-mix(in srgb, var(--media-panel) 85%, transparent);backdrop-filter:blur(8px);border:1px solid var(--border);border-radius:8px;padding:8px 14px;display:flex;align-items:center;gap:12px;color:var(--on-media);z-index:10;font-size:0.85rem;box-shadow:0 4px 12px color-mix(in srgb, var(--shade) 30%, transparent);">
           <span id="gcode-layer-label" style="font-weight:600;white-space:nowrap;min-width:110px;">Loading G-Code...</span>
           <input type="range" id="gcode-layer-slider" min="1" max="1" value="1" disabled style="flex:1;cursor:pointer;accent-color:var(--accent-cyan);">
           <span id="gcode-z-label" style="font-size:0.75rem;color:var(--text-muted);white-space:nowrap;">Z: -- mm</span>
@@ -721,7 +721,7 @@ const Viewer = {
         .catch(err => {
           console.error('GCode load error:', err);
           container.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);font-size:.85rem;flex-direction:column;gap:8px">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent-yellow)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--warning)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
             <span>Could not load 3D G-Code preview</span>
           </div>`;
         });
@@ -791,9 +791,9 @@ const Viewer = {
           ${modelFiles.length > 1 ? `
             <div class="viewer-pill" style="display:inline-flex;align-items:center;gap:5px">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;opacity:0.8"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-              <select id="${containerId}-part-select" style="background:transparent;border:none;color:#ffffff;font-size:0.75rem;font-weight:600;cursor:pointer;outline:none;padding-right:2px">
-                <option value="all" ${activePartVal === 'all' ? 'selected' : ''} style="background:#181829;color:#fff">✦ All Parts on Build Plate (${modelFiles.length})</option>
-                ${modelFiles.map(f => `<option value="${f.id}" ${String(f.id) === activePartVal ? 'selected' : ''} style="background:#181829;color:#fff">${UI.esc(f.original_name || f.filename)}</option>`).join('')}
+              <select id="${containerId}-part-select" style="background:transparent;border:none;color:var(--on-media);font-size:0.75rem;font-weight:600;cursor:pointer;outline:none;padding-right:2px">
+                <option value="all" ${activePartVal === 'all' ? 'selected' : ''} style="background:var(--media-bg);color:var(--on-media)">✦ All Parts on Build Plate (${modelFiles.length})</option>
+                ${modelFiles.map(f => `<option value="${f.id}" ${String(f.id) === activePartVal ? 'selected' : ''} style="background:var(--media-bg);color:var(--on-media)">${UI.esc(f.original_name || f.filename)}</option>`).join('')}
               </select>
             </div>
           ` : ''}
@@ -826,8 +826,8 @@ const Viewer = {
       </div>
 
       <!-- 3MF Object Tree / Parts Drawer -->
-      <div id="${containerId}-parts-drawer" style="display:none;position:absolute;top:48px;left:10px;width:240px;max-height:280px;background:rgba(18,18,30,0.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,0.18);border-radius:8px;padding:12px;z-index:25;box-shadow:0 8px 24px rgba(0,0,0,0.5);overflow-y:auto;font-size:0.75rem;color:#f1f5f9">
-        <div style="font-weight:700;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.08)">
+      <div id="${containerId}-parts-drawer" style="display:none;position:absolute;top:48px;left:10px;width:240px;max-height:280px;background:color-mix(in srgb, var(--media-panel) 94%, transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid color-mix(in srgb, var(--on-media) 18%, transparent);border-radius:8px;padding:12px;z-index:25;box-shadow:0 8px 24px color-mix(in srgb, var(--shade) 50%, transparent);overflow-y:auto;font-size:0.75rem;color:var(--on-media)">
+        <div style="font-weight:700;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;padding-bottom:6px;border-bottom:1px solid color-mix(in srgb, var(--on-media) 8%, transparent)">
           <span>3MF Objects & Parts</span>
           <span id="${containerId}-parts-count" style="color:var(--text-muted);font-weight:normal;font-size:0.7rem"></span>
         </div>
@@ -1147,10 +1147,10 @@ const Viewer = {
       if (!el) {
         el = document.createElement('div');
         el.className = 'viewer-status';
-        el.style.cssText = 'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:16px;pointer-events:none;font-size:.8rem;background:rgba(22,22,37,0.72)';
+        el.style.cssText = 'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:16px;pointer-events:none;font-size:.8rem;background:color-mix(in srgb, var(--media-bg) 72%, transparent)';
         container.appendChild(el);
       }
-      el.style.color = isError ? 'var(--accent-yellow, #fbbf24)' : 'var(--text-muted, #8b8ba7)';
+      el.style.color = isError ? 'var(--on-media-warning)' : 'var(--text-muted)';
       el.textContent = text;
     };
 
@@ -1368,7 +1368,7 @@ const Viewer = {
           if (footerEl) {
             footerEl.innerHTML = `
               <span style="display:flex;align-items:center;gap:6px">
-                <span class="badge badge-category" style="background:rgba(0,212,255,0.15);color:var(--accent-cyan)">BUILD PLATE</span>
+                <span class="badge badge-category" style="background:color-mix(in srgb, var(--accent-cyan) 15%, transparent);color:var(--accent-cyan)">BUILD PLATE</span>
                 <span style="color:var(--text-secondary);font-weight:500">Plate View (${validParts.length} parts arranged)</span>
               </span>
               <span style="opacity:0.6;font-size:0.7rem;display:inline-flex;align-items:center;gap:4px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="3" width="12" height="18" rx="6"/><line x1="12" y1="7" x2="12" y2="11"/></svg>Drag to rotate · Scroll to zoom · Right-click to pan</span>
@@ -1435,7 +1435,7 @@ const Viewer = {
               const partName = mesh.name || `Object #${idx + 1}`;
               const hexColor = mesh.material?.color ? '#' + mesh.material.color.getHexString() : '#00d4ff';
               return `
-                <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:4px;background:rgba(255,255,255,0.04)">
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:4px;background:color-mix(in srgb, var(--on-media) 4%, transparent)">
                   <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1">
                     <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${hexColor};flex-shrink:0"></span>
                     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${UI.esc(partName)}">${UI.esc(partName)}</span>
