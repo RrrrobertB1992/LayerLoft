@@ -864,15 +864,6 @@ select option{background:var(--bg-card);color:var(--text-primary)}
   margin-top: 8px;
 }
 
-@media (max-width: 900px) {
-  .settings-layout {
-    grid-template-columns: 1fr;
-  }
-  .settings-nav-sidebar {
-    position: static;
-  }
-}
-
 .settings-nav-sidebar {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -883,6 +874,18 @@ select option{background:var(--bg-card);color:var(--text-primary)}
   gap: 18px;
   position: sticky;
   top: 80px;
+}
+
+/* On a narrow screen the menu sits above the tab and scrolls with the page. This
+   comes after the rule above so it wins: before, the menu stayed stuck under the
+   top bar and the tab slid over it, hiding its last buttons. */
+@media (max-width: 900px) {
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+  .settings-nav-sidebar {
+    position: static;
+  }
 }
 
 .settings-nav-group {

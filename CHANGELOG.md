@@ -4,6 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.15 (December 16, 2026): Settings tabs open at their top and keep their place
+
+- **Settings tabs open at their top ([#141](https://github.com/RrrrobertB1992/LayerLoft/pull/141)):** **Configure MCP & View Guides →** and **Open Backup & Data Protection** on the **System & Storage** tab, and any tab picked from the Settings menu while the page is scrolled down, now open the tab at its top instead of keeping the old scroll position, which showed the MCP tab at its bottom (issue [#137](https://github.com/RrrrobertB1992/LayerLoft/issues/137)). Drawing the same tab again after a change on it, such as a new user role, keeps the page where it was.
+- **The address names the Settings tab ([#141](https://github.com/RrrrobertB1992/LayerLoft/pull/141)):** picking a tab sets the address to `#/settings?tab=...`, so a reload or Back opens that tab again instead of **Categories** (issue [#138](https://github.com/RrrrobertB1992/LayerLoft/issues/138)).
+- **A slow tab no longer covers the tab you picked ([#141](https://github.com/RrrrobertB1992/LayerLoft/pull/141)):** if a tab was still loading when you picked another one, the first could fill the page when it finished, under the other tab's name. Now only the tab picked last is shown (issue [#139](https://github.com/RrrrobertB1992/LayerLoft/issues/139)).
+- **Settings on a phone ([#141](https://github.com/RrrrobertB1992/LayerLoft/pull/141)):** on a narrow screen the Settings menu now scrolls away with the page instead of staying stuck under the top bar, where the tab slid over it and hid its last buttons, and tapping a tab scrolls down to it (issue [#140](https://github.com/RrrrobertB1992/LayerLoft/issues/140)).
+
 ### 4.3.14 (December 16, 2026): Two flaky tests fixed at their cause
 
 - **Store test ([#136](https://github.com/RrrrobertB1992/LayerLoft/pull/136)):** the test where a copy into the store fails blocked the store with a file named after the model's two-letter group folder. About once in 256 runs another test model (a ZIP whose contents change each run) already had a folder there, and the test stopped with `EISDIR`. It now puts the blocking file at the model's own folder inside its group, so it never meets another model (issue [#133](https://github.com/RrrrobertB1992/LayerLoft/issues/133)).
