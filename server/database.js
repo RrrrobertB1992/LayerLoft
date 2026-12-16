@@ -62,11 +62,19 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
-async function initDatabase() {
+// The 30-second auto-save. Started once, so opening the database again (a restore,
+// a reset to stock) doesn't add another timer each time.
+let autoSaveTimer = null;
+
+/**
+ * Opens the database. fresh: true starts from an empty database, as a new install
+ * does, whatever is on disk, and leaves writing it to the caller (resetDatabase).
+ */
+async function initDatabase({ fresh = false } = {}) {
   const SQL = await initSqlJs();
 
   // Load existing database or create new one
-  if (fs.existsSync(DB_PATH)) {
+  if (!fresh && fs.existsSync(DB_PATH)) {
     const fileBuffer = fs.readFileSync(DB_PATH);
     db = new SQL.Database(fileBuffer);
   } else {
@@ -242,7 +250,7 @@ async function initDatabase() {
   // ─── Versioned migrations ─────────────────────────────────────────────
   // Every schema change after the CREATE TABLE statements above lives in
   // server/migrations.js as a numbered migration, recorded in schema_migrations.
-  const dbFileExisted = fs.existsSync(DB_PATH);
+  const dbFileExisted = !fresh && fs.existsSync(DB_PATH);
   try {
     const result = runMigrations(db, {
       log: (msg) => console.log(`[Database] ${msg}`),
@@ -257,7 +265,7 @@ async function initDatabase() {
         }
       }
     });
-    if (result.applied.length) {
+    if (result.applied.length && !fresh) {
       // Write the upgraded database straight away instead of waiting for the debounced save
       fs.writeFileSync(DB_PATH, Buffer.from(db.export()));
       db.run('PRAGMA foreign_keys = ON');
@@ -309,13 +317,46 @@ async function initDatabase() {
     db.run("INSERT OR IGNORE INTO system_settings (key, value) VALUES ('scan_grouping_mode', 'folder')");
   }
 
-  saveDb();
+  if (!fresh) saveDb();
   console.log('✓ Database initialized');
 
   // Auto-save every 30 seconds
-  setInterval(saveDb, 30000);
+  if (!autoSaveTimer) autoSaveTimer = setInterval(saveDb, 30000);
 
   return db;
+}
+
+/**
+ * Reset to stock: replaces the database with a new, empty one, as a new install
+ * makes, holding only the user row given (the master admin, id 1). The new file is
+ * written through a temporary file, so the database on disk is either the old one
+ * or the new one, never half of each. If anything fails, the old database stays open
+ * and on disk as it was. Returns nothing; throws on failure.
+ */
+async function resetDatabase(keepUser) {
+  if (!keepUser || keepUser.id == null) throw new Error('No user to keep');
+  const oldDb = db;
+  // A save waiting to run would write the old database over the new one.
+  if (saveTimeout) { clearTimeout(saveTimeout); saveTimeout = null; }
+  try {
+    await initDatabase({ fresh: true });
+    const columns = all('PRAGMA table_info(users)').map(c => c.name);
+    const keep = columns.filter(c => Object.prototype.hasOwnProperty.call(keepUser, c));
+    db.run(
+      `INSERT INTO users (${keep.map(c => `"${c}"`).join(', ')}) VALUES (${keep.map(() => '?').join(', ')})`,
+      keep.map(c => (keepUser[c] === undefined ? null : keepUser[c]))
+    );
+    const data = Buffer.from(db.export());
+    db.run('PRAGMA foreign_keys = ON');
+    const tmp = path.join(path.dirname(DB_PATH), `.${path.basename(DB_PATH)}.reset.${process.pid}.tmp`);
+    fs.writeFileSync(tmp, data);
+    fs.renameSync(tmp, DB_PATH);
+  } catch (e) {
+    try { if (db && db !== oldDb) db.close(); } catch (_) { /* already gone */ }
+    db = oldDb;
+    throw e;
+  }
+  try { if (oldDb && oldDb !== db) oldDb.close(); } catch (_) { /* already closed */ }
 }
 
 // ─── Helper functions to wrap sql.js API ─────────────────────────────────
@@ -352,4 +393,4 @@ function run(sql, params = [], skipSave = false) {
   return { lastId, changes };
 }
 
-module.exports = { initDatabase, getDb, all, get, run, saveDb, UPLOADS_DIR, DATA_DIR };
+module.exports = { initDatabase, resetDatabase, getDb, all, get, run, saveDb, UPLOADS_DIR, DATA_DIR };

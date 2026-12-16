@@ -131,9 +131,8 @@ function saveBackup(kind = 'backup') {
   return { name, size: zip.length, infoFile };
 }
 
-/** The saved backups in the backups folder, newest first. */
-function listBackups() {
-  const folder = backupFolder();
+/** The saved backups in the backups folder (or the folder given), newest first. */
+function listBackups(folder = backupFolder()) {
   let names = [];
   try { names = fs.readdirSync(folder); } catch (e) { return []; }
   const set = new Set(names);
@@ -153,18 +152,18 @@ function listBackups() {
  * The full path of a saved backup or its info file, for a name sent by the browser.
  * Only names LayerLoft gives its backups are accepted; anything else gives null.
  */
-function backupPath(name) {
+function backupPath(name, folder = backupFolder()) {
   const n = String(name || '');
   const zipName = n.endsWith(INFO_SUFFIX) ? n.slice(0, -INFO_SUFFIX.length) + '.zip' : n;
   if (!BACKUP_RE.test(zipName) || n.includes('/') || n.includes('\\')) return null;
-  const file = path.join(backupFolder(), n);
+  const file = path.join(folder, n);
   return fs.existsSync(file) ? file : null;
 }
 
 /** Deletes a saved backup and its info file. Only LayerLoft's own backup names. */
-function deleteBackup(name) {
+function deleteBackup(name, folder = backupFolder()) {
   if (!BACKUP_RE.test(String(name || ''))) return false;
-  const file = backupPath(name);
+  const file = backupPath(name, folder);
   if (!file) return false;
   fs.unlinkSync(file);
   const info = path.join(path.dirname(file), name.replace(/\.zip$/, INFO_SUFFIX));

@@ -75,6 +75,10 @@ const API = {
   testSMTP(data) { return this.request('/api/settings/smtp/test', { method: 'POST', body: JSON.stringify(data) }); },
   testOidcDiscovery(issuer_url) { return this.request('/api/settings/oidc/test', { method: 'POST', body: JSON.stringify({ issuer_url }) }); },
   getViewMode() { return this.request('/api/settings/view-mode'); },
+  // Reset to stock (master admin only)
+  resetToStock(data) {
+    return this.request('/api/system/reset-to-stock', { method: 'POST', body: JSON.stringify(data) });
+  },
   // Backup & Data Protection (#54, #55, #56)
   getBackups() { return this.request('/api/system/backups'); },
   saveBackupSettings(data) { return this.request('/api/system/backups/settings', { method: 'PUT', body: JSON.stringify(data) }); },

@@ -37,6 +37,15 @@ function getJwtSecret() {
 }
 
 /**
+ * Forgets the secret in use, so the next token is checked against the database's.
+ * A reset to stock starts a new database without one, so a new secret is
+ * made and every login and API key made before the reset stops working.
+ */
+function forgetJwtSecret() {
+  cachedSecret = null;
+}
+
+/**
  * Checks a login token or API key and returns the account as it is now (#118): the
  * role comes from the database, not from the token, so a lowered role counts at once
  * and a deleted account's tokens stop working. Returns null for a token whose account
@@ -111,5 +120,6 @@ module.exports = {
   authenticate,
   requireAdmin,
   requireUploader,
-  getJwtSecret
+  getJwtSecret,
+  forgetJwtSecret
 };

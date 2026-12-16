@@ -981,6 +981,11 @@ function modelsOutsideStore() {
 // ─── Copy every model that is still outside the store into it ──────────────
 let adoptStatus = { running: false, total: 0, done: 0, stored: 0, duplicates: 0, skipped: 0, failed: 0, current: '', problems: [], startedAt: null, finishedAt: null };
 
+/** Forgets the last "copy into the store", after a reset to stock (it names models that are gone). */
+function forgetAdoptStatus() {
+  if (!adoptStatus.running) adoptStatus = { running: false, total: 0, done: 0, stored: 0, duplicates: 0, skipped: 0, failed: 0, current: '', problems: [], startedAt: null, finishedAt: null };
+}
+
 function getAdoptStatus() {
   return { ...adoptStatus, remaining: modelsOutsideStore().length, problems: adoptStatus.problems.slice(-50) };
 }
@@ -1182,6 +1187,7 @@ module.exports = {
   adoptModel,
   modelsOutsideStore,
   getAdoptStatus,
+  forgetAdoptStatus,
   startAdoptAll,
   sortUnsorted,
   syncMetaForModels,

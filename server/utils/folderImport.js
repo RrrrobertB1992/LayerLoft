@@ -56,6 +56,11 @@ function freshStatus(sourcePath) {
   };
 }
 
+/** Forgets the last import, after a reset to stock (it names models that are gone). */
+function forgetLastImport() {
+  if (!job) lastJob = null;
+}
+
 function getImportStatus() {
   return job ? { ...job, errors: [...job.errors], importedModels: [...job.importedModels] } : (lastJob ? { ...lastJob } : { running: false });
 }
@@ -323,6 +328,7 @@ module.exports = {
   startImport,
   runImport,
   getImportStatus,
+  forgetLastImport,
   cancelImport,
   findModels,
   validateSource
