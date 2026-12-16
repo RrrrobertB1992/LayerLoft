@@ -4417,10 +4417,13 @@ async function runStoreOnlyTests() {
     });
 
     await check('Store only: when copying into the store fails, the model and its files stay as they were', async () => {
-      // A file where the store's folder for this hash should go makes the copy fail.
       const goneStl = oldLib['Gone/gone.stl'];
       fs.writeFileSync(path.join(libDir, 'Gone/gone.stl'), goneStl);
-      const block = path.join(storeDir, sha256(goneStl).slice(0, 2));
+      // A file where the model's store folder goes makes the copy fail. It sits inside
+      // its two-letter group folder, which other models may already share (#133).
+      const goneHash = sha256(goneStl);
+      fs.mkdirSync(path.join(storeDir, goneHash.slice(0, 2)), { recursive: true });
+      const block = path.join(storeDir, goneHash.slice(0, 2), goneHash);
       fs.writeFileSync(block, 'not a folder');
       const gone = (await api('/api/models?limit=500')).data.models.find(m => m.name === 'Gone');
       const up = await upload(gone.id, [['gone_notes.txt', 'keep me']]);

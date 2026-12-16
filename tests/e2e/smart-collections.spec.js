@@ -78,7 +78,7 @@ test('make a smart collection with the rule builder, see its live count, and it 
   await otherCard.locator('button[title="Add to collection"]').click();
   await expect(dialog.locator('#modal-title')).toHaveText('Manage Collections');
   await expect(dialog.locator(`input[name="project_ids"][value="${id}"]`)).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('#modal-close-btn').click();
   expectNoBrowserErrors(page);
 });
 

@@ -39,6 +39,20 @@ async function preparePage(page) {
   await page.addInitScript(() => {
     if (!localStorage.getItem('gv_last_seen_version')) localStorage.setItem('gv_last_seen_version', '2.5.0');
   });
+  // No background blur. The test browser draws without a graphics card, and the
+  // blur behind a dialog (.modal-overlay) every so often freezes the page for
+  // seconds just after the dialog opens: timers fire late and checks see old text
+  // (issue #134). Everything else looks and works as in a normal browser.
+  await page.addInitScript(() => {
+    const noBlur = () => {
+      const style = document.createElement('style');
+      style.dataset.e2e = 'no-blur';
+      style.textContent = '*,*::before,*::after{backdrop-filter:none !important;-webkit-backdrop-filter:none !important}';
+      document.head.appendChild(style);
+    };
+    if (document.head) noBlur();
+    else document.addEventListener('DOMContentLoaded', noBlur, { once: true });
+  });
   page.browserErrors = errors;
   return page;
 }

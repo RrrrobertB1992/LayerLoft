@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.14 (December 16, 2026): Two flaky tests fixed at their cause
+
+- **Store test ([#136](https://github.com/RrrrobertB1992/LayerLoft/pull/136)):** the test where a copy into the store fails blocked the store with a file named after the model's two-letter group folder. About once in 256 runs another test model (a ZIP whose contents change each run) already had a folder there, and the test stopped with `EISDIR`. It now puts the blocking file at the model's own folder inside its group, so it never meets another model (issue [#133](https://github.com/RrrrobertB1992/LayerLoft/issues/133)).
+- **Browser tests no longer stall after a dialog opens ([#136](https://github.com/RrrrobertB1992/LayerLoft/pull/136)):** the test browser draws without a graphics card, and the blur behind a dialog sometimes froze the page for seconds right after the dialog opened, so the smart collection count seemed stuck at **Counting…** although LayerLoft had already shown the answer (issue [#134](https://github.com/RrrrobertB1992/LayerLoft/issues/134)). The browser tests now turn the background blur off; LayerLoft itself is unchanged. The smart collections test also closes the **Manage Collections** dialog with its × button, which is there even when the list is empty, so the test passes when run on its own.
+
 ### 4.3.13 (December 15, 2026): Add from link gets past Thingiverse's bot check
 
 - **Add from link works again on public Thingiverse things ([#135](https://github.com/RrrrobertB1992/LayerLoft/pull/135)):** a bot check in front of Thingiverse's API turned away LayerLoft's requests, because they carried Node's own client name, and LayerLoft showed that as "it may be private, or only for people signed in to Thingiverse". Every request to Thingiverse (the API and the file downloads) now names LayerLoft. When the bot check still stops a request, the message says so and that it says nothing about the thing or the token; a real refusal from Thingiverse now quotes Thingiverse's own reason, and a turned-down App Token reminds you that it has to be the App Token, not the Client ID or the Client Secret.
