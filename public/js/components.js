@@ -1737,6 +1737,33 @@ const UI = {
     return `${n(p.bed_width)} × ${n(p.bed_depth)} × ${n(p.bed_height)} mm`;
   },
 
+  /**
+   * The nozzle heaters in a Moonraker object list, in toolhead order:
+   * extruder, extruder1, extruder2... Klipper names every toolhead's heater this way.
+   */
+  printerExtruders(objects) {
+    const names = (Array.isArray(objects) ? objects : []).filter(n => typeof n === 'string' && /^extruder\d*$/.test(n));
+    const num = n => (n === 'extruder' ? 0 : Number(n.slice(8)));
+    return [...new Set(names)].sort((a, b) => num(a) - num(b));
+  },
+
+  /**
+   * The sidebar temperature line of a printer: the nozzles, then the bed.
+   * One nozzle reads "N: 26°C"; with several, each is numbered by its toolhead
+   * (extruder is N1, extruder1 is N2...). `temps` maps a heater's name to its temperature.
+   */
+  printerTempsHtml(temps = {}, extruders = ['extruder']) {
+    const t = v => (typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v)}°C` : '--°C');
+    const list = extruders && extruders.length ? extruders : ['extruder'];
+    const many = list.length > 1;
+    const nozzles = list.map(name => {
+      const n = name === 'extruder' ? 1 : Number(name.slice(8)) + 1;
+      const label = many ? `N${n}` : 'N';
+      return `<span class="nozzle-temp" data-heater="${this.escapeHtml(name)}" title="${many ? `Nozzle ${n}` : 'Nozzle'}">${label}: ${t(temps[name])}</span>`;
+    }).join('');
+    return `${nozzles}<span class="bed-temp" title="Bed">B: ${t(temps.heater_bed)}</span>`;
+  },
+
   // Settings > 3D Printers. `editing` is the printer being edited (issue #57):
   // the same form, filled in, saves it under its own id.
   printersSettingsForm(printers = [], editing = null) {
@@ -1753,6 +1780,7 @@ const UI = {
             <div style="font-size:0.775rem; color:var(--text-muted); display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:1px">
               <span class="printer-url">${p.url ? this.escapeHtml(p.url) : 'No network connection'}</span>
               ${bed ? `<span class="printer-bed">Bed ${bed}</span>` : ''}
+              ${p.url && p.hide_temps ? '<span class="printer-temps-mode">Temperatures hidden</span>' : p.url && p.show_all_nozzles ? '<span class="printer-temps-mode">All nozzles shown</span>' : ''}
               ${p.api_key ? '<span class="badge" style="font-size:0.65rem; padding:1px 5px; border-radius:4px; background:color-mix(in srgb, var(--warning) 10%, transparent); color:var(--warning); border:1px solid color-mix(in srgb, var(--warning) 20%, transparent)">API KEY</span>' : ''}
             </div>
           </div>
@@ -1813,6 +1841,17 @@ const UI = {
             <div>
               <label style="${labelStyle}">Moonraker URL (optional)</label>
               <input type="url" name="url" placeholder="http://192.168.1.150:7125" class="form-input" style="width: 100%" value="${val(e.url)}">
+            </div>
+            <div>
+              <span style="${labelStyle}">Sidebar temperatures</span>
+              <label style="display:flex; align-items:flex-start; gap:8px; font-size:0.825rem; color:var(--text-secondary); margin-bottom:6px">
+                <input type="checkbox" name="show_all_nozzles" value="true" style="margin-top:3px" ${e.show_all_nozzles ? 'checked' : ''}>
+                <span>Show every nozzle's temperature (N1, N2...), for printers with more than one toolhead</span>
+              </label>
+              <label style="display:flex; align-items:flex-start; gap:8px; font-size:0.825rem; color:var(--text-secondary)">
+                <input type="checkbox" name="hide_temps" value="true" style="margin-top:3px" ${e.hide_temps ? 'checked' : ''}>
+                <span>Hide the temperatures (the sidebar still shows whether the printer is connected)</span>
+              </label>
             </div>
             <div>
               <label style="${labelStyle}">API Key (Optional)</label>

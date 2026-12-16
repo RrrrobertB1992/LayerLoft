@@ -1600,6 +1600,25 @@ async function runStaticAndUiChecks() {
     assert(/name="id" value="17"/.test(editHtml) && editHtml.includes('Save Printer') && editHtml.includes('value="220"'), 'The edit form should be filled in and keep the printer id');
     assert(!editHtml.includes('secret-key') && editHtml.includes('Leave empty to keep the saved key'), 'The edit form must not show the saved API key');
 
+    // Sidebar temperatures: every nozzle, or none, per printer.
+    assert(/name="show_all_nozzles"(?![^>]*checked)/.test(printersHtml) && /name="hide_temps"(?![^>]*checked)/.test(printersHtml), 'A new printer should start with both temperature switches off');
+    assert(/name="show_all_nozzles"(?![^>]*checked)/.test(editHtml) && /name="hide_temps"(?![^>]*checked)/.test(editHtml), 'A printer saved before the switches should show both off');
+    const multiPrinter = { id: '18', name: 'U1', url: 'http://u1:7125', show_all_nozzles: true };
+    const multiEdit = UI.printersSettingsForm([multiPrinter], multiPrinter);
+    assert(/name="show_all_nozzles"[^>]*checked/.test(multiEdit) && /name="hide_temps"(?![^>]*checked)/.test(multiEdit), 'The edit form should show the saved "every nozzle" switch');
+    assert(multiEdit.includes('All nozzles shown'), 'The printer list should say that all nozzles are shown');
+    const hiddenPrinter = { id: '19', name: 'Quiet', url: 'http://q:7125', show_all_nozzles: true, hide_temps: true };
+    const hiddenEdit = UI.printersSettingsForm([hiddenPrinter], hiddenPrinter);
+    assert(/name="hide_temps"[^>]*checked/.test(hiddenEdit) && hiddenEdit.includes('Temperatures hidden') && !hiddenEdit.includes('All nozzles shown'), 'The printer list should say that the temperatures are hidden');
+    assert(!listHtml.includes('Temperatures hidden') && !listHtml.includes('All nozzles shown'), 'A printer without the switches should show no temperature note');
+    assert(JSON.stringify(UI.printerExtruders(['heater_bed', 'extruder2', 'extruder', 'extruder10', 'extruder1', 'extruder_stepper e1', 'extruder3', 'extruder'])) === JSON.stringify(['extruder', 'extruder1', 'extruder2', 'extruder3', 'extruder10']), 'Expected the nozzle heaters in toolhead order, without steppers or repeats');
+    assert(UI.printerExtruders(undefined).length === 0 && UI.printerExtruders(['heater_bed']).length === 0, 'No object list means no nozzles found');
+    const oneNozzle = UI.printerTempsHtml({ extruder: 25.6, heater_bed: 24.2 }, ['extruder']);
+    assert(/>N: 26°C</.test(oneNozzle) && />B: 24°C</.test(oneNozzle) && !/N1/.test(oneNozzle), 'One nozzle should read "N: 26°C B: 24°C", as before');
+    const fourNozzles = UI.printerTempsHtml({ extruder: 210, extruder1: 25, extruder3: 199.6, heater_bed: 60 }, ['extruder', 'extruder1', 'extruder2', 'extruder3']);
+    assert(/>N1: 210°C</.test(fourNozzles) && />N2: 25°C</.test(fourNozzles) && />N3: --°C</.test(fourNozzles) && />N4: 200°C</.test(fourNozzles) && />B: 60°C</.test(fourNozzles), 'Four nozzles should read N1 to N4, then the bed');
+    assert(/>N: --°C</.test(UI.printerTempsHtml({}, [])) && />B: --°C</.test(UI.printerTempsHtml()), 'Unknown temperatures should read --°C');
+
     // 5. OIDC SSO Login Form rendering (Issue #84 guard)
     const oidcLoginHtml = UI.loginForm(false, { oidc_enabled: true, oidc_button_label: 'Pocket-ID SSO' });
     assert(oidcLoginHtml.includes('href="/api/auth/oidc/login"'), 'Expected SSO button link in login form when oidc_enabled (Issue #84)');

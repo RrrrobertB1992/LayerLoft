@@ -493,7 +493,8 @@ input,select,textarea{font-family:var(--font)}
 .sidebar-printer-card{background:var(--bg-card);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:0.75rem;transition:all var(--transition)}
 .sidebar-printer-card:hover{border-color:var(--border-hover)}
 .sidebar-printer-header{display:flex;align-items:center;justify-content:space-between;font-weight:600;color:var(--text-primary);margin-bottom:2px}
-.sidebar-printer-temps{display:flex;gap:10px;font-size:0.7rem;color:var(--text-secondary)}
+.sidebar-printer-temps{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:0.7rem;color:var(--text-secondary)}
+.sidebar-printer-temps span{white-space:nowrap}
 
 .sidebar-kofi-card{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:6px;background:linear-gradient(135deg, rgba(255,94,91,0.12) 0%, rgba(245,158,11,0.08) 100%);border:1px solid rgba(255,94,91,0.28);text-decoration:none;transition:all var(--transition)}
 .sidebar-kofi-card:hover{background:linear-gradient(135deg, rgba(255,94,91,0.2) 0%, rgba(245,158,11,0.14) 100%);border-color:rgba(255,94,91,0.5);transform:translateY(-1px)}
