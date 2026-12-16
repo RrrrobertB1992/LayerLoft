@@ -51,12 +51,3 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 14
-
-      # TEMPORARY (PR #144 only, removed before merge): keep the theme screenshots.
-      - name: Keep theme screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: theme-screenshots
-          path: test-results/theme-screenshots/
-          retention-days: 3
