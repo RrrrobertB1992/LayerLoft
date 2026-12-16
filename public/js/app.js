@@ -114,7 +114,8 @@ const App = {
     this.route();
     this.checkWhatsNew();
     // Right after a reset to stock: say what happened and ask for the login.
-    const resetNotice = sessionStorage.getItem('ll_reset_notice');
+    let resetNotice = null;
+    try { resetNotice = sessionStorage.getItem('ll_reset_notice'); } catch (e) { resetNotice = null; }
     if (resetNotice) {
       sessionStorage.removeItem('ll_reset_notice');
       if (!this.currentUser) this.showLogin(resetNotice);
