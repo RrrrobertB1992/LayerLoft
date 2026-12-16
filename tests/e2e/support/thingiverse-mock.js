@@ -24,9 +24,17 @@ const CLIP_STL = cubeStl('thingiverse_cable_clip');
 const SPARE_STL = cubeStl('thingiverse_spare_part');
 const TOKEN = 'mock-thingiverse-app-token-1234';
 
+// What the bot check in front of Thingiverse sends instead of the API's answer: a 403
+// HTML page marked cf-mitigated: challenge (Cloudflare documents that header for its
+// challenge pages). Trimmed; the real page also carries a script that a browser runs.
+const BOT_CHECK_HEADERS = { 'Content-Type': 'text/html; charset=UTF-8', 'cf-mitigated': 'challenge', Server: 'cloudflare', 'Cache-Control': 'private, max-age=0, no-store, no-cache, must-revalidate' };
+const BOT_CHECK_PAGE = '<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title><meta http-equiv="refresh" content="390"></head><body><div class="main-wrapper" role="main"><div class="main-content"><noscript><div class="h2"><span id="challenge-error-text">Enable JavaScript and cookies to continue</span></div></noscript></div></div></body></html>';
+// The names of generic HTTP clients that the bot check turns away, like Node's own fetch.
+const GENERIC_CLIENTS = /^(node|undici|python-requests|python-httpx|axios|curl|wget)\b/i;
+
 /**
  * Starts the stand-in on port (0 for any free one). Returns { url, token, requests, close }.
- * requests lists every request: { method, path, authorization }.
+ * requests lists every request: { method, path, authorization, userAgent }.
  *
  * Things:
  *   4242  Cable Clip: an STL (through a redirect), a second STL whose API download is
@@ -34,6 +42,10 @@ const TOKEN = 'mock-thingiverse-app-token-1234';
  *         two pictures (the second is the main one) and two tags
  *   4040  not found        5050  private          6060  files only for signed-in people
  *   7070  only .skp files  8080  a download that is sent on to a plain-http address
+ *   9090  refused by Thingiverse with its own JSON reason
+ *   9191  always stopped by the bot check (as when the server's address is blocked)
+ * Any request with no User-Agent or a generic client's one (such as Node's "node") gets
+ * the bot check's page, as the real API does, whatever it asks for.
  * /cdn/huge.stl is a file of bigBytes bytes, sent without its size, for the size limit.
  */
 function startThingiverseMock({ port = 0, token = TOKEN, bigBytes = 0 } = {}) {
@@ -75,8 +87,14 @@ function startThingiverseMock({ port = 0, token = TOKEN, bigBytes = 0 } = {}) {
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://mock');
-    requests.push({ method: req.method, path: url.pathname, authorization: req.headers.authorization || null });
+    const userAgent = req.headers['user-agent'] || '';
+    requests.push({ method: req.method, path: url.pathname, authorization: req.headers.authorization || null, userAgent });
     const json = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+
+    if (!userAgent || GENERIC_CLIENTS.test(userAgent) || /^\/things\/9191(\/|$)/.test(url.pathname)) {
+      res.writeHead(403, BOT_CHECK_HEADERS);
+      return res.end(BOT_CHECK_PAGE);
+    }
 
     // The "file host": no token needed, like Thingiverse's CDN.
     if (url.pathname === '/cdn/cable_clip.stl') { res.writeHead(200, { 'Content-Type': 'model/stl' }); return res.end(CLIP_STL); }
@@ -105,6 +123,7 @@ function startThingiverseMock({ port = 0, token = TOKEN, bigBytes = 0 } = {}) {
     if (id === '4040') return json(404, { error: 'Not Found' });
     if (id === '5050' && !part) return json(200, thing(id, { is_private: true }));
     if (id === '6060' && part === 'files') return json(403, { error: 'Forbidden' });
+    if (id === '9090') return json(403, { error: 'This thing is only visible to its creator' });
     if (!['4242', '6060', '7070', '8080'].includes(id)) return json(404, { error: 'Not Found' });
     if (!part) return json(200, thing(id, id === '4242' ? {} : { name: `Thing ${id}` }));
     if (part === 'files') {
