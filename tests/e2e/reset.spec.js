@@ -34,14 +34,14 @@ test('the master admin resets LayerLoft to stock and logs in again', async ({ pa
 
   // The right password resets LayerLoft, logs out and asks to log in again.
   await dialog.locator('#reset-password').fill(ADMIN.password);
+  // The page reloads as soon as the answer comes, so only its status is read here.
   const responsePromise = page.waitForResponse(r => r.url().endsWith('/api/system/reset-to-stock') && r.request().method() === 'POST');
+  const reloaded = page.waitForEvent('load', { timeout: 15000 });
   await dialog.locator('#reset-to-stock-submit').click();
-  const response = await responsePromise;
-  expect(response.status()).toBe(200);
-  expect((await response.json()).modelsRemoved).toBeGreaterThan(0);
-  await page.waitForEvent('load', { timeout: 15000 });
+  expect((await responsePromise).status()).toBe(200);
+  await reloaded;
   await expect(dialog.locator('#modal-title')).toHaveText('Login');
-  await expect(dialog.locator('.login-notice')).toContainText('LayerLoft was reset to stock');
+  await expect(dialog.locator('.login-notice')).toContainText(/LayerLoft was reset to stock: [1-9]\d* models? removed/);
   await expect(page.locator('#sidebar-username')).toHaveText('Guest User');
 
   // The master admin's username and password still work.
