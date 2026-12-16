@@ -4,7 +4,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.3.13 (December 16, 2026): Settings tabs open at their top and keep their place
+### 4.3.15 (December 16, 2026): Settings tabs open at their top and keep their place
 
 - **Settings tabs open at their top ([#141](https://github.com/RrrrobertB1992/LayerLoft/pull/141)):** **Configure MCP & View Guides →** and **Open Backup & Data Protection** on the **System & Storage** tab, and any tab picked from the Settings menu while the page is scrolled down, now open the tab at its top instead of keeping the old scroll position, which showed the MCP tab at its bottom (issue [#137](https://github.com/RrrrobertB1992/LayerLoft/issues/137)). Drawing the same tab again after a change on it, such as a new user role, keeps the page where it was.
 - **The address names the Settings tab ([#141](https://github.com/RrrrobertB1992/LayerLoft/pull/141)):** picking a tab sets the address to `#/settings?tab=...`, so a reload or Back opens that tab again instead of **Categories** (issue [#138](https://github.com/RrrrobertB1992/LayerLoft/issues/138)).
