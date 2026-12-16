@@ -33,7 +33,7 @@ Object.assign(UI, {
     const arg = `${Number(modelId)}, '${kind}', ${this.jsArg(item.name)}, '${where}'`;
     return `<span class="ai-chip" data-ai-kind="${kind}" data-ai-name="${this.esc(item.name)}" style="display:inline-flex;align-items:center;gap:6px;padding:3px 4px 3px 10px;border:1px dashed var(--accent-cyan);border-radius:999px;font-size:.78rem;color:var(--text-primary);background:var(--bg-tertiary)">
         <span class="ai-chip-name">${this.esc(label)}</span>${item.existing ? '' : '<span class="ai-chip-new" title="Not in your library yet" style="font-size:.65rem;color:var(--text-muted)">new</span>'}
-        <button type="button" class="btn btn-ghost btn-xs ai-chip-accept" title="Accept" aria-label="Accept ${this.esc(label)}" onclick="App.acceptAiSuggestion(${arg})" style="padding:2px 6px;color:var(--success, #10b981)">✓</button>
+        <button type="button" class="btn btn-ghost btn-xs ai-chip-accept" title="Accept" aria-label="Accept ${this.esc(label)}" onclick="App.acceptAiSuggestion(${arg})" style="padding:2px 6px;color:var(--success)">✓</button>
         <button type="button" class="btn btn-ghost btn-xs ai-chip-ignore" title="Ignore" aria-label="Ignore ${this.esc(label)}" onclick="App.ignoreAiSuggestion(${arg})" style="padding:2px 6px;color:var(--text-muted)">✕</button>
       </span>`;
   },
@@ -49,7 +49,7 @@ Object.assign(UI, {
     ];
     let html = '';
     if (view.error && (view.status === 'failed' || where === 'bulk')) {
-      html += `<div class="ai-error" style="color:var(--accent-pink, #ec4899);font-size:.85rem;margin-bottom:${chips.length ? '10px' : '0'}">${this.esc(view.error)}</div>`;
+      html += `<div class="ai-error" style="color:var(--accent-pink);font-size:.85rem;margin-bottom:${chips.length ? '10px' : '0'}">${this.esc(view.error)}</div>`;
     }
     if (chips.length) {
       html += `<div class="ai-chips" style="display:flex;flex-wrap:wrap;gap:8px">${chips.join('')}</div>`;
@@ -153,7 +153,7 @@ Object.assign(UI, {
   aiKeyState(p) {
     if (!p.has_key) return '<span style="color:var(--text-muted)">No key saved.</span>';
     return `Saved key: <code class="ai-key-hint">${this.esc(p.key_hint || '••••••••')}</code>
-      <button type="button" class="btn btn-ghost btn-xs ai-remove-key" onclick="App.removeAiKey('${p.id}')" style="color:var(--accent-pink, #ec4899)">Remove key</button>`;
+      <button type="button" class="btn btn-ghost btn-xs ai-remove-key" onclick="App.removeAiKey('${p.id}')" style="color:var(--accent-pink)">Remove key</button>`;
   },
 
   /** One provider in Settings > AI. */
@@ -199,8 +199,8 @@ Object.assign(UI, {
 
   /** What a test found, for a provider's row or for "Try them in order". */
   aiTestResult(r, single) {
-    const ok = 'color:var(--success, #10b981)';
-    const bad = 'color:var(--accent-pink, #ec4899)';
+    const ok = 'color:var(--success)';
+    const bad = 'color:var(--accent-pink)';
     if (r.ok) {
       const tags = (r.tags || []).join(', ');
       const answered = `${single ? 'Works' : `${this.esc(r.label)} answered`}: ${this.esc(String(r.seconds))} s, suggested ${this.esc(tags)}${r.category ? ` and the category ${this.esc(r.category)}` : ''}.`;

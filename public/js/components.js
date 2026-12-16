@@ -131,8 +131,8 @@ const UI = {
         ? `<span style="display:inline-block;width:14px;font-size:10px;transition:transform .2s;transform:rotate(${isOpen ? '90' : '0'}deg);cursor:pointer" onclick="event.stopPropagation();const childDiv = this.parentElement.nextElementSibling; if(childDiv && childDiv.classList.contains('tree-children')) { childDiv.classList.toggle('collapsed'); childDiv.style.display = childDiv.style.display === 'none' ? 'block' : 'none'; } this.style.transform=this.style.transform.includes('90')?'rotate(0deg)':'rotate(90deg)'">▶</span>`
         : `<span style="display:inline-block;width:14px"></span>`;
       
-      let html = `<div class="tree-node" style="padding:4px 8px 4px ${8 + indent}px;cursor:pointer;border-radius:4px;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${isActive ? 'background:var(--accent-cyan);background:rgba(0,212,255,0.15);color:var(--accent-cyan);font-weight:600' : 'color:var(--text-secondary)'}" onclick="App.browseTo(${UI.jsArg(node.path)})" title="${UI.esc(node.name)}" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, ${UI.jsArg(node.path)})">
-        ${arrow} <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;color:#f59e0b"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${UI.esc(node.name)}
+      let html = `<div class="tree-node" style="padding:4px 8px 4px ${8 + indent}px;cursor:pointer;border-radius:4px;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${isActive ? 'background:var(--accent-cyan);background:color-mix(in srgb, var(--accent-cyan) 15%, transparent);color:var(--accent-cyan);font-weight:600' : 'color:var(--text-secondary)'}" onclick="App.browseTo(${UI.jsArg(node.path)})" title="${UI.esc(node.name)}" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, ${UI.jsArg(node.path)})">
+        ${arrow} <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;color:var(--folder)"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${UI.esc(node.name)}
       </div>`;
       
       if (hasChildren) {
@@ -144,7 +144,7 @@ const UI = {
     
     // root item
     const isRootActive = activePath === '';
-    let html = `<div class="tree-node" style="padding:4px 8px;cursor:pointer;border-radius:4px;font-size:.8rem;font-weight:600;display:flex;align-items:center;gap:6px;${isRootActive ? 'background:rgba(0,212,255,0.15);color:var(--accent-cyan)' : 'color:var(--text-secondary)'}" onclick="App.browseTo('')" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, '')">
+    let html = `<div class="tree-node" style="padding:4px 8px;cursor:pointer;border-radius:4px;font-size:.8rem;font-weight:600;display:flex;align-items:center;gap:6px;${isRootActive ? 'background:color-mix(in srgb, var(--accent-cyan) 15%, transparent);color:var(--accent-cyan)' : 'color:var(--text-secondary)'}" onclick="App.browseTo('')" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, '')">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>Library Root
     </div>`;
     
@@ -199,7 +199,7 @@ const UI = {
       thumb = `<div class="model-card-placeholder" style="background:${this.gradient(String(file.name))};display:flex;align-items:center;justify-content:center"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.4"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>`;
     }
     
-    const folderLabel = file.folderPath ? `<div style="font-size:0.65rem;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;display:flex;align-items:center;gap:3px" title="${this.esc(file.folderPath)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#f59e0b"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${this.esc(file.folderPath)}</div>` : '';
+    const folderLabel = file.folderPath ? `<div style="font-size:0.65rem;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;display:flex;align-items:center;gap:3px" title="${this.esc(file.folderPath)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--folder)"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>${this.esc(file.folderPath)}</div>` : '';
     const itemPath = `${file.folderPath ? file.folderPath+'/' : ''}${file.name}`;
     const isSelected = App.selectedBrowsePaths?.includes(itemPath);
     
@@ -291,7 +291,7 @@ const UI = {
       </div>
     `;
 
-    const versionBadge = m.version_count > 0 ? `<span class="badge" style="background:rgba(16,185,129,0.15);color:#10b981;border:1px solid rgba(16,185,129,0.3);font-size:0.65rem;padding:1px 5px" title="${m.version_count + 1} versions available">v${m.version_count + 1}</span>` : '';
+    const versionBadge = m.version_count > 0 ? `<span class="badge" style="background:color-mix(in srgb, var(--success) 15%, transparent);color:var(--success);border:1px solid color-mix(in srgb, var(--success) 30%, transparent);font-size:0.65rem;padding:1px 5px" title="${m.version_count + 1} versions available">v${m.version_count + 1}</span>` : '';
 
     const cardClick = inCollection
       ? `App.handleCollectionModelCardClick(event, ${m.id}, ${m.latest_version_id || m.id})`
@@ -345,7 +345,7 @@ const UI = {
 
   sortingRulesInfo(rules = null) {
     if (!rules) return 'New models are sorted into categories and tags by keyword rules.';
-    const err = rules.error ? `<div style="color:#ef4444;margin-top:4px">The rules file has a problem, so the built-in rules are used: ${this.esc(rules.error)}</div>` : '';
+    const err = rules.error ? `<div style="color:var(--error);margin-top:4px">The rules file has a problem, so the built-in rules are used: ${this.esc(rules.error)}</div>` : '';
     return `New models are sorted by ${rules.rules || 0} category rules and ${rules.tagRules || 0} tag rules from <code>${this.esc(rules.path || '')}</code>. Models no rule matches go to "${this.esc(rules.unsortedCategory || 'Unsorted')}". Edit that file, then sort the unsorted models again.${err}`;
   },
 
@@ -407,8 +407,8 @@ const UI = {
           Are you sure you want to delete <strong>${UI.countOf(count, 'model')}</strong>?<br>
           This action cannot be undone.
         </div>
-        <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
-          <label class="form-checkbox" style="color: #ef4444; font-weight: 600; margin: 0">
+        <div class="form-group" style="padding: 12px; background: color-mix(in srgb, var(--error) 10%, transparent); border-radius: 6px; border: 1px solid color-mix(in srgb, var(--error) 20%, transparent)">
+          <label class="form-checkbox" style="color: var(--error); font-weight: 600; margin: 0">
             <input type="checkbox" name="delete_disk"> 
             Also delete LayerLoft's copies in the store
             <span style="display:block;font-weight:400;font-size:0.75rem;color:var(--text-muted);margin-top:4px">Files outside the store, like the originals you imported from, are never deleted.</span>
@@ -510,7 +510,7 @@ const UI = {
       const isChecked = selectedIds.includes(p.id) ? 'checked' : '';
       return `
         <label class="collection-checkbox-item" style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:6px;cursor:pointer;user-select:none;transition:background 0.15s ease;">
-          <input type="checkbox" name="project_ids" value="${p.id}" ${isChecked} style="accent-color:var(--accent-primary);width:16px;height:16px;cursor:pointer;">
+          <input type="checkbox" name="project_ids" value="${p.id}" ${isChecked} style="accent-color:var(--accent-cyan);width:16px;height:16px;cursor:pointer;">
           <span style="font-weight:500;font-size:.88rem;color:var(--text-primary);flex:1">${this.escapeHtml(p.name)}</span>
           ${p.visibility === 'private' ? '<span style="font-size:.7rem;color:var(--text-muted);background:var(--bg-tertiary);padding:2px 6px;border-radius:4px;border:1px solid var(--border)">🔒 Private</span>' : ''}
         </label>
@@ -723,7 +723,7 @@ const UI = {
         <div class="panel-header">
           <div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>Model Preview</div>
         </div>
-        <div class="panel-body no-pad" style="height:400px;background:var(--bg-dark);display:flex;align-items:center;justify-content:center">
+        <div class="panel-body no-pad" style="height:400px;background:var(--bg-primary);display:flex;align-items:center;justify-content:center">
           <img src="${this.esc(model.thumbnail_url)}" style="max-width:100%;max-height:100%;object-fit:contain">
         </div>
       </div>`;
@@ -747,7 +747,7 @@ const UI = {
     let gcodeHtml = '';
     if (gcodeFiles.length > 0) {
       gcodeHtml = `
-        <div class="glass-panel" style="margin-bottom:16px; border: 1px solid var(--accent-cyan); box-shadow: 0 0 10px rgba(0, 212, 255, 0.1);">
+        <div class="glass-panel" style="margin-bottom:16px; border: 1px solid var(--accent-cyan); box-shadow: 0 0 10px color-mix(in srgb, var(--accent-cyan) 10%, transparent);">
           <div class="panel-header">
             <div class="panel-title" style="color:var(--accent-cyan)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>G-Code Profiles</div>
           </div>
@@ -831,7 +831,7 @@ const UI = {
                   ` : ''}
                 </div>
                 <div style="margin-top:12px; display:flex; gap:8px">
-                  <button class="btn btn-ghost btn-sm" style="color:var(--accent-cyan);border:1px solid rgba(0,212,255,0.4);" onclick="App.previewStl(${model.id}, ${this.jsArg(f.url || '/uploads/'+f.filename)}, 'gcode')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Preview G-Code</button>
+                  <button class="btn btn-ghost btn-sm" style="color:var(--accent-cyan);border:1px solid color-mix(in srgb, var(--accent-cyan) 40%, transparent);" onclick="App.previewStl(${model.id}, ${this.jsArg(f.url || '/uploads/'+f.filename)}, 'gcode')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Preview G-Code</button>
                   ${hasPrinters ? `<button class="btn btn-primary btn-sm" style="flex:1" onclick="App.sendToPrinter(${f.id})">Send to Printer</button>` : ''}
                   <a href="/api/files/${f.id}/download/${encodeURIComponent(f.filename)}" class="btn btn-secondary btn-sm" download>Download</a>
                 </div>
@@ -921,7 +921,7 @@ const UI = {
             <div style="min-width:0;flex:1">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span class="file-name" style="font-weight:600;font-size:0.85rem;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%" title="${this.esc(f.original_name)}">${this.esc(f.original_name)}</span>
-                ${isPreview ? `<span class="badge badge-primary badge-xs" style="font-size:0.65rem;padding:2px 6px;background:rgba(0,212,255,0.15);color:var(--accent-cyan);border:1px solid rgba(0,212,255,0.3);display:inline-flex;align-items:center;gap:3px"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>${isImage ? 'Cover Image' : 'Primary 3D'}</span>` : ''}
+                ${isPreview ? `<span class="badge badge-primary badge-xs" style="font-size:0.65rem;padding:2px 6px;background:color-mix(in srgb, var(--accent-cyan) 15%, transparent);color:var(--accent-cyan);border:1px solid color-mix(in srgb, var(--accent-cyan) 30%, transparent);display:inline-flex;align-items:center;gap:3px"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>${isImage ? 'Cover Image' : 'Primary 3D'}</span>` : ''}
               </div>
               <div class="file-meta" style="font-size:0.72rem;color:var(--text-muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:2px">
                 <span>${this.formatSize(f.file_size)}</span>
@@ -945,7 +945,7 @@ const UI = {
 
         <!-- Optional Bottom Action Bar (Slicer / Set Preview / Set Cover) -->
         ${hasBottomBar ? `
-        <div style="display:flex;align-items:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px dashed rgba(255,255,255,0.06);flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px dashed color-mix(in srgb, var(--tint) 6%, transparent);flex-wrap:wrap">
           ${(canEdit && !isPreview && canBePreview) ? `<button class="btn btn-ghost btn-xs" style="color:var(--text-secondary);font-size:0.7rem;border:1px solid var(--border);padding:3px 8px;border-radius:4px;display:inline-flex;align-items:center;gap:4px;transition:all var(--transition)" onclick="event.stopPropagation();App.setPreviewFile(${model.id}, ${f.id})" title="${isImage ? 'Set this image as model cover thumbnail' : 'Use this file as model 3D preview'}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>${isImage ? 'Set as Cover' : 'Set as Preview'}</button>` : ''}
           ${slicerBtnHtml}
         </div>` : ''}
@@ -955,7 +955,7 @@ const UI = {
     const docsHtml = (model.files || []).filter(f => f.file_type === 'document').map(f => {
       return `
       <div class="file-item">
-        <div class="file-type-icon" style="background:rgba(255,165,0,0.2);color:#ffa500;width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.7rem">DOC</div>
+        <div class="file-type-icon" style="background:color-mix(in srgb, var(--doc) 20%, transparent);color:var(--doc);width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.7rem">DOC</div>
         <div class="file-info">
           <div class="file-name">${this.esc(f.original_name)}</div>
           <div class="file-meta" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:2px">
@@ -998,9 +998,9 @@ const UI = {
     `;
 
     const versionAlertBanner = (!model.is_latest_version && model.latest_version) ? `
-      <div class="version-alert-banner" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;margin-bottom:18px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.3);border-radius:8px;color:var(--text-primary)">
+      <div class="version-alert-banner" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;margin-bottom:18px;background:color-mix(in srgb, var(--warning) 12%, transparent);border:1px solid color-mix(in srgb, var(--warning) 30%, transparent);border-radius:8px;color:var(--text-primary)">
         <div style="display:flex;align-items:center;gap:12px">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent-yellow);flex-shrink:0"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--warning);flex-shrink:0"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           <div>
             <div style="font-weight:700;font-size:0.875rem">You are viewing an older version of this model</div>
             <div style="font-size:0.78rem;color:var(--text-secondary);margin-top:2px">A newer version is available: <strong style="color:var(--text-primary)">${this.escapeHtml(model.latest_version.name)}</strong> (${this.formatDateShort(model.latest_version.created_at)})</div>
@@ -1096,10 +1096,10 @@ const UI = {
           </div>
 
           <div class="glass-panel" style="margin-top:16px">
-            <div class="panel-header" style="border-bottom:1px solid var(--border-color);padding:0">
+            <div class="panel-header" style="border-bottom:1px solid var(--border);padding:0">
               <div style="display:flex;width:100%;align-items:center;">
                 <div style="display:flex;gap:20px;padding:16px 16px 0 16px;flex:1">
-                  <div onclick="App.switchFilesTab(event, 'files')" style="font-size:0.95rem;font-weight:600;line-height:1.4;padding-bottom:12px;cursor:pointer;border-bottom:2px solid var(--accent-cyan);color:var(--text);display:inline-flex;align-items:center;gap:6px">
+                  <div onclick="App.switchFilesTab(event, 'files')" style="font-size:0.95rem;font-weight:600;line-height:1.4;padding-bottom:12px;cursor:pointer;border-bottom:2px solid var(--accent-cyan);color:var(--text-primary);display:inline-flex;align-items:center;gap:6px">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
                     Files (${model.files?.filter(f => f.file_type !== 'document').length || 0})
                   </div>
@@ -1130,10 +1130,10 @@ const UI = {
             <div class="panel-body no-pad">
               ${model.versions.map(v => {
                 const badge = v.is_latest
-                  ? '<span class="badge" style="background:rgba(16,185,129,0.15);color:#10b981;border:1px solid rgba(16,185,129,0.3);font-size:0.65rem;padding:1px 5px;margin-left:6px">LATEST</span>'
+                  ? '<span class="badge" style="background:color-mix(in srgb, var(--success) 15%, transparent);color:var(--success);border:1px solid color-mix(in srgb, var(--success) 30%, transparent);font-size:0.65rem;padding:1px 5px;margin-left:6px">LATEST</span>'
                   : (v.is_newer
-                    ? '<span class="badge" style="background:rgba(0,212,255,0.15);color:var(--accent-cyan);border:1px solid rgba(0,212,255,0.3);font-size:0.65rem;padding:1px 5px;margin-left:6px">NEWER</span>'
-                    : '<span class="badge" style="background:rgba(148,163,184,0.15);color:#94a3b8;border:1px solid rgba(148,163,184,0.3);font-size:0.65rem;padding:1px 5px;margin-left:6px">OLDER</span>');
+                    ? '<span class="badge" style="background:color-mix(in srgb, var(--accent-cyan) 15%, transparent);color:var(--accent-cyan);border:1px solid color-mix(in srgb, var(--accent-cyan) 30%, transparent);font-size:0.65rem;padding:1px 5px;margin-left:6px">NEWER</span>'
+                    : '<span class="badge" style="background:color-mix(in srgb, var(--neutral) 15%, transparent);color:var(--neutral);border:1px solid color-mix(in srgb, var(--neutral) 30%, transparent);font-size:0.65rem;padding:1px 5px;margin-left:6px">OLDER</span>');
                 return `
                 <div class="activity-item" style="cursor:pointer;padding:12px" onclick="App.navigate('/models/${v.id}')">
                   <div style="flex:1">
@@ -1352,8 +1352,8 @@ const UI = {
           Are you sure you want to delete <strong>"${safeName}"</strong>?<br>
           This will remove the model, all its files, and print history from LayerLoft.
         </div>
-        <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
-          <label class="form-checkbox" style="color: #ef4444; font-weight: 600; margin: 0">
+        <div class="form-group" style="padding: 12px; background: color-mix(in srgb, var(--error) 10%, transparent); border-radius: 6px; border: 1px solid color-mix(in srgb, var(--error) 20%, transparent)">
+          <label class="form-checkbox" style="color: var(--error); font-weight: 600; margin: 0">
             <input type="checkbox" name="delete_disk"> 
             Also delete LayerLoft's copies in the store
             <span style="display:block;font-weight:400;font-size:0.75rem;color:var(--text-muted);margin-top:4px">Files outside the store, like the originals you imported from, are never deleted.</span>
@@ -1373,8 +1373,8 @@ const UI = {
         <div style="margin-bottom: 20px; color: var(--text-secondary)">
           Are you sure you want to delete <strong>"${this.esc(filename)}"</strong> from LayerLoft?
         </div>
-        <div class="form-group" style="padding: 12px; background: rgba(239, 68, 68, 0.1); border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.2)">
-          <label class="form-checkbox" style="color: #ef4444; font-weight: 600; margin: 0">
+        <div class="form-group" style="padding: 12px; background: color-mix(in srgb, var(--error) 10%, transparent); border-radius: 6px; border: 1px solid color-mix(in srgb, var(--error) 20%, transparent)">
+          <label class="form-checkbox" style="color: var(--error); font-weight: 600; margin: 0">
             <input type="checkbox" name="delete_disk"> 
             Also delete LayerLoft's copy in the store
             <span style="display:block;font-weight:400;font-size:0.75rem;color:var(--text-muted);margin-top:4px">Files outside the store, like the originals you imported from, are never deleted.</span>
@@ -1527,7 +1527,7 @@ const UI = {
   settingsPanel(title, items, type) {
     const listHtml = items.map(item => {
       const color = item.color ? `<span class="color-dot" style="background:${this.esc(item.color)}"></span>` : '';
-      const preset = item.is_preset ? '<span class="badge" style="font-size:0.65rem;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.06);color:var(--text-muted);font-weight:600;margin-left:6px;border:1px solid rgba(255,255,255,0.08);letter-spacing:0.04em">PRESET</span>' : '';
+      const preset = item.is_preset ? '<span class="badge" style="font-size:0.65rem;padding:2px 6px;border-radius:4px;background:color-mix(in srgb, var(--tint) 6%, transparent);color:var(--text-muted);font-weight:600;margin-left:6px;border:1px solid color-mix(in srgb, var(--tint) 8%, transparent);letter-spacing:0.04em">PRESET</span>' : '';
       const count = item.model_count != null ? `<span style="font-size:.75rem;color:var(--text-muted)">${item.model_count || item.usage_count || 0}</span>` : '';
       const canDelete = type === 'materials' ? !item.is_preset : true;
       const isAdmin = App.currentUser?.role === 'admin';
@@ -1745,7 +1745,7 @@ const UI = {
       return `
       <div class="settings-item printer-item" data-printer-id="${this.escapeHtml(p.id)}">
         <div style="flex:1; display:flex; align-items:center; gap:12px; min-width:0">
-          <div style="width:36px; height:36px; border-radius:var(--radius-sm); background:rgba(0,212,255,0.08); color:var(--accent-cyan); display:flex; align-items:center; justify-content:center; flex-shrink:0">
+          <div style="width:36px; height:36px; border-radius:var(--radius-sm); background:color-mix(in srgb, var(--accent-cyan) 8%, transparent); color:var(--accent-cyan); display:flex; align-items:center; justify-content:center; flex-shrink:0">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
           </div>
           <div style="min-width:0">
@@ -1753,7 +1753,7 @@ const UI = {
             <div style="font-size:0.775rem; color:var(--text-muted); display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:1px">
               <span class="printer-url">${p.url ? this.escapeHtml(p.url) : 'No network connection'}</span>
               ${bed ? `<span class="printer-bed">Bed ${bed}</span>` : ''}
-              ${p.api_key ? '<span class="badge" style="font-size:0.65rem; padding:1px 5px; border-radius:4px; background:rgba(245,158,11,0.1); color:var(--warning); border:1px solid rgba(245,158,11,0.2)">API KEY</span>' : ''}
+              ${p.api_key ? '<span class="badge" style="font-size:0.65rem; padding:1px 5px; border-radius:4px; background:color-mix(in srgb, var(--warning) 10%, transparent); color:var(--warning); border:1px solid color-mix(in srgb, var(--warning) 20%, transparent)">API KEY</span>' : ''}
             </div>
           </div>
         </div>
@@ -1909,7 +1909,7 @@ const UI = {
           <div class="view-mode-selector-grid" style="margin-bottom: 16px;">
             <div class="view-mode-card ${currentViewMode === 'grid' ? 'active' : ''}" data-mode="grid" onclick="App.selectViewMode('grid')">
               <div class="view-mode-card-header">
-                <div class="view-mode-icon" style="background: rgba(59,130,246,0.12); color: var(--accent-cyan);">
+                <div class="view-mode-icon" style="background: color-mix(in srgb, var(--accent-cyan) 12%, transparent); color: var(--accent-cyan);">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
                 </div>
                 <div class="view-mode-radio"></div>
@@ -1920,7 +1920,7 @@ const UI = {
 
             <div class="view-mode-card ${currentViewMode === 'folder' ? 'active' : ''}" data-mode="folder" onclick="App.selectViewMode('folder')">
               <div class="view-mode-card-header">
-                <div class="view-mode-icon" style="background: rgba(245,158,11,0.12); color: var(--warning);">
+                <div class="view-mode-icon" style="background: color-mix(in srgb, var(--warning) 12%, transparent); color: var(--warning);">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                 </div>
                 <div class="view-mode-radio"></div>
@@ -2376,7 +2376,7 @@ const UI = {
     else status.push('No backup saved yet.');
     if (s.enabled && s.lastAt) status.push(`Next one due: ${this.escapeHtml(new Date(Date.parse(s.lastAt) + s.hours * 3600 * 1000).toLocaleString())}`);
     else if (s.enabled) status.push('The first one is saved within a few minutes.');
-    const error = s.lastError ? `<div id="backup-last-error" style="margin-top: 8px; padding: 8px 12px; border-radius: var(--radius-sm); background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #f87171; font-size: 0.8rem;">The last backup failed${s.lastErrorAt ? ` (${this.escapeHtml(new Date(s.lastErrorAt).toLocaleString())})` : ''}: ${this.escapeHtml(s.lastError)}</div>` : '';
+    const error = s.lastError ? `<div id="backup-last-error" style="margin-top: 8px; padding: 8px 12px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--error) 10%, transparent); border: 1px solid color-mix(in srgb, var(--error) 30%, transparent); color: var(--error-text); font-size: 0.8rem;">The last backup failed${s.lastErrorAt ? ` (${this.escapeHtml(new Date(s.lastErrorAt).toLocaleString())})` : ''}: ${this.escapeHtml(s.lastError)}</div>` : '';
     return `
           <form id="backup-schedule-form" onsubmit="App.handleSaveBackupSchedule(event)" style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 12px;">
             <label class="toggle-card" style="margin: 0 0 14px;">
@@ -2449,7 +2449,7 @@ const UI = {
     const list = (title, names) => (names && names.length
       ? `<div style="margin-top: 6px;"><span style="color: var(--text-muted);">${title}:</span> ${names.slice(0, 30).map(n => `<code>${this.escapeHtml(n)}</code>`).join(', ')}${names.length > 30 ? ` and ${names.length - 30} more` : ''}</div>`
       : '');
-    const warnings = (s.warnings || []).map(w => `<div style="margin-top: 6px; color: #fbbf24;">${this.escapeHtml(w)}</div>`).join('');
+    const warnings = (s.warnings || []).map(w => `<div style="margin-top: 6px; color: var(--warning-text);">${this.escapeHtml(w)}</div>`).join('');
     return `
       <div id="info-import-summary" style="margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-md); background: var(--bg-primary); border: 1px solid var(--border); font-size: 0.82rem; color: var(--text-secondary);">
         <div style="font-weight: 600; color: var(--text-primary);">${res.applied ? this.escapeHtml(res.message || 'Imported') : `This import would change: ${this.escapeHtml(res.message || '')}`}</div>
@@ -2505,7 +2505,7 @@ const UI = {
           <div class="view-mode-selector-grid" style="margin-bottom: 16px;">
             <div class="scan-mode-card ${currentScanMode === 'folder' ? 'active' : ''}" data-mode="folder" onclick="App.selectScanMode('folder')">
               <div class="view-mode-card-header">
-                <div class="view-mode-icon" style="background: rgba(59,130,246,0.12); color: var(--accent-cyan);">
+                <div class="view-mode-icon" style="background: color-mix(in srgb, var(--accent-cyan) 12%, transparent); color: var(--accent-cyan);">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                 </div>
                 <div class="view-mode-radio"></div>
@@ -2516,7 +2516,7 @@ const UI = {
 
             <div class="scan-mode-card ${currentScanMode === 'file' ? 'active' : ''}" data-mode="file" onclick="App.selectScanMode('file')">
               <div class="view-mode-card-header">
-                <div class="view-mode-icon" style="background: rgba(16,185,129,0.12); color: var(--success);">
+                <div class="view-mode-icon" style="background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success);">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                 </div>
                 <div class="view-mode-radio"></div>
@@ -2627,7 +2627,7 @@ const UI = {
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Integrate with your identity provider (Authentik, Keycloak, Authelia, Pocket ID, Okta, etc.).</p>
 
           <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 18px 20px;">
-            <label class="toggle-card" style="margin-bottom: 16px; background: rgba(255,255,255,0.02)">
+            <label class="toggle-card" style="margin-bottom: 16px; background: color-mix(in srgb, var(--tint) 2%, transparent)">
               <div class="toggle-card-main">
                 <div class="toggle-card-icon" style="color: var(--accent-cyan)">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
@@ -2782,13 +2782,13 @@ const UI = {
         <!-- MCP Status Header -->
         <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
           <div style="display: flex; align-items: center; gap: 14px;">
-            <div style="width: 44px; height: 44px; border-radius: var(--radius-sm); background: rgba(0,212,255,0.12); color: var(--accent-cyan); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <div style="width: 44px; height: 44px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent-cyan) 12%, transparent); color: var(--accent-cyan); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
             </div>
             <div>
               <div style="font-weight: 700; font-size: 1.05rem; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
                 Model Context Protocol (MCP) Server
-                <span class="badge" style="background: rgba(16,185,129,0.15); color: #34d399; border: 1px solid rgba(16,185,129,0.3); font-size: 0.72rem; padding: 2px 8px;">● Active</span>
+                <span class="badge" style="background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success-text); border: 1px solid color-mix(in srgb, var(--success) 30%, transparent); font-size: 0.72rem; padding: 2px 8px;">● Active</span>
               </div>
               <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px;">
                 Open MCP standard (Protocol 2024-11-05). Allows AI coding assistants (Claude Desktop, Cursor, Antigravity, Cline) to explore and interact with your 3D library in natural language.
@@ -2804,7 +2804,7 @@ const UI = {
         <div id="mcp-test-status" style="display: none; margin-bottom: 20px;"></div>
 
         <!-- API key needed (#103) -->
-        <div id="mcp-api-key-note" style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius-md); padding: 14px 16px; margin-bottom: 24px; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5;">
+        <div id="mcp-api-key-note" style="background: color-mix(in srgb, var(--warning) 8%, transparent); border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent); border-radius: var(--radius-md); padding: 14px 16px; margin-bottom: 24px; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5;">
           <strong style="color: var(--text-primary);">An API key is needed.</strong> The SSE and JSON-RPC endpoints answer only with a LayerLoft API key, sent as <code>Authorization: Bearer &lt;key&gt;</code>. Make one under <a href="#/profile" style="color: var(--accent-cyan);">Profile &gt; API &amp; Integrations</a>. The AI tool then sees and changes only what that account may: private collections stay private, and only a model's owner or an admin can change it. A viewer account's key can search and read but changes nothing. The stdio server runs on the LayerLoft computer itself and reads the database directly, so it needs no key and has full access.
         </div>
 
@@ -3167,7 +3167,7 @@ const UI = {
   addModelsToCollectionModal(models = [], currentModelIds = [], projectId) {
     const items = models.map(m => `
         <label class="collection-model-picker-item" style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:6px;cursor:pointer;user-select:none">
-          <input type="checkbox" name="model_ids" value="${m.id}" ${currentModelIds.includes(m.id) ? 'checked' : ''} style="accent-color:var(--accent-primary);width:16px;height:16px;cursor:pointer">
+          <input type="checkbox" name="model_ids" value="${m.id}" ${currentModelIds.includes(m.id) ? 'checked' : ''} style="accent-color:var(--accent-cyan);width:16px;height:16px;cursor:pointer">
           <span style="font-weight:500;font-size:.88rem;color:var(--text-primary);flex:1">${this.esc(m.name)}</span>
           ${m.category_name ? `<span style="font-size:.72rem;color:var(--text-muted)">${this.esc(m.category_name)}</span>` : ''}
         </label>`).join('');
@@ -3275,10 +3275,10 @@ const UI = {
     const line = (file, p) => {
       const fit = BedCheck.fileFit(file.size, p);
       const name = this.esc(p.name);
-      if (fit.status === 'fits') return `<li class="bed-fit bed-fit-yes" data-printer-id="${this.esc(p.id)}"><span style="color:var(--accent-green,#10b981)">✓</span> Fits on <strong>${name}</strong>${fit.rotated ? ', turned 90° on the bed' : ''}</li>`;
-      if (fit.status === 'batches') return `<li class="bed-fit bed-fit-batches" data-printer-id="${this.esc(p.id)}"><span style="color:var(--accent-yellow,#fbbf24)">◐</span> Fits on <strong>${name}</strong>, but not all at once: print the objects in batches${fit.rotated ? ' (the largest one turned 90°)' : ''}</li>`;
+      if (fit.status === 'fits') return `<li class="bed-fit bed-fit-yes" data-printer-id="${this.esc(p.id)}"><span style="color:var(--success)">✓</span> Fits on <strong>${name}</strong>${fit.rotated ? ', turned 90° on the bed' : ''}</li>`;
+      if (fit.status === 'batches') return `<li class="bed-fit bed-fit-batches" data-printer-id="${this.esc(p.id)}"><span style="color:var(--warning-text)">◐</span> Fits on <strong>${name}</strong>, but not all at once: print the objects in batches${fit.rotated ? ' (the largest one turned 90°)' : ''}</li>`;
       const why = fit.status === 'tooTall' ? 'too tall' : 'too big for the bed';
-      return `<li class="bed-fit bed-fit-no" data-printer-id="${this.esc(p.id)}"><span style="color:var(--accent-red,#ef4444)">✕</span> Doesn't fit on <strong>${name}</strong>: ${why}</li>`;
+      return `<li class="bed-fit bed-fit-no" data-printer-id="${this.esc(p.id)}"><span style="color:var(--error)">✕</span> Doesn't fit on <strong>${name}</strong>: ${why}</li>`;
     };
     const blocks = sized.map(f => {
       const name = this.esc(f.original_name || f.filename || 'File');
@@ -3567,7 +3567,7 @@ const UI = {
                   <svg height="14" viewBox="0 0 16 16" width="14" style="vertical-align:middle;margin-right:6px"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
                   GitHub Repository
                 </a>
-                ${supportUrl ? `<a href="${this.escapeHtml(supportUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-xs" style="color:#f59e0b;border-color:rgba(245,158,11,0.3)">
+                ${supportUrl ? `<a href="${this.escapeHtml(supportUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-xs" style="color:var(--amber);border-color:color-mix(in srgb, var(--amber) 30%, transparent)">
                   <svg height="14" viewBox="0 0 24 24" width="14" style="vertical-align:middle;margin-right:6px"><path fill="currentColor" d="M23.881 8.948c-.773-4.085-4.859-4.593-4.859-4.593H.724c-.304 0-.55.245-.55.55v14.23c0 .305.246.55.55.55h16.471c.305 0 .55-.245.55-.55 0-2.81 2.503-2.658 2.503-6.19 0-1.63-.231-3.081-.231-3.081s4.536.852 3.864-1.416zm-7.653 4.295c-.328.328-.775.464-1.121.353-.346-.111-.57-.424-.57-.751 0-.327.224-.64.57-.751.346-.111.793.025 1.121.353.328.328.328.86 0 1.188z"></path></svg>
                   Buy me a Coffee
                 </a>` : ''}
@@ -3581,16 +3581,16 @@ const UI = {
             </div>
             
             ${versionInfo.hasUpdate ? `
-              <div style="background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.2);padding:16px;border-radius:8px;margin-bottom:20px">
+              <div style="background:color-mix(in srgb, var(--amber) 10%, transparent);border:1px solid color-mix(in srgb, var(--amber) 20%, transparent);padding:16px;border-radius:8px;margin-bottom:20px">
                 <div style="display:flex;justify-content:space-between;align-items:center">
-                  <div style="color:#f59e0b;font-weight:600;display:flex;align-items:center;gap:6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>Update available: v${this.esc(versionInfo.latestVersion)}</div>
+                  <div style="color:var(--amber);font-weight:600;display:flex;align-items:center;gap:6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>Update available: v${this.esc(versionInfo.latestVersion)}</div>
                   <a href="${this.esc(this.safeUrl(versionInfo.url))}" target="_blank" class="btn btn-primary btn-xs">View on GitHub</a>
                 </div>
               </div>
             ` : '<div style="color:var(--success);font-size:.85rem;margin-bottom:20px">✓ You are running the latest version</div>'}
 
             <div style="font-weight:600;font-size:.95rem;margin-bottom:12px">What\'s New</div>
-            <div class="changelog-body" style="background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:12px;padding:20px;max-height:600px;overflow-y:auto;font-size:.9rem;line-height:1.6;color:var(--text-secondary)">${renderedChangelog}</div>
+            <div class="changelog-body" style="background:color-mix(in srgb, var(--tint) 3%, transparent);border:1px solid var(--border);border-radius:12px;padding:20px;max-height:600px;overflow-y:auto;font-size:.9rem;line-height:1.6;color:var(--text-secondary)">${renderedChangelog}</div>
           </div>
         </div>
       </div>`;
@@ -3710,8 +3710,8 @@ const UI = {
           </div>
 
           <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px">
-            <div style="display:inline-flex;align-items:center;gap:6px;background:rgba(37,99,235,0.12);color:#60a5fa;border:1px solid rgba(59,130,246,0.3);padding:3px 12px;border-radius:20px;font-size:0.75rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase">
-              <span style="width:6px;height:6px;border-radius:50%;background:#38bdf8;box-shadow:0 0 8px #38bdf8"></span>
+            <div style="display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb, var(--blue) 12%, transparent);color:var(--blue-text);border:1px solid color-mix(in srgb, var(--blue) 30%, transparent);padding:3px 12px;border-radius:20px;font-size:0.75rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase">
+              <span style="width:6px;height:6px;border-radius:50%;background:var(--sky-text);box-shadow:0 0 8px var(--sky-text)"></span>
               ${version ? `Version ${this.escapeHtml(version)}` : 'LayerLoft'}
             </div>
           </div>
@@ -3742,8 +3742,8 @@ const UI = {
         <div id="whatsnew-content-highlights" style="display:block">
           <!-- 4-Card Bento Grid -->
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:12px;margin-bottom:18px">
-            <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px rgba(0,0,0,0.15)">
-              <div style="width:38px;height:38px;border-radius:10px;background:rgba(37,99,235,0.15);color:var(--accent-cyan);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px color-mix(in srgb, var(--shade) 15%, transparent)">
+              <div style="width:38px;height:38px;border-radius:10px;background:color-mix(in srgb, var(--accent-cyan) 15%, transparent);color:var(--accent-cyan);display:flex;align-items:center;justify-content:center;flex-shrink:0">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
               </div>
               <div>
@@ -3752,8 +3752,8 @@ const UI = {
               </div>
             </div>
 
-            <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px rgba(0,0,0,0.15)">
-              <div style="width:38px;height:38px;border-radius:10px;background:rgba(16,185,129,0.15);color:#10b981;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px color-mix(in srgb, var(--shade) 15%, transparent)">
+              <div style="width:38px;height:38px;border-radius:10px;background:color-mix(in srgb, var(--success) 15%, transparent);color:var(--success);display:flex;align-items:center;justify-content:center;flex-shrink:0">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
               </div>
               <div>
@@ -3762,8 +3762,8 @@ const UI = {
               </div>
             </div>
 
-            <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px rgba(0,0,0,0.15)">
-              <div style="width:38px;height:38px;border-radius:10px;background:rgba(139,92,246,0.15);color:#8b5cf6;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px color-mix(in srgb, var(--shade) 15%, transparent)">
+              <div style="width:38px;height:38px;border-radius:10px;background:color-mix(in srgb, var(--accent-purple) 15%, transparent);color:var(--accent-purple);display:flex;align-items:center;justify-content:center;flex-shrink:0">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
               </div>
               <div>
@@ -3772,8 +3772,8 @@ const UI = {
               </div>
             </div>
 
-            <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px rgba(0,0,0,0.15)">
-              <div style="width:38px;height:38px;border-radius:10px;background:rgba(245,158,11,0.15);color:#f59e0b;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px color-mix(in srgb, var(--shade) 15%, transparent)">
+              <div style="width:38px;height:38px;border-radius:10px;background:color-mix(in srgb, var(--amber) 15%, transparent);color:var(--amber);display:flex;align-items:center;justify-content:center;flex-shrink:0">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
               </div>
               <div>
@@ -3785,7 +3785,7 @@ const UI = {
 
           <!-- Open Source & Support Section: only when a support link is set -->
           ${supportUrl ? `
-          <div style="background:linear-gradient(135deg, rgba(245,158,11,0.08), rgba(37,99,235,0.06));border:1px solid rgba(245,158,11,0.25);border-radius:12px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px">
+          <div style="background:linear-gradient(135deg, color-mix(in srgb, var(--amber) 8%, transparent), color-mix(in srgb, var(--blue) 6%, transparent));border:1px solid color-mix(in srgb, var(--amber) 25%, transparent);border-radius:12px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px">
             <div>
               <div style="font-weight:700;font-size:0.88rem;color:var(--text-primary);display:flex;align-items:center;gap:6px;margin-bottom:3px">
                 <span>Support LayerLoft Development</span>
@@ -3796,7 +3796,7 @@ const UI = {
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <a href="https://github.com/RrrrobertB1992/LayerLoft" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="font-weight:600">GitHub</a>
-              <a href="${this.escapeHtml(supportUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:#f59e0b;border-color:#f59e0b;color:#000;font-weight:700">Support</a>
+              <a href="${this.escapeHtml(supportUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:var(--amber);border-color:var(--amber);color:var(--shade);font-weight:700">Support</a>
             </div>
           ` : ''}
           </div>

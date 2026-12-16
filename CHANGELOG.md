@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.4.0 (December 16, 2026): Theme colors in one place
+
+- **Theme colors in one place ([#144](https://github.com/RrrrobertB1992/LayerLoft/pull/144)):** the colors that the page's scripts and the stylesheet's own rules typed in (about 230 of them) now come from named colors in `public/css/style.css`, so each theme (Glass, Industrial, Light) sets every color in its own block, and a new theme is one more block there. Glass and Industrial look as before. In Light, a few things that stayed light-on-light are now readable: the selected file-type filter, the G-code and 3D viewer controls, link hover color, file-type badges and status text. Some colors stay the same in every theme on purpose: the 3D scene and model colors, the accent color choices, the logo and its glow, the Ko-fi button and the colors people give their categories and tags. `npm test` now fails if a typed color or an undefined color name comes back, and a browser test checks the library, a model's page and Settings in all three themes.
+
 ### 4.3.16 (December 16, 2026): Fix semver audit warning
 
 - **No more audit warning on install ([#143](https://github.com/RrrrobertB1992/LayerLoft/pull/143)):** `npm install` reported "1 moderate severity vulnerability" for semver 7.8.0, a package that jsonwebtoken uses to check its own Node.js version ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), a slowdown when parsing version ranges). The lockfile now has semver 7.8.6, which fixes it, and `npm audit` finds nothing. Only `package-lock.json` changed; no other package moved and nothing in LayerLoft works differently.
