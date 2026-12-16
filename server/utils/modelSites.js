@@ -795,6 +795,7 @@ module.exports = {
   downloadFile,
   downloadHeaders,
   readSettings,
+  settingsFile,
   settingsForAdmin,
   updateSettings,
   status,

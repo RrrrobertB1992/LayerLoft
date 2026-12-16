@@ -14,7 +14,8 @@ const { version: APP_VERSION } = require('../../package.json');
 const LIBRARY_SCAN_REMOVED = 'LayerLoft no longer scans or syncs a library folder: it keeps its models in its own store and never changes your own files. Use Upload, Import Folder or "Copy into the store" instead.';
 const { authenticate } = require('../middleware/auth');
 const { getSettingBool, hashFileStream, logEvent } = require('../utils/modelHelpers');
-const { getBlockedIPs, unblockIP } = require('../middleware/rateLimit');
+const { getBlockedIPs, unblockIP, authLimiter } = require('../middleware/rateLimit');
+const bcrypt = require('bcryptjs');
 const { setupStoreCheck, setupScheduledBackups, runBackupNow } = require('../services/backgroundTasks');
 const backups = require('../utils/backups');
 const infoExport = require('../utils/infoExport');
@@ -233,6 +234,44 @@ router.delete('/system/backups/:name', authenticate, (req, res) => {
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: `The backup could not be deleted: ${err.message}` });
+  }
+});
+
+// ─── RESET TO STOCK ─────────────────────────────────────────────────────────
+// Takes LayerLoft back to a new install, keeping only the master admin (user ID 1).
+// Only the master admin may do it, with the word RESET and their own password, so a
+// stolen login alone can't. Your own folders are never touched (server/utils/factoryReset.js).
+router.post('/system/reset-to-stock', authLimiter, authenticate, async (req, res) => {
+  const factoryReset = require('../utils/factoryReset');
+  if (req.user.id !== factoryReset.MASTER_ADMIN_ID || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Only the master admin can reset LayerLoft' });
+  }
+  const { password, confirm } = req.body || {};
+  if (String(confirm || '') !== factoryReset.CONFIRM_WORD) {
+    return res.status(400).json({ error: `Type ${factoryReset.CONFIRM_WORD} to confirm the reset` });
+  }
+  if (!password) return res.status(400).json({ error: 'Enter your password to reset LayerLoft' });
+  try {
+    const master = get('SELECT password_hash FROM users WHERE id = ?', [factoryReset.MASTER_ADMIN_ID]);
+    if (!master || !(await bcrypt.compare(String(password), master.password_hash || ''))) {
+      logger.warn('Reset', `A reset to stock was refused for "${req.user.username}": wrong password`);
+      return res.status(403).json({ error: 'That password is not right' });
+    }
+    const deleteBackups = req.body.delete_backups === true || req.body.delete_backups === 'true';
+    const result = await factoryReset.resetToStock({ deleteBackups });
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    let message = `LayerLoft was reset to stock: ${plural(result.modelsRemoved, 'model')} removed`;
+    if (deleteBackups) message += `, ${plural(result.backupsRemoved, 'backup file')} deleted`;
+    if (result.errors.length) message += `. ${plural(result.errors.length, 'item')} could not be deleted: ${result.errors.slice(0, 5).join('; ')}`;
+    logger.info('Reset', `${message} (by "${req.user.username}")`);
+    logEvent(result.errors.length ? 'warning' : 'info', `${message}.`);
+    // Every login was made with the old secret, this one too: log in again.
+    res.clearCookie('pv_token');
+    res.json({ success: true, ...result, message, loginAgain: true });
+  } catch (err) {
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+    logger.error('Reset', `Reset to stock failed: ${err.message}`);
+    res.status(500).json({ error: err.message || 'The reset failed' });
   }
 });
 

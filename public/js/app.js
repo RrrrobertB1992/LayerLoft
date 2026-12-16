@@ -113,6 +113,13 @@ const App = {
     this.initPrinters();
     this.route();
     this.checkWhatsNew();
+    // Right after a reset to stock: say what happened and ask for the login.
+    const resetNotice = sessionStorage.getItem('ll_reset_notice');
+    if (resetNotice) {
+      sessionStorage.removeItem('ll_reset_notice');
+      if (!this.currentUser) this.showLogin(resetNotice);
+      else this.toast(resetNotice, 'success');
+    }
   },
 
   // Only remembers whether this browser has seen the welcome window, so it shows
@@ -2005,6 +2012,45 @@ const App = {
     API.getStorageInfo()
       .then(info => { const el = document.getElementById('backup-storage-info'); if (el) el.innerHTML = UI.storageInfo(info); })
       .catch(err => { const el = document.getElementById('backup-storage-info'); if (el) el.innerHTML = UI.storageInfo({ error: err.message || 'unknown error' }); });
+  },
+
+  /** Opens the reset to stock dialog (master admin only; the server checks too). */
+  openResetToStock() {
+    if (!this.currentUser || this.currentUser.id !== 1) return;
+    this.openModal('Reset LayerLoft to Stock', UI.resetToStockForm());
+  },
+
+  async handleResetToStock(e) {
+    e.preventDefault();
+    const form = e.target;
+    const confirmWord = form.querySelector('input[name="confirm"]').value.trim();
+    const password = form.querySelector('input[name="password"]').value;
+    const deleteBackups = form.querySelector('input[name="delete_backups"]').checked;
+    if (confirmWord !== 'RESET') {
+      this.toast('Type RESET to confirm the reset', 'error');
+      return;
+    }
+    if (!password) {
+      this.toast('Enter your password to reset LayerLoft', 'error');
+      return;
+    }
+    const btn = document.getElementById('reset-to-stock-submit');
+    if (btn) { btn.disabled = true; btn.textContent = 'Resetting...'; }
+    try {
+      const res = await API.resetToStock({ confirm: confirmWord, password, delete_backups: deleteBackups });
+      // Every login stops working with the reset, this one too: log in again on a fresh page.
+      localStorage.removeItem('pv_csrf_token');
+      localStorage.removeItem('pv_user');
+      this.currentUser = null;
+      this.initialModalFormSnapshot = null;
+      sessionStorage.setItem('ll_reset_notice', `${res.message || 'LayerLoft was reset to stock'}. Log in again with your master admin account.`);
+      window.location.hash = '#/';
+      window.location.reload();
+    } catch (err) {
+      this.toast(err.message || 'The reset failed', 'error');
+      const again = document.getElementById('reset-to-stock-submit');
+      if (again) { again.disabled = false; again.textContent = 'Reset LayerLoft'; }
+    }
   },
 
   /** Redraws the schedule and the saved backups list without leaving the tab. */

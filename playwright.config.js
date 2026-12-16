@@ -32,7 +32,7 @@ module.exports = defineConfig({
     {
       name: 'app',
       testMatch: /\.spec\.js$/,
-      testIgnore: /restore\.spec\.js/,
+      testIgnore: /(restore|reset)\.spec\.js/,
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'], storageState: 'tests/e2e/.auth/admin.json' }
     },
@@ -41,6 +41,13 @@ module.exports = defineConfig({
       name: 'restore',
       testMatch: /restore\.spec\.js/,
       dependencies: ['app'],
+      use: { ...devices['Desktop Chrome'], storageState: 'tests/e2e/.auth/admin.json' }
+    },
+    {
+      // Resetting LayerLoft to stock removes everything but the master admin, so it runs after the restore.
+      name: 'reset',
+      testMatch: /reset\.spec\.js/,
+      dependencies: ['restore'],
       use: { ...devices['Desktop Chrome'], storageState: 'tests/e2e/.auth/admin.json' }
     }
   ],

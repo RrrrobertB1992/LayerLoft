@@ -83,6 +83,11 @@ async function runBackupNow({ reason = 'scheduled' } = {}) {
   }
 }
 
+/** Whether a backup is being made right now. */
+function isBackupRunning() {
+  return backupRunning;
+}
+
 /** Makes a scheduled backup if the schedule is on and the last one is old enough. */
 async function backupIfDue() {
   let s;
@@ -142,6 +147,7 @@ module.exports = {
   storeCheckHours,
   setupScheduledBackups,
   runBackupNow,
+  isBackupRunning,
   backupIfDue,
   startBackgroundServices,
   stopBackgroundServices

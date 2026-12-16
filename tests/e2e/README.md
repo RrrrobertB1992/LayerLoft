@@ -39,6 +39,8 @@ Useful options: `npm run test:e2e -- --headed` shows the browser,
   `browser.newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] } })`.
   Without the empty `storageState`, a new context (and `playwright.request.newContext`)
   gets the admin's login from the config.
-- `restore.spec.js` runs last, because restoring a backup rolls the database back.
+- `restore.spec.js` runs after the others, because restoring a backup rolls the
+  database back, and `reset.spec.js` runs last of all, because resetting LayerLoft
+  to stock removes everything but the master admin.
 
 All tests share one LayerLoft, so they run one at a time.

@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.17 (December 16, 2026): Reset LayerLoft to stock
+
+- **Reset LayerLoft to stock ([#144](https://github.com/RrrrobertB1992/LayerLoft/pull/144)):** the master admin (the first account) has a **Reset LayerLoft…** button at the bottom of **Settings > Backup & Data Protection**. After typing `RESET` and their password, it takes LayerLoft back to a new install: every model in the store, the pictures in `data/uploads`, the Thingiverse settings and everything in the database go (other accounts, categories, tags, materials you added, collections, print history, logs and settings), and the database starts over as a new file, so nothing of the old library is left in it and new IDs start at 1 again. The master admin keeps their username and password and logs in again; every login and API key made before stops working (the master admin's own keep working only when `JWT_SECRET` is set in the environment). Kept: the folders you imported from and an old `LIBRARY_PATH` (only read, as always), your sorting rules, and LayerLoft's saved backups unless **Also delete LayerLoft's own backups** is ticked, which also deletes the database's `.bak` safety copies but no other file in the backups folder. Only the master admin sees the button, and LayerLoft itself refuses anyone else, a wrong password or a missing `RESET`, and waits while a folder import, store check or backup is running. Restoring a database backup no longer adds a second 30-second save timer.
+
 ### 4.3.16 (December 16, 2026): Fix semver audit warning
 
 - **No more audit warning on install ([#143](https://github.com/RrrrobertB1992/LayerLoft/pull/143)):** `npm install` reported "1 moderate severity vulnerability" for semver 7.8.0, a package that jsonwebtoken uses to check its own Node.js version ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), a slowdown when parsing version ranges). The lockfile now has semver 7.8.6, which fixes it, and `npm audit` finds nothing. Only `package-lock.json` changed; no other package moved and nothing in LayerLoft works differently.

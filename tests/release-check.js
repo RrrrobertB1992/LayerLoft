@@ -6917,6 +6917,191 @@ async function runBackupTests() {
   }
 }
 
+// ─── RESET TO STOCK ─────────────────────────────────────────────────────────
+
+async function runResetToStockTests() {
+  console.log('\n\x1b[1m[Reset] Reset LayerLoft to stock, keeping only the master admin\x1b[0m');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-reset-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  const usbDir = path.join(tmpRoot, 'usb');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  fs.writeFileSync(path.join(libDir, 'old-gyroidvault-model.stl'), makeStl('old-library'));
+  fs.mkdirSync(path.join(usbDir, 'Robot Arm'), { recursive: true });
+  fs.writeFileSync(path.join(usbDir, 'Robot Arm', 'arm.stl'), makeStl('reset-arm', 2));
+  fs.writeFileSync(path.join(usbDir, 'reset_vase.stl'), makeStl('reset-vase', 3));
+  const storeDir = path.join(dataDir, 'store');
+  const uploadsDir = path.join(dataDir, 'uploads');
+  const backupsDir = path.join(dataDir, 'backups');
+  const dbFile = path.join(dataDir, 'layerloft.db');
+  const register = (base, username, email) => fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, email, password: 'Password123!' }) });
+  const listDir = d => { try { return fs.readdirSync(d); } catch (e) { return []; } };
+  let server = await startTestServer({ dataDir, libDir });
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const base = server.baseUrl;
+    assert([200, 201].includes((await register(base, 'rs_master', 'rsmaster@test.local')).status), 'Registering the master admin failed');
+    let master = await loginSession(base, 'rs_master', 'Password123!');
+    const api = (endpoint, opts) => sessionFetch(base, master, endpoint, opts);
+    await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+    await register(base, 'rs_second_admin', 'rsadmin@test.local');
+    await register(base, 'rs_uploader', 'rsup@test.local');
+    const users = (await api('/api/users')).data;
+    const secondId = users.find(u => u.username === 'rs_second_admin').id;
+    assert((await api(`/api/users/${secondId}/role`, { method: 'PUT', body: { role: 'admin' } })).status === 200, 'Making a second admin failed');
+    const secondAdmin = await loginSession(base, 'rs_second_admin', 'Password123!');
+    const uploader = await loginSession(base, 'rs_uploader', 'Password123!');
+    const masterKey = (await api('/api/auth/api-key', { method: 'POST' })).data.api_key;
+    assert(masterKey, 'No API key was made');
+
+    // A library full of test data: an upload, a folder import, organizing info,
+    // settings, a printer, Thingiverse settings and a saved backup.
+    const cat = (await api('/api/categories', { method: 'POST', body: { name: 'ResetCategory', color: '#ff0000' } })).data;
+    await api('/api/materials', { method: 'POST', body: { name: 'ResetMaterial' } });
+    const model = (await api('/api/models', { method: 'POST', body: { name: 'ResetTestModel', description: 'Residual description' } })).data;
+    const form = new FormData();
+    form.append('files', new Blob([makeStl('reset-upload')]), 'reset-upload.stl');
+    assert((await api(`/api/models/${model.id}/files`, { method: 'POST', body: form })).status === 201, 'Upload failed');
+    await api(`/api/models/${model.id}`, { method: 'PUT', body: { category_id: cat.id, tags: ['resettag'], custom_meta: { ResetField: 'x' } } });
+    const coll = (await api('/api/projects', { method: 'POST', body: { name: 'ResetCollection' } })).data;
+    await api(`/api/models/${model.id}/projects`, { method: 'PUT', body: { project_ids: [coll.id] } });
+    await api(`/api/models/${model.id}/prints`, { method: 'POST', body: { successful: true, notes: 'Residual print note' } });
+    await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify([{ id: 'p1', name: 'ResetPrinter', bed: { x: 200, y: 200, z: 200 } }]), default_theme: 'light' } });
+    await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_enabled: true, thingiverse_token: 'reset-test-token-123' } });
+    const usbBefore = snapshotTree(usbDir);
+    const libBefore = snapshotTree(libDir);
+    const started = await api('/api/store/import-folder', { method: 'POST', body: { path: usbDir } });
+    assert(started.status === 202, `Folder import did not start: ${started.status} ${JSON.stringify(started.data)}`);
+    for (let i = 0; i < 100; i++) {
+      if (!(await api('/api/store/import-folder/status')).data.running) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const saved = await api('/api/system/backups', { method: 'POST' });
+    assert(saved.status === 200 || saved.status === 201, `Saving a backup failed: ${saved.status} ${JSON.stringify(saved.data)}`);
+    fs.writeFileSync(path.join(backupsDir, 'my-own-notes.txt'), 'not a LayerLoft backup');
+    fs.writeFileSync(path.join(dataDir, 'layerloft.db.bak'), 'old safety copy');
+    fs.writeFileSync(path.join(uploadsDir, 'reset-cover.png'), 'png');
+    const modelsBefore = (await api('/api/models?limit=100')).data;
+    const countBefore = (modelsBefore.models || modelsBefore).length;
+    assert(countBefore >= 3, `Expected the test library to have models, got ${countBefore}`);
+    assert(listDir(storeDir).length > 0, 'The store should hold the test models');
+    const sortingRules = path.join(dataDir, 'sorting-rules.json');
+    assert(fs.existsSync(sortingRules), 'The sorting rules file should exist after an import');
+    const rulesBefore = fs.readFileSync(sortingRules, 'utf8');
+    const reset = (session, body) => sessionFetch(base, session, '/api/system/reset-to-stock', { method: 'POST', body });
+    await new Promise(r => setTimeout(r, 1500));
+    assert(fs.readFileSync(dbFile).includes(Buffer.from('ResetTestModel')), 'The database file should hold the test model before the reset');
+
+    await check('Reset to stock: only the master admin may reset, with RESET and the right password', async () => {
+      let r = await fetch(`${base}/api/system/reset-to-stock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'RESET', password: 'Password123!' }) });
+      assert(r.status === 401, `Not logged in should be 401, got ${r.status}`);
+      r = await reset(secondAdmin, { confirm: 'RESET', password: 'Password123!' });
+      assert(r.status === 403 && /master admin/i.test(r.data.error), `Another admin should be refused: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await reset(uploader, { confirm: 'RESET', password: 'Password123!' });
+      assert(r.status === 403, `An uploader should be refused, got ${r.status}`);
+      r = await reset(master, { confirm: 'reset', password: 'Password123!' });
+      assert(r.status === 400 && /RESET/.test(r.data.error), `Without the word RESET it should be refused: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await reset(master, { confirm: 'RESET' });
+      assert(r.status === 400, `Without a password it should be refused, got ${r.status}`);
+      r = await reset(master, { confirm: 'RESET', password: 'WrongPassword1' });
+      assert(r.status === 403 && /password/i.test(r.data.error), `A wrong password should be refused: ${r.status} ${JSON.stringify(r.data)}`);
+      const after = (await api('/api/models?limit=100')).data;
+      assert((after.models || after).length === countBefore, 'A refused reset changed the library');
+      assert(listDir(storeDir).length > 0, 'A refused reset changed the store');
+    });
+
+    let result;
+    await check('Reset to stock: everything but the master admin is gone, and own folders are untouched', async () => {
+      const r = await reset(master, { confirm: 'RESET', password: 'Password123!' });
+      assert(r.status === 200 && r.data.success, `Reset failed: ${r.status} ${JSON.stringify(r.data)}`);
+      result = r.data;
+      assert(result.modelsRemoved === countBefore && result.errors.length === 0, `Unexpected result: ${JSON.stringify(result)}`);
+      assert(/pv_token=;/.test(r.headers.get('set-cookie') || ''), 'The reset should log the browser out');
+      // Every login and API key made before the reset stops working.
+      assert((await api('/api/auth/me')).status === 401, 'The old login should stop working');
+      assert((await sessionFetch(base, secondAdmin, '/api/auth/me')).status === 401, 'Another account\'s login should stop working');
+      const byKey = await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${masterKey}` } });
+      assert(byKey.status === 401, `The master admin's old API key should stop working, got ${byKey.status}`);
+      // The master admin logs in again with the same password.
+      master = await loginSession(base, 'rs_master', 'Password123!');
+      const me = (await api('/api/auth/me')).data;
+      assert(me.id === 1 && me.role === 'admin' && me.username === 'rs_master' && me.email === 'rsmaster@test.local', `Master admin not kept: ${JSON.stringify(me)}`);
+      assert(!(await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'rs_second_admin', password: 'Password123!' }) })).ok, 'Other accounts should be gone');
+      const list = (await api('/api/users')).data;
+      assert(list.length === 1 && list[0].id === 1, `Only the master admin should be left: ${JSON.stringify(list)}`);
+      const models = (await api('/api/models?limit=100')).data;
+      assert((models.models || models).length === 0, 'No models should be left');
+      assert((await api('/api/categories')).data.length === 0 && (await api('/api/tags')).data.length === 0, 'Categories and tags should be gone');
+      assert((await api('/api/projects')).data.length === 0, 'Collections should be gone');
+      const mats = (await api('/api/materials')).data.map(m => m.name).sort().join('|');
+      assert(mats === 'ABS|ASA|PETG|PLA|TPU', `Only the stock materials should be left: ${mats}`);
+      const pub = (await fetch(`${base}/api/system/public-config`).then(x => x.json()));
+      assert(pub.default_theme === 'glass' && pub.open_registration === false, `Settings should be back to stock: ${JSON.stringify(pub)}`);
+      assert((await api('/api/printers')).data.length === 0, 'The printers should be gone');
+      assert((await api('/api/model-sites/settings')).data.thingiverse_token_set === false, 'The Thingiverse token should be gone');
+      // Files: the store and uploads are empty, own folders unchanged, sorting rules and backups kept.
+      assert(fs.existsSync(storeDir) && listDir(storeDir).length === 0, `The store should be empty: ${listDir(storeDir).join(', ')}`);
+      assert(listDir(uploadsDir).length === 0, `Uploads should be empty: ${listDir(uploadsDir).join(', ')}`);
+      assert(JSON.stringify(snapshotTree(usbDir)) === JSON.stringify(usbBefore), 'The Import Folder source changed');
+      assert(JSON.stringify(snapshotTree(libDir)) === JSON.stringify(libBefore), 'The old library folder changed');
+      assert(fs.readFileSync(sortingRules, 'utf8') === rulesBefore, 'The sorting rules should be kept');
+      assert(!fs.existsSync(path.join(dataDir, 'model-sites.json')), 'The Thingiverse settings file should be gone');
+      assert(listDir(backupsDir).some(n => /^layerloft-backup-.*\.zip$/.test(n)), 'Saved backups should be kept by default');
+      assert(fs.existsSync(path.join(dataDir, 'layerloft.db.bak')), 'The database safety copy should be kept by default');
+      assert(((await api('/api/system/backups')).data.backups || []).length >= 1, 'The kept backup should still be listed');
+    });
+
+    await check('Reset to stock: the database file holds nothing of the old library, and the ID counters start over', async () => {
+      await new Promise(r => setTimeout(r, 1500));
+      const raw = fs.readFileSync(dbFile);
+      for (const word of ['ResetTestModel', 'Residual description', 'Residual print note', 'ResetCategory', 'resettag', 'ResetCollection', 'ResetPrinter', 'rs_second_admin', 'rs_uploader', 'ResetMaterial', 'arm.stl', 'reset_vase']) {
+        assert(!raw.includes(Buffer.from(word)), `The database file still holds "${word}"`);
+      }
+      const initSqlJs = require('sql.js');
+      const SQL = await initSqlJs();
+      const sdb = new SQL.Database(raw);
+      const one = sql => { const res = sdb.exec(sql); return res.length ? res[0].values : []; };
+      const seq = Object.fromEntries(one('SELECT name, seq FROM sqlite_sequence'));
+      assert(seq.users === 1, `The users counter should be 1: ${JSON.stringify(seq)}`);
+      assert(!seq.models && !seq.files && !seq.categories && !seq.tags && !seq.projects, `Counters of removed data should be gone: ${JSON.stringify(seq)}`);
+      for (const table of ['models', 'files', 'categories', 'tags', 'projects', 'print_history', 'user_invites', 'import_sources', 'ai_suggestions']) {
+        assert(one(`SELECT COUNT(*) FROM ${table}`)[0][0] === 0, `${table} should be empty`);
+      }
+      const latest = one('SELECT MAX(version) FROM schema_migrations')[0][0];
+      assert(latest >= 8, `The new database should have every migration, got ${latest}`);
+      sdb.close();
+    });
+
+    await check('Reset to stock: the new library works, and a restart keeps it', async () => {
+      const m = (await api('/api/models', { method: 'POST', body: { name: 'After Reset' } })).data;
+      assert(m && m.id === 1, `The first new model should get ID 1: ${JSON.stringify(m)}`);
+      await server.stop();
+      server = await startTestServer({ dataDir, libDir });
+      assert(server.ready, `Server did not start again. Logs:\n${server.logs()}`);
+      master = await loginSession(server.baseUrl, 'rs_master', 'Password123!');
+      const models = (await sessionFetch(server.baseUrl, master, '/api/models?limit=100')).data;
+      const names = (models.models || models).map(x => x.name);
+      assert(names.length === 1 && names[0] === 'After Reset', `After a restart only the new model should be there: ${names.join(', ')}`);
+    });
+
+    await check('Reset to stock: "also delete backups" deletes only LayerLoft\'s own backups and safety copies', async () => {
+      const r = await sessionFetch(server.baseUrl, master, '/api/system/reset-to-stock', { method: 'POST', body: { confirm: 'RESET', password: 'Password123!', delete_backups: true } });
+      assert(r.status === 200 && r.data.backupsRemoved >= 2, `Reset with backups failed: ${r.status} ${JSON.stringify(r.data)}`);
+      const left = listDir(backupsDir);
+      assert(!left.some(n => /^layerloft-/.test(n)), `LayerLoft's backups should be gone: ${left.join(', ')}`);
+      assert(left.includes('my-own-notes.txt'), 'Other files in the backups folder should stay');
+      assert(!listDir(dataDir).some(n => /^layerloft\.db\..*bak/.test(n)), `The database safety copies should be gone: ${listDir(dataDir).join(', ')}`);
+      assert(JSON.stringify(snapshotTree(usbDir)) === JSON.stringify(usbBefore), 'The Import Folder source changed');
+    });
+  } catch (e) {
+    fail('Reset: server tests', e);
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 (async () => {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
@@ -6927,6 +7112,7 @@ async function runBackupTests() {
   await runStoreOnlyTests();
   await runAiTests();
   await runBackupTests();
+  await runResetToStockTests();
   await runE2ETests();
   await runModelSiteTests();
   await runUpdateScriptTests();

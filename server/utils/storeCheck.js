@@ -217,6 +217,11 @@ function startCheck({ reason = 'manual' } = {}) {
   return { alreadyRunning: false, promise: running };
 }
 
+/** Forgets the last report, after a reset to stock (it names models that are gone). */
+function forgetLastReport() {
+  if (!running) lastReport = null;
+}
+
 function getStatus() {
   return { running: !!running, report: lastReport };
 }
@@ -256,4 +261,4 @@ function addBackToLibrary(hashes) {
   return result;
 }
 
-module.exports = { startCheck, getStatus, addBackToLibrary, LIST_LIMIT };
+module.exports = { startCheck, getStatus, forgetLastReport, addBackToLibrary, LIST_LIMIT };

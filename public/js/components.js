@@ -2363,7 +2363,65 @@ const UI = {
             <div id="info-import-preview"></div>
           </div>
         </div>
+${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
       </div>`;
+  },
+
+  /**
+   * Reset to stock, at the bottom of Backup & Data Protection. Only the master admin
+   * (user ID 1) sees it; the server checks that too, and asks for their password.
+   */
+  resetToStockSection() {
+    return `
+        <!-- 4. Reset to stock (master admin only) -->
+        <div style="grid-column: 1 / -1; margin-bottom: 8px" id="reset-to-stock">
+          <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--error)"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            Reset LayerLoft to Stock
+          </h3>
+          <div style="background: var(--bg-secondary); border: 1px solid var(--error); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div style="font-size: 0.8rem; color: var(--text-muted); max-width: 580px;">Removes every model from the store and everything in the database except your master admin account, so LayerLoft is like a new install. Your own folders, such as the ones you imported from, are never touched. This can't be undone, so make a backup first if you may want anything back. Only you, the master admin, can see this.</div>
+            <button type="button" class="btn btn-danger" id="reset-to-stock-btn" onclick="App.openResetToStock()" style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 18px; font-weight: 600;">Reset LayerLoft…</button>
+          </div>
+        </div>`;
+  },
+
+  /** The dialog that asks for the word RESET and the master admin's password. */
+  resetToStockForm() {
+    const item = text => `<li style="margin-bottom: 4px;">${text}</li>`;
+    return `
+      <form id="reset-to-stock-form" onsubmit="App.handleResetToStock(event)" autocomplete="off">
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 10px;">This takes LayerLoft back to a new install. <strong style="color: var(--error)">It can't be undone.</strong></p>
+        <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 4px; font-weight: 600;">Removed:</div>
+        <ul style="font-size: 0.8rem; color: var(--text-muted); margin: 0 0 10px 18px; padding: 0;">
+          ${item('Every model in the store, with its files, thumbnails and info files')}
+          ${item('Everything in the database: other accounts, categories, tags, materials you added, collections, print history, logs and settings (printers, AI keys, mail, sign-in)')}
+          ${item('Pictures in the data folder\'s uploads, and the Thingiverse settings')}
+        </ul>
+        <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 4px; font-weight: 600;">Kept:</div>
+        <ul style="font-size: 0.8rem; color: var(--text-muted); margin: 0 0 12px 18px; padding: 0;">
+          ${item('Your master admin account, with its username and password. You log in again after the reset.')}
+          ${item('Your own folders: the folders you imported from are never changed or deleted')}
+          ${item('Your sorting rules (<code>sorting-rules.json</code>)')}
+          ${item('LayerLoft\'s saved backups, unless you tick the box below')}
+        </ul>
+        <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer; margin-bottom: 14px;">
+          <input type="checkbox" name="delete_backups" id="reset-delete-backups" style="margin-top: 3px;">
+          <span><strong style="color: var(--text-primary)">Also delete LayerLoft's own backups</strong> (the saved backups and the database's safety copies), so nothing of the old library is left. Other files in the backups folder are not touched.</span>
+        </label>
+        <div class="form-group">
+          <label class="form-label" for="reset-confirm-word">Type RESET to confirm</label>
+          <input class="form-input" type="text" id="reset-confirm-word" name="confirm" autocomplete="off" spellcheck="false" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reset-password">Your password</label>
+          <input class="form-input" type="password" id="reset-password" name="password" autocomplete="current-password" required>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-danger" id="reset-to-stock-submit">Reset LayerLoft</button>
+        </div>
+      </form>`;
   },
 
   /** The schedule's settings form and its last result, from GET /api/system/backups. */
