@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.3.16 (December 16, 2026): Fix semver audit warning
+
+- **No more audit warning on install ([#143](https://github.com/RrrrobertB1992/LayerLoft/pull/143)):** `npm install` reported "1 moderate severity vulnerability" for semver 7.8.0, a package that jsonwebtoken uses to check its own Node.js version ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), a slowdown when parsing version ranges). The lockfile now has semver 7.8.6, which fixes it, and `npm audit` finds nothing. Only `package-lock.json` changed; no other package moved and nothing in LayerLoft works differently.
+
 ### 4.3.15 (December 16, 2026): Settings tabs open at their top and keep their place
 
 - **Settings tabs open at their top ([#141](https://github.com/RrrrobertB1992/LayerLoft/pull/141)):** **Configure MCP & View Guides →** and **Open Backup & Data Protection** on the **System & Storage** tab, and any tab picked from the Settings menu while the page is scrolled down, now open the tab at its top instead of keeping the old scroll position, which showed the MCP tab at its bottom (issue [#137](https://github.com/RrrrobertB1992/LayerLoft/issues/137)). Drawing the same tab again after a change on it, such as a new user role, keeps the page where it was.
