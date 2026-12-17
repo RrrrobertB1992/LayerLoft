@@ -1600,17 +1600,45 @@ async function runStaticAndUiChecks() {
     assert(/name="id" value="17"/.test(editHtml) && editHtml.includes('Save Printer') && editHtml.includes('value="220"'), 'The edit form should be filled in and keep the printer id');
     assert(!editHtml.includes('secret-key') && editHtml.includes('Leave empty to keep the saved key'), 'The edit form must not show the saved API key');
 
-    // Sidebar temperatures: every nozzle, or none, per printer.
-    assert(/name="show_all_nozzles"(?![^>]*checked)/.test(printersHtml) && /name="hide_temps"(?![^>]*checked)/.test(printersHtml), 'A new printer should start with both temperature switches off');
-    assert(/name="show_all_nozzles"(?![^>]*checked)/.test(editHtml) && /name="hide_temps"(?![^>]*checked)/.test(editHtml), 'A printer saved before the switches should show both off');
-    const multiPrinter = { id: '18', name: 'U1', url: 'http://u1:7125', show_all_nozzles: true };
+    // Sidebar temperatures: one choice per printer, first nozzle (default), every nozzle or hidden.
+    const selectedTemps = html => (html.match(/<select[^>]*name="sidebar_temps"[\s\S]*?<\/select>/) || [''])[0].match(/<option value="(\w+)" selected>/);
+    assert(!/name="show_all_nozzles"|name="hide_temps"/.test(printersHtml), 'The two old temperature checkboxes should be gone');
+    assert(selectedTemps(printersHtml) && selectedTemps(printersHtml)[1] === 'first', 'A new printer should start with the first nozzle and the bed');
+    assert(selectedTemps(editHtml)[1] === 'first', 'A printer saved without a choice should show the first nozzle');
+    const multiPrinter = { id: '18', name: 'U1', url: 'http://u1:7125', sidebar_temps: 'all' };
     const multiEdit = UI.printersSettingsForm([multiPrinter], multiPrinter);
-    assert(/name="show_all_nozzles"[^>]*checked/.test(multiEdit) && /name="hide_temps"(?![^>]*checked)/.test(multiEdit), 'The edit form should show the saved "every nozzle" switch');
-    assert(multiEdit.includes('All nozzles shown'), 'The printer list should say that all nozzles are shown');
-    const hiddenPrinter = { id: '19', name: 'Quiet', url: 'http://q:7125', show_all_nozzles: true, hide_temps: true };
+    assert(selectedTemps(multiEdit)[1] === 'all' && multiEdit.includes('All nozzles shown'), 'The edit form and the list should show the saved "every nozzle" choice');
+    const hiddenPrinter = { id: '19', name: 'Quiet', url: 'http://q:7125', sidebar_temps: 'hidden' };
     const hiddenEdit = UI.printersSettingsForm([hiddenPrinter], hiddenPrinter);
-    assert(/name="hide_temps"[^>]*checked/.test(hiddenEdit) && hiddenEdit.includes('Temperatures hidden') && !hiddenEdit.includes('All nozzles shown'), 'The printer list should say that the temperatures are hidden');
-    assert(!listHtml.includes('Temperatures hidden') && !listHtml.includes('All nozzles shown'), 'A printer without the switches should show no temperature note');
+    assert(selectedTemps(hiddenEdit)[1] === 'hidden' && hiddenEdit.includes('Temperatures hidden') && !hiddenEdit.includes('All nozzles shown'), 'The list should say that the temperatures are hidden');
+    assert(!listHtml.includes('Temperatures hidden') && !listHtml.includes('All nozzles shown'), 'A printer without the choice should show no temperature note');
+    // Printers saved by 4.4.2 with its two checkboxes read as the one choice (hidden wins).
+    assert(UI.printerTempsMode({ show_all_nozzles: true, hide_temps: true }) === 'hidden', 'Both old checkboxes ticked should read as hidden');
+    assert(UI.printerTempsMode({ show_all_nozzles: true, hide_temps: false }) === 'all' && UI.printerTempsMode({ show_all_nozzles: false, hide_temps: false }) === 'first' && UI.printerTempsMode({}) === 'first' && UI.printerTempsMode(null) === 'first', 'The old checkboxes should read as every nozzle or the first');
+    assert(UI.printerTempsMode({ sidebar_temps: 'all', hide_temps: true }) === 'all' && UI.printerTempsMode({ sidebar_temps: 'bogus', show_all_nozzles: true }) === 'all', 'A valid choice wins over the old checkboxes; a wrong one is ignored');
+    assert(selectedTemps(UI.printersSettingsForm([], { id: '20', name: 'Old', show_all_nozzles: true, hide_temps: true }))[1] === 'hidden', 'Editing a 4.4.2 printer with both ticked should show Hidden');
+    {
+      const P = require(path.join(ROOT_DIR, 'server/utils/printers.js'));
+      for (const [p, mode] of [[{ show_all_nozzles: true, hide_temps: true }, 'hidden'], [{ hide_temps: 'true' }, 'hidden'], [{ show_all_nozzles: true, hide_temps: false }, 'all'], [{ show_all_nozzles: false, hide_temps: false }, 'first'], [{}, 'first'], [{ sidebar_temps: 'hidden' }, 'hidden']]) {
+        assert(P.printerTempsMode(p) === mode && UI.printerTempsMode(p) === mode, `Server and page should agree: ${JSON.stringify(p)} is ${mode}`);
+      }
+      const old = [
+        { id: '1', name: 'Both', url: 'http://a', api_key: 'k', bed_width: 270, bed_depth: 270, bed_height: 270, show_all_nozzles: true, hide_temps: true },
+        { id: '2', name: 'All', url: 'http://b', show_all_nozzles: true, hide_temps: false },
+        { id: '3', name: 'Neither', url: 'http://c', show_all_nozzles: false, hide_temps: false },
+        { id: '4', name: 'Untouched', url: 'http://d' },
+        { id: '5', name: 'New', url: 'http://e', sidebar_temps: 'all' }
+      ];
+      const { printers: moved, changed } = P.normalizePrinters(old);
+      assert(changed, 'Old checkboxes should be moved');
+      assert(JSON.stringify(moved[0]) === JSON.stringify({ id: '1', name: 'Both', url: 'http://a', api_key: 'k', bed_width: 270, bed_depth: 270, bed_height: 270, sidebar_temps: 'hidden' }), 'Both ticked becomes hidden, and everything else is kept');
+      assert(moved[1].sidebar_temps === 'all' && moved[2].sidebar_temps === 'first' && !('show_all_nozzles' in moved[1]) && !('hide_temps' in moved[2]), 'The old checkboxes become the one choice');
+      assert(moved[3] === old[3] && moved[4] === old[4], 'Printers already without the old checkboxes are left exactly as they are');
+      assert(old[0].hide_temps === true, 'The list given is not changed in place');
+      assert(P.normalizePrintersSetting(JSON.stringify([old[3], old[4]])) === null && P.normalizePrintersSetting('not json') === null && P.normalizePrintersSetting('{"a":1}') === null, 'Nothing to change, or text that is not a list, gives null');
+      assert(JSON.parse(P.normalizePrintersSetting(JSON.stringify(old)))[0].sidebar_temps === 'hidden', 'The setting text is moved too');
+      assert(/normalizePrintersSetting\(printersRow\.value\)/.test(fs.readFileSync(path.join(ROOT_DIR, 'server/database.js'), 'utf8')), 'LayerLoft should move the saved printers when it starts (and after a restore)');
+    }
     assert(JSON.stringify(UI.printerExtruders(['heater_bed', 'extruder2', 'extruder', 'extruder10', 'extruder1', 'extruder_stepper e1', 'extruder3', 'extruder'])) === JSON.stringify(['extruder', 'extruder1', 'extruder2', 'extruder3', 'extruder10']), 'Expected the nozzle heaters in toolhead order, without steppers or repeats');
     assert(UI.printerExtruders(undefined).length === 0 && UI.printerExtruders(['heater_bed']).length === 0, 'No object list means no nozzles found');
     const oneNozzle = UI.printerTempsHtml({ extruder: 25.6, heater_bed: 24.2 }, ['extruder']);
@@ -2702,6 +2730,25 @@ async function runHashLibraryTests() {
         assert((await api(`/api/models/${id}`)).data.files.find(f => f.id === stlRow.id).size === null, 'Changing the up axis should clear the size');
         assert(!(await fitIds('p-turn')).includes(id), 'A file waiting to be measured again should not count as fitting');
         assert((await api('/api/files/unmeasured')).data.files.some(f => f.id === stlRow.id && f.up_axis === 'y'), 'The file should be listed to measure again, with its up axis');
+      } finally {
+        await api('/api/settings/system', { method: 'POST', body: { printers: before } });
+      }
+    });
+
+    await check('Printers: the 4.4.2 temperature checkboxes are saved as the one sidebar choice', async () => {
+      const before = (await api('/api/settings/system')).data.printers || '[]';
+      try {
+        const printers = [
+          { id: 't-both', name: 'Both', url: 'http://127.0.0.1:9', show_all_nozzles: true, hide_temps: true },
+          { id: 't-all', name: 'All', url: 'http://127.0.0.1:9', show_all_nozzles: true, hide_temps: false },
+          { id: 't-plain', name: 'Plain', bed_width: 200, bed_depth: 200, bed_height: 200 }
+        ];
+        assert((await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(printers) } })).status === 200, 'Saving the printers failed');
+        const saved = JSON.parse((await api('/api/settings/system')).data.printers);
+        assert(saved[0].sidebar_temps === 'hidden' && saved[1].sidebar_temps === 'all', `Expected hidden and every nozzle: ${JSON.stringify(saved)}`);
+        assert(saved.every(p => !('show_all_nozzles' in p) && !('hide_temps' in p)), 'The old checkboxes should not be saved');
+        assert(JSON.stringify(saved[2]) === JSON.stringify(printers[2]), 'A printer without the old checkboxes is saved as it was');
+        assert((await api('/api/settings/system', { method: 'POST', body: { printers: 'not json' } })).status === 200 && (await api('/api/settings/system')).data.printers === 'not json', 'Text that is not a list is saved as it was');
       } finally {
         await api('/api/settings/system', { method: 'POST', body: { printers: before } });
       }

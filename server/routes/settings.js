@@ -8,6 +8,7 @@ const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSi
 const infoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 }, ...MULTER_NAME_OPTIONS });
 
 const { get, all, run } = require('../database');
+const { normalizePrintersSetting } = require('../utils/printers');
 const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { version: APP_VERSION } = require('../../package.json');
 
@@ -361,6 +362,11 @@ router.post('/settings/system', authenticate, (req, res) => {
         return res.status(400).json({ error: 'The support link must be a web address that starts with https:// (or http://), or empty to hide the Support buttons.' });
       }
       config.support_url = clean;
+    }
+    if (config.printers !== undefined) {
+      // One sidebar temperature choice per printer, also when an older page sends the two checkboxes.
+      const printersText = normalizePrintersSetting(String(config.printers));
+      if (printersText !== null) config.printers = printersText;
     }
     for (const [key, value] of Object.entries(config)) {
       if (key === 'oidc_client_secret' && (value === '••••••••' || value === '')) {

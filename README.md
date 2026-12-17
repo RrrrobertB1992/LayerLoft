@@ -12,7 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
-- 🌡️ **Every nozzle, or no temperatures, in the sidebar:** each printer in **Settings > 3D Printers** can show all its nozzles' temperatures (N1 to N4 on a Snapmaker U1), or hide the temperatures and show only whether it is connected.
+- 🌡️ **Every nozzle, or no temperatures, in the sidebar:** each printer in **Settings > 3D Printers** has one **Temperatures in the sidebar** choice: the first nozzle and the bed (as before), every nozzle (N1 to N4 on a Snapmaker U1), or hidden, showing only whether it is connected.
 - 🧹 **Reset LayerLoft to stock:** the master admin can clear every model and everything in the database except their own account, to start over without test models, from **Settings > Backup & Data Protection**. See [Reset to stock](#reset-to-stock).
 - 🎨 **Themes set every color:** each color theme now sets all of the page's colors in one place, which fixes a few spots in the Light theme that were hard to read and makes adding a new theme a single block in the stylesheet.
 - 🧭 **Settings opens where you expect:** a tab opened from the menu or from a button on another tab (like **Configure MCP & View Guides**) opens at its top, a reload keeps the tab you were on, and on a phone the Settings menu no longer gets covered.
@@ -119,7 +119,7 @@ To enable password recovery and email invites:
 1. Go to **Settings** → **Printers**.
 2. Add your printer name, Moonraker HTTP URL (e.g., `http://192.168.1.50:7125`), and optional API key.
 3. You can now send G-Code files straight to your printer from any model detail page!
-4. The sidebar shows the printer's nozzle (N) and bed (B) temperatures. For a printer with more than one toolhead, tick **Show every nozzle's temperature** on its form to see each nozzle (N1, N2...), or tick **Hide the temperatures** to show only whether it is connected.
+4. The sidebar shows the printer's nozzle (N) and bed (B) temperatures. **Temperatures in the sidebar** on its form changes that: **Every nozzle and the bed** shows each nozzle of a printer with more than one toolhead (N1, N2...), and **Hidden** shows only whether it is connected.
 
 ---
 
