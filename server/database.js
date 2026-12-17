@@ -4,6 +4,7 @@ const fs = require('fs');
 
 const { DATA_DIR, DB_PATH, UPLOADS_DIR } = require('./config');
 const { runMigrations } = require('./migrations');
+const { normalizePrintersSetting } = require('./utils/printers');
 
 // Ensure directories exist
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -289,6 +290,15 @@ async function initDatabase({ fresh = false } = {}) {
     db.run('DELETE FROM project_models WHERE model_id NOT IN (SELECT id FROM models) OR project_id NOT IN (SELECT id FROM projects)');
     db.run('DELETE FROM print_history WHERE model_id NOT IN (SELECT id FROM models)');
     db.run('DELETE FROM shares WHERE model_id NOT IN (SELECT id FROM models)');
+
+    // Printers saved by 4.4.2 had two sidebar temperature checkboxes; turn them into
+    // the one choice (hidden wins if both were ticked). Also after a backup is restored.
+    const printersRow = get("SELECT value FROM system_settings WHERE key = 'printers'");
+    const printersText = printersRow ? normalizePrintersSetting(printersRow.value) : null;
+    if (printersText !== null) {
+      db.run("UPDATE system_settings SET value = ? WHERE key = 'printers'", [printersText]);
+      console.log('[Database] Moved the printers\' sidebar temperature checkboxes to the one choice');
+    }
   } catch (e) { console.error('Startup maintenance failed:', e); }
 
   // ─── Seed Data (One-time only on initial setup) ───────────────────────

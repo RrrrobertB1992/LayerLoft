@@ -114,7 +114,7 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   expectNoBrowserErrors(page);
 });
 
-test('a printer can show every nozzle, or no temperatures, in the sidebar', async ({ page }) => {
+test('a printer shows its first nozzle, every nozzle, or no temperatures in the sidebar', async ({ page }) => {
   // A fake four-toolhead Klipper printer (like the Snapmaker U1): it lists its
   // objects and answers a subscription with the temperatures asked for.
   const subscribed = [];
@@ -146,62 +146,96 @@ test('a printer can show every nozzle, or no temperatures, in the sidebar', asyn
   await page.goto('/#/settings?tab=printers');
   const content = page.locator('#settings-content');
   const form = content.locator('#printer-form');
+  const choice = form.locator('select[name="sidebar_temps"]');
   await expect(form).toBeVisible();
 
-  // Added as before: both switches off, so the first nozzle and the bed only.
-  await expect(form.locator('input[name="show_all_nozzles"]')).not.toBeChecked();
-  await expect(form.locator('input[name="hide_temps"]')).not.toBeChecked();
+  // One choice, not two checkboxes that could both be ticked. New printers start
+  // with the first nozzle and the bed, as before.
+  await expect(form.locator('input[name="show_all_nozzles"], input[name="hide_temps"]')).toHaveCount(0);
+  await expect(choice).toHaveValue('first');
+  await expect(choice.locator('option')).toHaveText(['First nozzle and the bed (N, B)', 'Every nozzle and the bed (N1, N2…, B)', 'Hidden (only whether it is connected)']);
+  await expect(form.getByLabel('Temperatures in the sidebar')).toBeVisible();
   await form.locator('input[name="name"]').fill('E2E Four Heads');
   await form.locator('input[name="url"]').fill('http://127.0.0.3:9');
   await form.getByRole('button', { name: 'Add Printer' }).click();
   await expect(toasts(page)).toContainText('Printer added');
   const saved = (await savedPrinters(page)).find(p => p.name === 'E2E Four Heads');
-  expect(saved).toMatchObject({ show_all_nozzles: false, hide_temps: false });
+  expect(saved.sidebar_temps).toBe('first');
   const widget = page.locator(`#printer-widget-${saved.id}`);
-  const temps1 = widget.locator('.sidebar-printer-temps');
-  await expect(temps1).toHaveText(/^N: 26°C\s*B: 61°C$/);
+  const tempsLine = widget.locator('.sidebar-printer-temps');
+  await expect(tempsLine).toHaveText(/^N: 26°C\s*B: 61°C$/);
   expect(listed).toHaveLength(0);
   expect(mine()[mine().length - 1].names).toEqual(['extruder', 'heater_bed']);
 
   // Every nozzle: the printer is asked which nozzles it has, and all four show.
   const row = () => content.locator('.printer-item', { hasText: 'E2E Four Heads' });
   await row().getByRole('button', { name: 'Edit' }).click();
-  await form.locator('input[name="show_all_nozzles"]').check();
+  await choice.selectOption('all');
   await form.getByRole('button', { name: 'Save Printer' }).click();
   await expect(row()).toContainText('All nozzles shown');
-  expect((await savedPrinters(page)).find(p => p.id === saved.id)).toMatchObject({ show_all_nozzles: true, hide_temps: false });
+  expect((await savedPrinters(page)).find(p => p.id === saved.id).sidebar_temps).toBe('all');
   await expect(widget.locator('.nozzle-temp')).toHaveText(['N1: 26°C', 'N2: 25°C', 'N3: 210°C', 'N4: 24°C']);
   await expect(widget.locator('.bed-temp')).toHaveText('B: 61°C');
   expect(listed).toContain(URL);
   expect(mine()[mine().length - 1].names).toEqual(['extruder', 'extruder1', 'extruder2', 'extruder3', 'heater_bed']);
 
-  // The edit form shows the saved switch, and the line fits in the sidebar.
+  // The edit form shows the saved choice, and the line fits in the sidebar.
   await row().getByRole('button', { name: 'Edit' }).click();
-  await expect(form.locator('input[name="show_all_nozzles"]')).toBeChecked();
+  await expect(choice).toHaveValue('all');
   const box = await widget.boundingBox();
-  const lineBox = await temps1.boundingBox();
+  const lineBox = await tempsLine.boundingBox();
   expect(lineBox.x + lineBox.width).toBeLessThanOrEqual(box.x + box.width + 1);
 
   // Hidden: no temperatures, no subscription, but still shown as connected.
   const subscriptionsBefore = mine().length;
-  await form.locator('input[name="hide_temps"]').check();
+  await choice.selectOption('hidden');
   await form.getByRole('button', { name: 'Save Printer' }).click();
   await expect(row()).toContainText('Temperatures hidden');
+  await expect(row()).not.toContainText('All nozzles shown');
   await expect(widget).toContainText('E2E Four Heads');
   await expect(widget.locator('.sidebar-printer-temps')).toHaveCount(0);
   await expect(widget.locator('.status-dot')).toHaveAttribute('style', /var\(--success\)/);
   await page.waitForTimeout(500);
   expect(mine().length).toBe(subscriptionsBefore);
 
-  // Turned back on, the temperatures return.
+  // Back to the first nozzle: the old line returns.
   await row().getByRole('button', { name: 'Edit' }).click();
-  await form.locator('input[name="hide_temps"]').uncheck();
-  await form.locator('input[name="show_all_nozzles"]').uncheck();
+  await choice.selectOption('first');
   await form.getByRole('button', { name: 'Save Printer' }).click();
   await expect(row()).not.toContainText('Temperatures hidden');
-  await expect(widget.locator('.sidebar-printer-temps')).toHaveText(/^N: 26°C\s*B: 61°C$/);
+  await expect(tempsLine).toHaveText(/^N: 26°C\s*B: 61°C$/);
 
   await row().getByRole('button', { name: 'Delete' }).click();
   await expect(toasts(page)).toContainText('Printer removed');
+  expectNoBrowserErrors(page);
+});
+
+test('a printer saved by 4.4.2 with both temperature checkboxes ticked becomes hidden', async ({ page }) => {
+  const subscribed = [];
+  await page.routeWebSocket(/\/websocket$/, ws => {
+    ws.onMessage(message => {
+      const msg = JSON.parse(String(message));
+      if (msg.method === 'printer.objects.subscribe') subscribed.push(ws.url());
+    });
+  });
+  // What 4.4.2 saved: two checkboxes. LayerLoft keeps one choice, and hidden wins.
+  await page.goto('/#/settings?tab=printers');
+  const others = await savedPrinters(page);
+  const old = { id: 'e2e-old-both', name: 'E2E Old Both', url: 'http://127.0.0.4:9', show_all_nozzles: true, hide_temps: true };
+  expect((await api(page, 'POST', '/api/settings/system', { printers: JSON.stringify([...others, old]) })).status).toBe(200);
+  const stored = (await savedPrinters(page)).find(p => p.id === old.id);
+  expect(stored).toEqual({ id: old.id, name: old.name, url: old.url, sidebar_temps: 'hidden' });
+
+  // Load the page again, so the sidebar and the form read the saved printer.
+  await page.reload();
+  const content = page.locator('#settings-content');
+  const row = content.locator('.printer-item', { hasText: 'E2E Old Both' });
+  await expect(row).toContainText('Temperatures hidden');
+  const widget = page.locator(`#printer-widget-${old.id}`);
+  await expect(widget.locator('.status-dot')).toHaveAttribute('style', /var\(--success\)/);
+  await expect(widget.locator('.sidebar-printer-temps')).toHaveCount(0);
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await expect(content.locator('#printer-form select[name="sidebar_temps"]')).toHaveValue('hidden');
+  expect(subscribed).not.toContain('ws://127.0.0.4:9/websocket');
   expectNoBrowserErrors(page);
 });

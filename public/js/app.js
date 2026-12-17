@@ -404,7 +404,7 @@ const App = {
               <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${UI.esc(p.name)}</span>
             </span>
           </div>
-          ${p.hide_temps ? '' : `<div class="sidebar-printer-temps" style="display:none">${UI.printerTempsHtml({}, ['extruder'])}</div>`}
+          ${UI.printerTempsMode(p) === 'hidden' ? '' : `<div class="sidebar-printer-temps" style="display:none">${UI.printerTempsHtml({}, ['extruder'])}</div>`}
         </div>
       `).join('');
 
@@ -439,8 +439,9 @@ const App = {
           ws.onopen = () => {
             this.markPrinterConnected(p.id);
             // Temperatures turned off for this printer: stay connected for the status dot only.
-            if (p.hide_temps) return;
-            if (p.show_all_nozzles) {
+            const mode = UI.printerTempsMode(p);
+            if (mode === 'hidden') return;
+            if (mode === 'all') {
               // Ask Klipper which nozzle heaters the printer has (extruder, extruder1...).
               ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'printer.objects.list', id: 2 }));
             } else {
@@ -1910,10 +1911,12 @@ const App = {
       // An empty key field keeps the saved key, so it never has to be shown again.
       if (newKey) printer.api_key = newKey;
       else if (!old || fd.get('remove_api_key') === 'true') printer.api_key = '';
-      // How the sidebar shows its temperatures. Printers saved before these
-      // switches have neither, which means: the first nozzle and the bed.
-      printer.show_all_nozzles = fd.get('show_all_nozzles') === 'true';
-      printer.hide_temps = fd.get('hide_temps') === 'true';
+      // How the sidebar shows its temperatures: one choice, which replaces
+      // 4.4.2's two checkboxes. Printers without it show the first nozzle and the bed.
+      const tempsMode = String(fd.get('sidebar_temps') || 'first');
+      printer.sidebar_temps = ['first', 'all', 'hidden'].includes(tempsMode) ? tempsMode : 'first';
+      delete printer.show_all_nozzles;
+      delete printer.hide_temps;
       if (filled === 3) {
         [printer.bed_width, printer.bed_depth, printer.bed_height] = bed;
       } else {

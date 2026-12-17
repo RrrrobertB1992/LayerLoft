@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.4.3 (December 17, 2026): One sidebar temperature choice per printer
+
+- **One sidebar temperature choice per printer ([#PRNUM](https://github.com/RrrrobertB1992/LayerLoft/pull/PRNUM)):** the two checkboxes from 4.4.2 could both be ticked at once, so they are now one choice on the printer's form, **Temperatures in the sidebar**: **First nozzle and the bed** (the default, as before), **Every nozzle and the bed**, or **Hidden**. Printers saved by 4.4.2 are moved to it by themselves when LayerLoft starts, when the printers are saved, and after a backup is restored: every nozzle stays every nozzle, and a printer with both boxes ticked becomes Hidden. Nothing else about the printer changes. The setting is saved as `sidebar_temps` (`first`, `all` or `hidden`); 4.4.2 doesn't know it, so it would show such a printer's first nozzle again.
+
 ### 4.4.2 (December 16, 2026): Printer temperature switches
 
 - **Printer temperature switches ([#146](https://github.com/RrrrobertB1992/LayerLoft/pull/146)):** each printer's form in **Settings > 3D Printers** has two new switches for the sidebar. **Show every nozzle's temperature** asks the printer (through Moonraker) which nozzle heaters it has and shows each one, numbered N1, N2 and so on, before the bed, for printers with more than one toolhead such as the Snapmaker U1; before, only the first nozzle showed. **Hide the temperatures** leaves only the printer's name and its connection dot. Both are off for new printers and for printers saved before, so the sidebar looks as it did ("N: 26°C B: 24°C"). The printer list says when a printer shows all nozzles or hides its temperatures. The sidebar also keeps a printer's temperatures when it is drawn again, instead of showing --°C until the printer sends a change.

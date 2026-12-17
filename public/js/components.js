@@ -1738,6 +1738,20 @@ const UI = {
   },
 
   /**
+   * How a printer's temperatures show in the sidebar: 'first' (the first nozzle and
+   * the bed, the default), 'all' (every nozzle, then the bed) or 'hidden'. Printers
+   * saved by 4.4.2 had two checkboxes instead; hidden wins if both were ticked.
+   * The server turns those into this one choice too (server/utils/printers.js).
+   */
+  printerTempsMode(p) {
+    if (!p || typeof p !== 'object') return 'first';
+    if (['first', 'all', 'hidden'].includes(p.sidebar_temps)) return p.sidebar_temps;
+    if (p.hide_temps === true || p.hide_temps === 'true') return 'hidden';
+    if (p.show_all_nozzles === true || p.show_all_nozzles === 'true') return 'all';
+    return 'first';
+  },
+
+  /**
    * The nozzle heaters in a Moonraker object list, in toolhead order:
    * extruder, extruder1, extruder2... Klipper names every toolhead's heater this way.
    */
@@ -1780,7 +1794,7 @@ const UI = {
             <div style="font-size:0.775rem; color:var(--text-muted); display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:1px">
               <span class="printer-url">${p.url ? this.escapeHtml(p.url) : 'No network connection'}</span>
               ${bed ? `<span class="printer-bed">Bed ${bed}</span>` : ''}
-              ${p.url && p.hide_temps ? '<span class="printer-temps-mode">Temperatures hidden</span>' : p.url && p.show_all_nozzles ? '<span class="printer-temps-mode">All nozzles shown</span>' : ''}
+              ${!p.url ? '' : this.printerTempsMode(p) === 'hidden' ? '<span class="printer-temps-mode">Temperatures hidden</span>' : this.printerTempsMode(p) === 'all' ? '<span class="printer-temps-mode">All nozzles shown</span>' : ''}
               ${p.api_key ? '<span class="badge" style="font-size:0.65rem; padding:1px 5px; border-radius:4px; background:color-mix(in srgb, var(--warning) 10%, transparent); color:var(--warning); border:1px solid color-mix(in srgb, var(--warning) 20%, transparent)">API KEY</span>' : ''}
             </div>
           </div>
@@ -1800,6 +1814,7 @@ const UI = {
     }).join('');
 
     const e = editing || {};
+    const tempsMode = this.printerTempsMode(e);
     const val = v => (v === undefined || v === null) ? '' : this.escapeHtml(String(v));
     const labelStyle = 'font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;';
     const presets = this.PRINTER_PRESETS.map((p, i) => `<option value="${i}">${this.escapeHtml(p.name)} (${this.printerBedText(p)})</option>`).join('');
@@ -1843,15 +1858,15 @@ const UI = {
               <input type="url" name="url" placeholder="http://192.168.1.150:7125" class="form-input" style="width: 100%" value="${val(e.url)}">
             </div>
             <div>
-              <span style="${labelStyle}">Sidebar temperatures</span>
-              <label style="display:flex; align-items:flex-start; gap:8px; font-size:0.825rem; color:var(--text-secondary); margin-bottom:6px">
-                <input type="checkbox" name="show_all_nozzles" value="true" style="margin-top:3px" ${e.show_all_nozzles ? 'checked' : ''}>
-                <span>Show every nozzle's temperature (N1, N2...), for printers with more than one toolhead</span>
-              </label>
-              <label style="display:flex; align-items:flex-start; gap:8px; font-size:0.825rem; color:var(--text-secondary)">
-                <input type="checkbox" name="hide_temps" value="true" style="margin-top:3px" ${e.hide_temps ? 'checked' : ''}>
-                <span>Hide the temperatures (the sidebar still shows whether the printer is connected)</span>
-              </label>
+              <label for="printer-sidebar-temps" style="${labelStyle}">Temperatures in the sidebar</label>
+              <select id="printer-sidebar-temps" name="sidebar_temps" class="form-select" style="width: 100%">
+                ${[
+                  ['first', 'First nozzle and the bed (N, B)'],
+                  ['all', 'Every nozzle and the bed (N1, N2…, B)'],
+                  ['hidden', 'Hidden (only whether it is connected)']
+                ].map(([v, text]) => `<option value="${v}" ${tempsMode === v ? 'selected' : ''}>${text}</option>`).join('')}
+              </select>
+              <p style="font-size: 0.75rem; color: var(--text-muted); margin: 4px 0 0 0;">Every nozzle is for printers with more than one toolhead, like the Snapmaker U1.</p>
             </div>
             <div>
               <label style="${labelStyle}">API Key (Optional)</label>
