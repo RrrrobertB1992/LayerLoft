@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.4.3 (December 17, 2026): One sidebar temperature choice per printer
 
-- **One sidebar temperature choice per printer ([#PRNUM](https://github.com/RrrrobertB1992/LayerLoft/pull/PRNUM)):** the two checkboxes from 4.4.2 could both be ticked at once, so they are now one choice on the printer's form, **Temperatures in the sidebar**: **First nozzle and the bed** (the default, as before), **Every nozzle and the bed**, or **Hidden**. Printers saved by 4.4.2 are moved to it by themselves when LayerLoft starts, when the printers are saved, and after a backup is restored: every nozzle stays every nozzle, and a printer with both boxes ticked becomes Hidden. Nothing else about the printer changes. The setting is saved as `sidebar_temps` (`first`, `all` or `hidden`); 4.4.2 doesn't know it, so it would show such a printer's first nozzle again.
+- **One sidebar temperature choice per printer ([#147](https://github.com/RrrrobertB1992/LayerLoft/pull/147)):** the two checkboxes from 4.4.2 could both be ticked at once, so they are now one choice on the printer's form, **Temperatures in the sidebar**: **First nozzle and the bed** (the default, as before), **Every nozzle and the bed**, or **Hidden**. Printers saved by 4.4.2 are moved to it by themselves when LayerLoft starts, when the printers are saved, and after a backup is restored: every nozzle stays every nozzle, and a printer with both boxes ticked becomes Hidden. Nothing else about the printer changes. The setting is saved as `sidebar_temps` (`first`, `all` or `hidden`); 4.4.2 doesn't know it, so it would show such a printer's first nozzle again.
 
 ### 4.4.2 (December 16, 2026): Printer temperature switches
 
