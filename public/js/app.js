@@ -1685,27 +1685,74 @@ const App = {
     } catch(e) { this.toast(e.message, 'error'); }
   },
 
+  // ── Settings > Users & Roles ──
+  openInviteForm() {
+    this.openModal('Invite someone', UI.inviteForm());
+    setTimeout(() => document.getElementById('invite-email')?.focus(), 60);
+  },
+
   async handleInviteUser(e) {
     e.preventDefault();
-    const btn = e.target.querySelector('button');
+    const form = e.target;
+    const input = form.elements.namedItem('email');
+    const email = input.value.trim();
+    if (!email || !input.checkValidity()) {
+      input.focus();
+      return this.toast('Type the email address of the person to invite.', 'error');
+    }
+    const btn = form.querySelector('button[type="submit"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
-    const fd = new FormData(e.target);
     try {
-      await API.inviteUser(fd.get('email'));
-      this.toast('Invitation sent successfully', 'success');
-      e.target.reset();
-    } catch(err) {
-      this.toast(err.message, 'error');
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = 'Send Invite'; }
+      const res = await API.inviteUser(email);
+      this.initialModalFormSnapshot = null;
+      if (res && res.emailSent) {
+        this.closeModal();
+        this.toast(`Invite sent to ${email}`, 'success');
+        return;
+      }
+      // No email went out (SMTP not set up, or it failed): show the link to pass on.
+      const link = `${window.location.origin}${window.location.pathname}#/register?token=${encodeURIComponent(res.token)}`;
+      const body = document.getElementById('modal-body');
+      if (body) body.innerHTML = UI.inviteLinkPanel(email, link, res.emailError || '');
+      this.toast(`Invite made for ${email}. Send them the link.`, 'success');
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Send invite'; }
+      this.toast(err.message === 'User already exists' ? `There is already an account with ${email}.` : err.message, 'error');
+    }
+  },
+
+  async copyInviteLink() {
+    const input = document.getElementById('invite-link');
+    if (!input) return;
+    try {
+      await navigator.clipboard.writeText(input.value);
+      this.toast('Invite link copied');
+    } catch (e) {
+      // Clipboard blocked (for example on plain http from another device): select it instead.
+      input.focus();
+      input.select();
+      this.toast('Press Ctrl+C (or long-press on a phone) to copy the selected link.');
     }
   },
 
   async changeUserRole(userId, selectElem) {
+    const newRole = selectElem.value;
+    const user = (this.cache.users || []).find(u => Number(u.id) === Number(userId));
+    const name = user ? user.username : 'this account';
+    if (Number(userId) === Number(this.currentUser?.id) && newRole !== 'admin'
+      && !confirm(`Change your own account to ${newRole === 'viewer' ? 'Viewer' : 'Uploader'}? You'll lose Settings and every other admin page as soon as it's saved, and only another admin can make you an admin again.`)) {
+      selectElem.value = 'admin';
+      return;
+    }
     try {
-      const newRole = selectElem.value;
       await API.updateUserRole(userId, newRole);
-      this.toast('User role updated successfully', 'success');
+      this.toast(`${name} is now ${newRole === 'admin' ? 'an Admin' : newRole === 'uploader' ? 'an Uploader' : 'a Viewer'}`, 'success');
+      if (Number(userId) === Number(this.currentUser?.id) && newRole !== 'admin') {
+        // Our own account isn't an admin any more: load the page again with the new role.
+        window.location.hash = '#/dashboard';
+        window.location.reload();
+        return;
+      }
     } catch (err) {
       this.toast(err.message, 'error');
     }
@@ -1714,20 +1761,28 @@ const App = {
     await this.refreshUsersList();
   },
 
-  // Redraws Settings > Users & Roles and refreshes the accounts the Models toolbar
-  // lists, after an account is changed or deleted.
+  // Redraws the account list in Settings > Users & Roles and refreshes the accounts
+  // the Models toolbar lists, after an account is changed or deleted.
   async refreshUsersList() {
-    try { this.cache.users = await API.getUsers(); } catch (e) { /* the tab shows the error */ }
-    if (document.querySelector('.settings-nav-btn[data-tab="users"].active')) {
+    let users = null;
+    try { users = await API.getUsers(); this.cache.users = users; } catch (e) { /* the tab shows the error */ }
+    const box = document.getElementById('users-list-box');
+    if (box && users) {
+      box.innerHTML = UI.usersList(users, { meId: this.currentUser?.id });
+      const count = document.querySelector('.users-panel .users-count');
+      if (count) count.textContent = String(users.length);
+    } else if (document.querySelector('.settings-nav-btn[data-tab="users"].active')) {
       await this.switchSettingsTab('users');
     }
   },
 
   async deleteUser(userId) {
-    if (!confirm('Are you sure you want to delete this user? This action cannot be undone. The models this account added will have no owner, so only admins can change them until an admin gives them a new one with Change Owner.')) return;
+    const user = (this.cache.users || []).find(u => Number(u.id) === Number(userId));
+    const name = user ? user.username : 'this account';
+    if (!confirm(`Delete the account "${name}"? This can't be undone. The models this account added stay, with no owner, so only admins can change them until an admin gives them a new one with Change Owner.`)) return;
     try {
       await API.deleteUser(userId);
-      this.toast('User deleted successfully', 'success');
+      this.toast(`Account "${name}" deleted`, 'success');
     } catch (err) {
       this.toast(err.message, 'error');
     }
@@ -4163,50 +4218,8 @@ const App = {
             </div>`;
         } else if (tab === 'users') {
           const users = await API.getUsers();
-          content.innerHTML = `
-            <div class="glass-panel" style="margin-bottom:20px">
-              <div class="panel-header"><div class="panel-title">Invite User</div></div>
-              <div class="panel-body">
-                <form onsubmit="App.handleInviteUser(event)" style="display:flex;gap:10px;flex-wrap:wrap">
-                  <input type="email" name="email" required placeholder="Email address to invite" class="form-input" style="max-width:320px">
-                  <button type="submit" class="btn btn-primary">Send Invite</button>
-                </form>
-              </div>
-            </div>
-            <div class="glass-panel">
-              <div class="panel-header"><div class="panel-title">User Accounts & Roles</div></div>
-              <div class="panel-body no-pad" style="overflow-x:auto">
-                <table class="settings-table">
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>Username</th>
-                      <th>Email</th>
-                      <th>Role</th>
-                      <th style="text-align:right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>${users.map(u => `
-                    <tr>
-                      <td>#${u.id}</td>
-                      <td style="font-weight:600;color:var(--text-primary)">${UI.esc(u.username)}</td>
-                      <td>${UI.esc(u.email || '-')}</td>
-                      <td>
-                        <select class="form-input" style="padding:4px 8px;font-size:.85rem;width:auto;display:inline-block" onchange="App.changeUserRole(${u.id}, this)" ${u.id === 1 ? 'disabled' : ''}>
-                          <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
-                          <option value="uploader" ${u.role === 'uploader' || u.role === 'user' ? 'selected' : ''}>Uploader</option>
-                          <option value="viewer" ${u.role === 'viewer' ? 'selected' : ''}>Viewer</option>
-                        </select>
-                        ${u.id === 1 ? '<span style="font-size:0.7rem;color:var(--accent-cyan);margin-left:6px;font-weight:600">Master Admin</span>' : ''}
-                      </td>
-                      <td style="text-align:right">
-                        ${u.id !== 1 ? `<button class="btn btn-danger btn-xs" onclick="App.deleteUser(${u.id})" style="display:inline-flex;align-items:center;gap:4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Delete</button>` : ''}
-                      </td>
-                    </tr>`).join('')}
-                  </tbody>
-                </table>
-              </div>
-            </div>`;
+          this.cache.users = users;
+          content.innerHTML = UI.usersTab(users, { meId: this.currentUser?.id });
         } else if (tab === 'modelSites') {
           // Add from link (#65), in public/js/model-links.js.
           await window.ModelLinks.renderSettings(content);

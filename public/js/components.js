@@ -1632,6 +1632,108 @@ const UI = {
       </form>`;
   },
 
+  // ── Settings > Users & Roles ──
+  // A list of accounts in the printer tab's row style, with an Invite button that
+  // opens a pop-up. Changing a role or deleting an account only redraws the list.
+
+  /** What each role may do, for the tab's short guide and the role dropdowns. */
+  USER_ROLES: [
+    ['admin', 'Admin', 'Everything, including Settings and other accounts'],
+    ['uploader', 'Uploader', 'Adds models and changes the ones their account added'],
+    ['viewer', 'Viewer', 'Looks at and downloads models, changes nothing']
+  ],
+
+  /** The Users & Roles tab. `meId` is the logged-in account's id. */
+  usersTab(users = [], { meId = null } = {}) {
+    const icon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+    return `
+      <div class="glass-panel users-panel">
+        <div class="panel-header">
+          <div class="panel-title">${icon}Users &amp; Roles <span class="taxonomy-count users-count">${users.length}</span></div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="App.openInviteForm()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Invite
+          </button>
+        </div>
+        <div class="panel-body">
+          <ul class="users-roles-guide">
+            ${this.USER_ROLES.map(([, label, what]) => `<li><strong>${label}:</strong> ${what}</li>`).join('')}
+          </ul>
+          <div id="users-list-box">${this.usersList(users, { meId })}</div>
+        </div>
+      </div>`;
+  },
+
+  /** The account rows: the Master Admin (the first account) first, then by username. */
+  usersList(users = [], { meId = null } = {}) {
+    if (!users.length) return '<div class="taxonomy-empty">No accounts yet.</div>';
+    const sorted = [...users].sort((a, b) => (Number(a.id) === 1 ? -1 : Number(b.id) === 1 ? 1 : String(a.username).localeCompare(String(b.username), undefined, { sensitivity: 'base' })));
+    const rows = sorted.map(u => {
+      const id = Number(u.id);
+      const isMaster = id === 1;
+      const isMe = meId != null && id === Number(meId);
+      const role = u.role === 'user' ? 'uploader' : u.role;
+      const initial = String(u.username || '?').trim().charAt(0).toUpperCase() || '?';
+      const chips = [
+        isMaster ? '<span class="printer-chip user-chip-master" title="The first account. Its role can\'t be changed and it can\'t be deleted.">Master Admin</span>' : '',
+        isMe ? '<span class="printer-chip user-chip-me">You</span>' : ''
+      ].join('');
+      const roleControl = isMaster
+        ? '<span class="user-role-fixed">Admin</span>'
+        : `<select class="form-select user-role-select" aria-label="Role of ${this.escapeHtml(u.username)}" onchange="App.changeUserRole(${id}, this)">
+            ${this.USER_ROLES.map(([value, label]) => `<option value="${value}" ${role === value ? 'selected' : ''}>${label}</option>`).join('')}
+          </select>`;
+      const canDelete = !isMaster && !isMe;
+      return `
+        <div class="settings-item user-item" data-user-id="${id}">
+          <span class="user-avatar" aria-hidden="true">${this.esc(initial)}</span>
+          <div class="user-item-main">
+            <div class="user-item-name"><span class="user-name">${this.esc(u.username)}</span>${chips}</div>
+            <div class="user-item-email">${u.email ? this.esc(u.email) : 'No email'}</div>
+          </div>
+          <div class="settings-item-actions user-item-actions">
+            ${roleControl}
+            ${canDelete ? `<button type="button" class="btn btn-ghost btn-sm printer-delete-btn" title="Delete ${this.escapeHtml(u.username)}" onclick="App.deleteUser(${id})">Delete</button>` : ''}
+          </div>
+        </div>`;
+    }).join('');
+    return `<div class="settings-list users-list">${rows}</div>`;
+  },
+
+  /** The Invite pop-up's form. */
+  inviteForm() {
+    return `
+      <form id="invite-form" class="invite-form" onsubmit="App.handleInviteUser(event)" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="invite-email">Email address</label>
+          <input id="invite-email" type="email" name="email" required maxlength="254" class="form-input" placeholder="name@example.com" autocomplete="off">
+          <p class="form-hint">The new account starts as an Uploader; you can change its role after it signs up. The invite works for 7 days.</p>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Send invite</button>
+        </div>
+      </form>`;
+  },
+
+  /** Shown in the Invite pop-up when no email went out, so the admin can pass the link on. */
+  inviteLinkPanel(email, link, emailError = '') {
+    const why = !emailError || /not configured/i.test(emailError)
+      ? 'Email isn\'t set up in <strong>Settings &gt; SMTP &amp; Mail</strong>, so no email went out.'
+      : `LayerLoft couldn't send the email (${this.esc(emailError)}).`;
+    return `
+      <div class="invite-result">
+        <p class="invite-result-text">${why} Send this link to <strong>${this.esc(email)}</strong> yourself. It works for 7 days, and only with that email address.</p>
+        <div class="invite-link-row">
+          <input id="invite-link" class="form-input" type="text" readonly value="${this.escapeHtml(link)}" aria-label="Invite link" onfocus="this.select()">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.copyInviteLink()">Copy</button>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-primary" onclick="App.closeModal()">Done</button>
+        </div>
+      </div>`;
+  },
+
   // ── Dashboard sections ──
   recentModels(models) {
     if (!models.length) return '<div style="color:var(--text-muted);padding:8px 0;font-size:.875rem">No models yet</div>';

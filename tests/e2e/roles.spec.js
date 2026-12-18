@@ -31,14 +31,14 @@ test('an invited account made a viewer can look at models but not change them', 
 
   // The admin makes the new account a viewer.
   await page.goto('/#/settings?tab=users');
-  const row = page.locator('#settings-content tr').filter({ has: page.locator('td', { hasText: new RegExp(`^${VIEWER.username}$`) }) });
+  const row = page.locator('#settings-content .user-item').filter({ has: page.locator('.user-name', { hasText: new RegExp(`^${VIEWER.username}$`) }) });
   await expect(row).toHaveCount(1);
   // A new account starts as an Uploader, not shown as an Admin (issue #70).
   await expect(row.locator('select')).toHaveValue('uploader');
   const users = await api(page, 'GET', '/api/users');
   expect(users.body.find(u => u.username === VIEWER.username).role).toBe('uploader');
   await row.locator('select').selectOption('viewer');
-  await expect(toasts(page)).toContainText('User role updated successfully');
+  await expect(toasts(page)).toContainText(`${VIEWER.username} is now a Viewer`);
 
   // The viewer logs in.
   await expect(dialog.locator('#modal-title')).toHaveText('Login');
@@ -121,7 +121,7 @@ test('deleting a user or a refused role change updates the Users & Roles list', 
   expect(registered.status).toBe(201);
 
   await page.goto('/#/settings?tab=users');
-  const row = page.locator('#settings-content tr').filter({ has: page.locator('td', { hasText: new RegExp(`^${account.username}$`) }) });
+  const row = page.locator('#settings-content .user-item').filter({ has: page.locator('.user-name', { hasText: new RegExp(`^${account.username}$`) }) });
   await expect(row).toHaveCount(1);
   await expect(row.locator('select')).toHaveValue('uploader');
 
@@ -135,7 +135,7 @@ test('deleting a user or a refused role change updates the Users & Roles list', 
   // Deleting the account takes its row away, and Settings stays on this tab.
   page.once('dialog', d => d.accept());
   await row.getByRole('button', { name: 'Delete' }).click();
-  await expect(toasts(page)).toContainText('User deleted successfully');
+  await expect(toasts(page)).toContainText(`Account "${account.username}" deleted`);
   await expect(row).toHaveCount(0);
   await expect(page.locator('.settings-nav-btn.active')).toHaveAttribute('data-tab', 'users');
   const users = await api(page, 'GET', '/api/users');
