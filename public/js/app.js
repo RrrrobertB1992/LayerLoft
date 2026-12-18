@@ -1015,9 +1015,9 @@ const App = {
         <div><h1 class="page-title">Models</h1><p class="page-subtitle">Folders view: one folder per category, and one per model</p></div>
       </div>
       ${toolbar}
-      <div id="browse-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; min-height:36px;"></div>
-      <div id="browse-wrapper" style="display:flex;gap:20px;align-items:flex-start">
-        <div id="browse-tree" style="min-width:240px"><div class="skeleton" style="width:240px;height:300px;border-radius:8px"></div></div>
+      <div id="browse-header" class="browse-header"></div>
+      <div id="browse-wrapper" class="browse-wrapper">
+        <div id="browse-tree" class="browse-tree"><div class="skeleton" style="width:240px;height:300px;border-radius:8px"></div></div>
         <div id="browse-content" style="flex:1;min-width:0"><div class="model-grid">${'<div class="model-card"><div class="model-card-thumb"><div class="skeleton" style="width:100%;height:100%"></div></div><div class="model-card-body"><div class="skeleton" style="width:70%;height:18px;margin-bottom:8px"></div><div class="skeleton" style="width:40%;height:14px"></div></div></div>'.repeat(6)}</div></div>
       </div>`;
 
@@ -1042,14 +1042,14 @@ const App = {
       if (headerEl) {
         const fileCount = data.files.filter(f => f.type !== 'image').length;
         headerEl.innerHTML = `
-          <div style="flex:1;display:flex;align-items:center;gap:12px">
+          <div class="browse-header-path">
             ${UI.breadcrumbs(data.currentPath)}
             ${this.can('organizeLibrary') && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder(${UI.jsArg(data.currentPath)})">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
             ${data.virtual && data.model_id ? `<button class="btn btn-secondary btn-sm" onclick="App.navigate('/models/${data.model_id}')">Open model page</button>` : ''}
           </div>
-          <div style="display:flex;align-items:center;gap:12px">
+          <div class="browse-header-tools">
             <span style="font-size:0.85rem;color:var(--text-muted);white-space:nowrap" id="browse-counter">Showing ${data.folders.length} Folders / ${fileCount} Files</span>
-            <div style="width:250px">
+            <div class="browse-filter">
               <input type="text" id="browse-search" placeholder="Filter this folder..." class="form-input" onkeyup="App.handleBrowseSearch(event)" style="padding:6px 12px; font-size:.9rem;">
             </div>
           </div>
@@ -2917,15 +2917,17 @@ const App = {
       this.el.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div><div class="empty-state-text">Login to view collections</div><div class="empty-state-sub">Collections are private and require an account</div><button class="btn btn-primary btn-sm" onclick="App.showLogin()" style="margin-top:16px">Login</button></div>';
       return;
     }
+    const seq = this.routeSeq;
     this.el.innerHTML = '<div class="skeleton-grid"></div>';
     try {
       this.cachedProjects = await API.getProjects();
+      if (seq !== this.routeSeq) return;
       // Collections deleted meanwhile are no longer selected.
       const ids = new Set(this.cachedProjects.map(p => p.id));
       this.selectedCollectionIds = (this.selectedCollectionIds || []).filter(id => ids.has(id));
       this.showCollectionsPage();
       this.renderSidebarCollections();
-    } catch (e) { this.toast('Failed to load collections', 'error'); }
+    } catch (e) { if (seq === this.routeSeq) this.toast('Failed to load collections', 'error'); }
   },
 
   handleCollectionsSearch(query) {
@@ -3043,14 +3045,17 @@ const App = {
   async renderProjectDetail(id) {
     this.selectedCollectionModelIds = [];
     this.collectionModelSearchQuery = '';
+    const seq = this.routeSeq;
     this.el.innerHTML = '<div class="skeleton-grid"></div>';
     try {
-      this.currentProject = await API.getProject(id);
+      const project = await API.getProject(id);
+      if (seq !== this.routeSeq) return;
+      this.currentProject = project;
       this.el.innerHTML = UI.projectDetail(this.currentProject, this.collectionModelSearchQuery);
       if (typeof Viewer !== 'undefined' && Viewer.generateThumbnails) {
         setTimeout(() => Viewer.generateThumbnails(), 50);
       }
-    } catch (e) { this.toast('Failed to load collection', 'error'); }
+    } catch (e) { if (seq === this.routeSeq) this.toast('Failed to load collection', 'error'); }
   },
 
   // Redraws only the model cards of the collection page, so the search box keeps its focus.
@@ -3646,9 +3651,11 @@ const App = {
   },
 
   async renderSharedModel(slug) {
+    const seq = this.routeSeq;
     this.el.innerHTML = '<div style="padding:40px;text-align:center">Loading shared model...</div>';
     try {
       const model = await API.getSharedModel(slug);
+      if (seq !== this.routeSeq) return;
       this.el.innerHTML = UI.publicModelDetail(model);
       
       // The first file the 3D viewer can show, in the order the model cards use.
@@ -3664,6 +3671,7 @@ const App = {
         }, 100);
       }
     } catch (e) {
+      if (seq !== this.routeSeq) return;
       this.el.innerHTML = `<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--warning)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Share link invalid or expired</div></div>`;
     }
   },
@@ -3688,11 +3696,15 @@ const App = {
 
   // ─── Model Detail ────────────────────────────────────────────────────
   async renderModelDetail(id) {
+    // A model page that finishes loading after another page was opened draws nothing,
+    // so it can't cover that page (see routeSeq in route()).
+    const seq = this.routeSeq;
     if (typeof Viewer !== 'undefined') Viewer.cleanup();
     this.el.innerHTML = '<div style="padding:40px;text-align:center"><div class="skeleton" style="width:200px;height:30px;margin:0 auto 20px"></div><div class="skeleton" style="width:100%;height:200px"></div></div>';
     try {
       const model = await API.getModel(id);
       const config = await API.getSystemSettings().catch(() => ({}));
+      if (seq !== this.routeSeq) return;
       let printers = [];
       try { if (config.printers) printers = JSON.parse(config.printers) || []; } catch(e){}
       // Only a printer with a Moonraker address can be sent files (issue #58).
@@ -3715,6 +3727,7 @@ const App = {
       if (previewCadFile && typeof Viewer !== 'undefined') {
         const stlUrl = `${previewCadFile.url || '/uploads/'+previewCadFile.filename}?t=${Date.now()}`;
         setTimeout(async () => {
+          if (seq !== this.routeSeq) return;
           const v = Viewer.create(`stl-viewer-${model.id}`, stlUrl, previewCadFile.file_type, this.detailViewerMeta(model, previewCadFile));
           if (v && !model.thumbnail_url && !model.thumbnail) {
             Promise.resolve(v.ready).then(() => {
@@ -3724,6 +3737,7 @@ const App = {
         }, 100);
       }
     } catch (e) {
+      if (seq !== this.routeSeq) return;
       this.el.innerHTML = '<div class="empty-state"><div class="empty-state-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--warning)"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div><div class="empty-state-text">Model not found</div></div>';
     }
   },

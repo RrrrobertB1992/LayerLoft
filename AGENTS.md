@@ -24,6 +24,14 @@ The tech stack is the one the fork started with: Node.js (20 or newer; CI uses 2
 - The owner is the commit author. The AI tool may be the committer.
 - End every commit message and PR description with a plain line such as `Made with help from Claude` (use the name of the tool you are). Do not add `Co-Authored-By` lines or links to AI conversations or sessions. This repository is public.
 
+## Labels
+
+Every issue and every pull request gets labels when it is opened (the owner's rule, December 18, 2026, for pull requests; December 14 for issues):
+
+- One kind: `bug` for a fix, `enhancement` for a new feature or a change to an existing one. A PR that does both takes the kind of its main change, the one its version bump is for. `documentation` goes beside it on a PR or issue that is mostly docs.
+- The matching `area: ...` label, for example `area: printers` or `area: testing`. A change that touches two areas gets both; use the existing labels (`gh api repos/RrrrobertB1992/LayerLoft/labels` lists them) and don't make new ones without asking.
+- Add them with `gh api repos/RrrrobertB1992/LayerLoft/issues/<number>/labels -f "labels[]=bug" -f "labels[]=area: testing"` (a PR's number works there too), right after opening it.
+
 ## Version numbers
 
 LayerLoft has its own version number, separate from GyroidVault's. Its own line started at 3.0.0, after GyroidVault 2.5.0. The number lives in one place: `"version"` in `package.json`. The About page, the update check, `/healthz`, the public config, the welcome window and the MCP server all read it from there, so never write a version number anywhere else in the code.

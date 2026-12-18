@@ -1,6 +1,6 @@
 // Runs first: makes the admin account on the empty LayerLoft and logs in once.
-// The other tests reuse this login, because LayerLoft allows only 5 logins per
-// 15 minutes from one address.
+// The other tests reuse this login, which is quicker than logging in for each
+// test. (Only refused logins count toward the 5-try limit, see issue #173.)
 const fs = require('fs');
 const path = require('path');
 const { test, expect, expectNoBrowserErrors, toasts, modal, ADMIN, ADMIN_STATE } = require('./support/test');
