@@ -4,9 +4,9 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.6.4 (December 18, 2026): Settings fit a phone
+### 4.6.4 (December 18, 2026): Model page and 3D viewer fit a phone
 
-- **Settings fit a phone ([#182](https://github.com/RrrrobertB1992/LayerLoft/pull/182), part of [#175](https://github.com/RrrrobertB1992/LayerLoft/issues/175)):** on a phone, switch titles (such as **List Files Inside ZIP Archives** or **Save Backups on a Schedule**) and category, tag and material names wrap instead of being cut off with "...". The save bar on **User Interface**, **System & Storage** and **Security** is one slim row with **Discard** and **Save** (about 50 px tall instead of 130 px with three-line buttons); screen readers still hear the full names. The store and data folder lines on **System & Storage** and **Backup & Data Protection** break at spaces and slashes, not in the middle of words ("3 m odels"), and go under their label when there's no room. The theme dropdown on User Interface stays inside its box, the **Issuer Discovery URL** box on Security gets a line of its own above **Test Discovery** when needed, and on **AI** each provider's arrows and **On** box stay beside its name. Boxes laid out in columns throughout the app (on Settings tabs, in the AI suggestions and elsewhere) are never wider than the space they're in.
+- **Model page and 3D viewer fit a phone ([#183](https://github.com/RrrrobertB1992/LayerLoft/pull/183), part of [#175](https://github.com/RrrrobertB1992/LayerLoft/issues/175)):** on a phone, the path at the top of a model page (Library / category / model) wraps whole parts instead of squeezing each into a narrow column, and the empty space of about 260 px between the badges and the **Download**, **Share** and **Edit** buttons is gone (it was there on any screen below 1024 px). In the 3D Studio the size label is on one line, **Spin**, **Cover** and **Upright** show as icons only, and the view buttons, colors and **Grid** under the model wrap onto two rows instead of running off the right edge. **Full screen** now covers the top bar and the sidebar: before, while the pointer was on the viewer (always, on a computer) they stayed on top of it.
 
 ### 4.6.3 (December 18, 2026): A model page that loads late no longer covers the next page, and two flaky browser tests fixed
 
