@@ -8,6 +8,8 @@ const GEMINI_KEY = 'AIza_e2e_FAKE_saved_key_0000abcd';
 const TV_TOKEN = 'e2e-fake-thingiverse-token-123';
 
 test('the master admin shows a saved AI key with their password, and a wrong password shows nothing', async ({ page }) => {
+  // The API helper calls from the page, so a LayerLoft page has to be open first.
+  await page.goto('/#/dashboard');
   expect((await api(page, 'PUT', '/api/ai/settings', { providers: { gemini: { api_key: GEMINI_KEY } } })).status).toBe(200);
   try {
     // The AI settings answer has only the hint, never the key.
@@ -52,6 +54,7 @@ test('the master admin shows a saved AI key with their password, and a wrong pas
 });
 
 test('the master admin shows the saved Thingiverse token, and Enter in the password box does not save the form', async ({ page }) => {
+  await page.goto('/#/dashboard');
   // Keep whatever another test saved, and put it back afterwards.
   const before = (await api(page, 'GET', '/api/model-sites/settings')).body;
   const old = before.thingiverse_token_set
