@@ -4033,6 +4033,14 @@ const App = {
       </div>`;
 
     const settingsContent = this.el.querySelector('#settings-content');
+    // The menu stays in view and scrolls on its own. Its height leaves room for what
+    // sits above it at the top of the page, so the whole menu is on screen there too.
+    const navSidebar = this.el.querySelector('.settings-nav-sidebar');
+    const navLayout = this.el.querySelector('.settings-layout');
+    if (navSidebar && navLayout) {
+      const above = Math.max(80, Math.round(navLayout.getBoundingClientRect().top + window.scrollY));
+      navSidebar.style.maxHeight = `calc(100vh - ${above + 16}px)`;
+    }
     const navBtns = this.el.querySelectorAll('.settings-nav-btn');
     const navSelect = this.el.querySelector('#settings-nav-select');
     let shownTab = null;
@@ -4047,6 +4055,17 @@ const App = {
       navBtns.forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === tab);
       });
+      // The menu scrolls on its own, so bring the open tab's button into it.
+      const activeBtn = this.el.querySelector(`.settings-nav-btn[data-tab="${tab}"]`);
+      const sidebar = activeBtn && activeBtn.closest('.settings-nav-sidebar');
+      if (sidebar && sidebar.scrollHeight > sidebar.clientHeight) {
+        const btnTop = activeBtn.getBoundingClientRect().top - sidebar.getBoundingClientRect().top + sidebar.scrollTop;
+        const shown = sidebar.clientHeight;
+        if (btnTop < sidebar.scrollTop) sidebar.scrollTop = Math.max(0, btnTop - 40);
+        else if (btnTop + activeBtn.offsetHeight > sidebar.scrollTop + shown) {
+          sidebar.scrollTop = btnTop + activeBtn.offsetHeight - shown + 16;
+        }
+      }
       if (navSelect && navSelect.value !== tab) navSelect.value = tab;
       // The address names the open tab, so a reload or Back opens it again.
       if (location.hash.startsWith('#/settings') && location.hash !== `#/settings?tab=${tab}`) {

@@ -129,3 +129,44 @@ test('the Settings menu is grouped, and on a phone it is one dropdown that follo
   await expect(select).toHaveValue('mcp');
   expectNoBrowserErrors(page);
 });
+
+test('on a computer the Settings menu stays in view and every tab can be reached while a long tab is open', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/#/settings?tab=ui');
+  await loaded(page, 'User Interface & Display');
+  const sidebar = page.locator('.settings-nav-sidebar');
+  const inWindow = () => sidebar.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= window.innerHeight;
+  });
+
+  // At the top of the page and halfway down a long tab, the whole menu is in the window.
+  expect(await inWindow(), 'the menu fits in the window at the top').toBe(true);
+  await page.evaluate(() => window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - window.innerHeight) / 2));
+  expect(await inWindow(), 'the menu stays in the window while the tab scrolls').toBe(true);
+
+  // When the menu is taller than the window it scrolls on its own, without moving the page.
+  const security = page.locator('.settings-nav-btn[data-tab="security"]');
+  const pageScroll = await page.evaluate(() => window.scrollY);
+  const menuScrolls = await sidebar.evaluate(el => el.scrollHeight > el.clientHeight);
+  if (menuScrolls) {
+    const box = await sidebar.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 2000);
+    await expect.poll(() => sidebar.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll);
+  }
+  await expect(security).toBeInViewport();
+  await security.click();
+  await loaded(page, 'Security & Access Control');
+  await expect(security).toHaveClass(/active/);
+
+  // Opening a tab near the end of the menu shows its button in the menu.
+  await page.goto('/#/settings?tab=about');
+  await page.reload();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await loaded(page);
+  await expect(page.locator('.settings-nav-btn[data-tab="about"]')).toBeInViewport();
+  expect(await inWindow(), 'the menu fits in the window').toBe(true);
+  expectNoBrowserErrors(page);
+});

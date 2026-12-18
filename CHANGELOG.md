@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.4.9 (December 18, 2026): Settings menu stays in view on long tabs
+
+- **Settings menu stays in view on long tabs ([#163](https://github.com/RrrrobertB1992/LayerLoft/pull/163)):** on a computer, the Settings menu was taller than the window, so on a long tab such as **User Interface** you had to scroll to the end of that tab to reach the lower menu items like **Security**. The menu now stays in view while the tab scrolls, and when it doesn't fit in the window it scrolls on its own. Opening a tab near the end of the menu, for example after a reload, scrolls the menu to show that tab. The phone dropdown is unchanged.
+
 ### 4.4.8 (December 18, 2026): Show saved API keys to the master admin
 
 - **Show saved API keys to the master admin ([#162](https://github.com/RrrrobertB1992/LayerLoft/pull/162)):** every saved key in Settings now has a **Show** button for the master admin (the first account), and no one else. It asks for the master admin's password, and only then shows the saved key with **Copy** and **Hide** buttons. It covers the AI keys (**Settings > AI**), the Thingiverse App Token (**Settings > Model Sites**), each printer's Moonraker API key (**Settings > 3D Printers**, in the printer's Edit window), the SMTP password (**Settings > SMTP & Mail**) and the single sign-on client secret (**Settings > Security**). A wrong password shows nothing, 10 wrong passwords in 15 minutes pause the button, and the log notes who showed which key but never the key itself. Printer API keys are no longer sent to the browser at all: before this, any admin could read them in the page's data. Other admins still see only that a key is saved, as before. MCP API keys are not saved by LayerLoft, so they can't be shown again.
