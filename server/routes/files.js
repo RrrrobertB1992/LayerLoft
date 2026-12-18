@@ -1,4 +1,4 @@
-const { isAdmin } = require('../utils/roles');
+const { can, canEditSomeModels } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const path = require('path');
@@ -7,7 +7,7 @@ const { read3mfProjectInfo, list3mfPictures, read3mfPicture } = require('../util
 
 const { get, all, run } = require('../database');
 const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
-const { authenticate, canEditModel } = require('../middleware/auth');
+const { authenticate, requirePermission, canEditModel } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny } = require('../middleware/security');
@@ -313,7 +313,7 @@ router.get('/:id/3mf/:filename?', heavyLimiter, (req, res) => {
 // ─── DELETE /api/files/:id ────────────────────────────────────────────────────
 router.delete('/:id', authenticate, (req, res) => {
   try {
-    if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot delete data' });
+    if (!canEditSomeModels(req.user)) return res.status(403).json({ error: 'Your role can\'t change models' });
     const file = get('SELECT f.*, m.user_id as model_owner, m.content_hash as model_hash FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
     if (!file) return res.status(404).json({ error: 'File not found' });
     if (!canEditModel(req.user, { user_id: file.model_owner })) return res.status(403).json({ error: 'Forbidden' });
@@ -353,7 +353,7 @@ router.delete('/:id', authenticate, (req, res) => {
 // is removed, so the grid renders it again standing the new way.
 router.put('/:id/up-axis', authenticate, (req, res) => {
   try {
-    if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot change models' });
+    if (!canEditSomeModels(req.user)) return res.status(403).json({ error: 'Your role can\'t change models' });
     const file = get('SELECT f.*, m.user_id as model_owner, m.content_hash as model_hash FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
     if (!file) return res.status(404).json({ error: 'File not found' });
     if (!canEditModel(req.user, { user_id: file.model_owner })) return res.status(403).json({ error: 'Forbidden' });
@@ -383,7 +383,7 @@ router.put('/:id/up-axis', authenticate, (req, res) => {
 // `limit` files (up to 200) come back; total says how many there are.
 router.get('/unmeasured', authenticate, (req, res) => {
   try {
-    if (req.user.role === 'viewer') return res.json({ total: 0, files: [] });
+    if (!canEditSomeModels(req.user)) return res.json({ total: 0, files: [] });
     const types = BedCheck.SIZED_TYPES.map(() => '?').join(',');
     const conds = [
       'm.parent_id IS NULL',
@@ -391,7 +391,7 @@ router.get('/unmeasured', authenticate, (req, res) => {
       "json_extract(CASE WHEN json_valid(f.metadata) THEN f.metadata ELSE '{}' END, '$.size') IS NULL"
     ];
     const params = [...BedCheck.SIZED_TYPES];
-    if (!isAdmin(req.user)) {
+    if (!can(req.user, 'editAnyModel')) {
       // The edit lock (#48): an uploader measures only the models their account added.
       conds.push('m.user_id = ?');
       params.push(req.user.id);
@@ -423,7 +423,7 @@ router.get('/unmeasured', authenticate, (req, res) => {
 // Only the database and the model's meta.json change, never the file itself.
 router.put('/:id/size', authenticate, (req, res) => {
   try {
-    if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot change models' });
+    if (!canEditSomeModels(req.user)) return res.status(403).json({ error: 'Your role can\'t change models' });
     const file = get('SELECT f.*, m.user_id as model_owner, m.content_hash as model_hash FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
     if (!file) return res.status(404).json({ error: 'File not found' });
     if (!canEditModel(req.user, { user_id: file.model_owner })) return res.status(403).json({ error: 'Forbidden' });
@@ -447,7 +447,7 @@ router.put('/:id/size', authenticate, (req, res) => {
 });
 
 // ─── POST /api/files/:id/send-to-printer ──────────────────────────────────────
-router.post('/:id/send-to-printer', authenticate, async (req, res) => {
+router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrinter'), async (req, res) => {
   try {
     const { printer_id } = req.body;
     if (!printer_id) return res.status(400).json({ error: 'Printer ID required' });

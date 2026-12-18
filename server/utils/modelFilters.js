@@ -19,7 +19,7 @@ const SEARCH_TOKEN_SOURCE = '(?:^|\\s)([-+]?[a-zA-Z_]+):(?:"([^"]+)"|\'([^\']+)\
 // The bed check (#59): a 3D file's measured size is in its metadata as
 // size: { x, y, z, largest: { x, y, z } } (see public/js/bed-check.js, which the
 // model page uses). These SQL pieces decide exactly as BedCheck.modelFit does.
-const { isAdmin } = require('./roles');
+const { can } = require('./roles');
 const BedCheck = require('../../public/js/bed-check.js');
 const BED_SLACK = 0.01;
 const SIZED_TYPES_SQL = BedCheck.SIZED_TYPES.map(t => `'${t}'`).join(',');
@@ -189,12 +189,13 @@ function modelListConditions(query = {}) {
 
 /**
  * Who may open a model that is in collections (GET /api/models/:id): a model that is
- * only in private collections opens for admins, the owner of one of those collections
+ * only in private collections opens for accounts that may manage every collection
+ * (admins), the owner of one of those collections
  * and the model's owner. This is that rule as a condition on `models m`, or null when
- * the viewer may open every model (an admin).
+ * the viewer may open every model ("Manage every collection").
  */
 function viewableModelCondition(user) {
-  if (user && isAdmin(user)) return null;
+  if (user && can(user, 'manageAllCollections')) return null;
   const inPrivate = "EXISTS (SELECT 1 FROM project_models vpm JOIN projects vp ON vp.id = vpm.project_id WHERE vpm.model_id = m.id AND vp.visibility = 'private')";
   const inPublic = "EXISTS (SELECT 1 FROM project_models vpm JOIN projects vp ON vp.id = vpm.project_id WHERE vpm.model_id = m.id AND vp.visibility = 'public')";
   if (!user) return frag(`(NOT ${inPrivate} OR ${inPublic})`);

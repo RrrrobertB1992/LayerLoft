@@ -1,9 +1,9 @@
-const { isAdmin, canUpload } = require('../utils/roles');
+const { can, canChangeAnything } = require('../utils/roles');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { get, run } = require('../database');
 // The edit lock (#48), kept in a file of its own with no other code, so the tests can load it.
-const { canEditModel } = require('../utils/editLock');
+const { canEditModel, canDeleteModel } = require('../utils/editLock');
 
 let cachedSecret = null;
 
@@ -60,7 +60,8 @@ function userFromToken(token) {
   return { ...decoded, id: account.id, username: account.username, role: account.role };
 }
 
-// The only changes a viewer account may make: its own profile, logging out and an API key.
+// The only changes an account with no permissions (a viewer) may make: its own
+// profile, logging out and an API key.
 const VIEWER_MAY_POST = ['/api/auth/profile', '/api/auth/logout', '/api/auth/api-key'];
 
 function authenticate(req, res, next) {
@@ -88,11 +89,12 @@ function authenticate(req, res, next) {
     
     req.user = decoded;
 
-    // Viewers cannot modify state. They may still change their own profile, log out
-    // and make an API key, which carries their viewer role, so it changes nothing
-    // either (#114). Inside a router req.path leaves out where the router is mounted,
-    // so the full path is req.baseUrl + req.path.
-    if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method) && req.user.role === 'viewer') {
+    // An account whose role has no permissions (a viewer) cannot modify state. It may
+    // still change its own profile, log out and make an API key, which carries its
+    // role, so it changes nothing either (#114). Every route also checks the one
+    // permission it needs. Inside a router req.path leaves out where the router is
+    // mounted, so the full path is req.baseUrl + req.path.
+    if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method) && !canChangeAnything(req.user)) {
       const fullPath = `${req.baseUrl || ''}${req.path}`;
       if (!VIEWER_MAY_POST.some(p => fullPath === p || fullPath.startsWith(`${p}/`))) {
         return res.status(403).json({ error: 'Viewer accounts cannot modify data' });
@@ -105,22 +107,24 @@ function authenticate(req, res, next) {
   }
 }
 
-function requireAdmin(req, res, next) {
-  if (req.user && isAdmin(req.user)) next();
-  else res.status(403).json({ error: 'Admin privileges required' });
-}
-
-function requireUploader(req, res, next) {
-  if (canUpload(req.user)) next();
-  else res.status(403).json({ error: 'Uploader privileges required' });
+/**
+ * A route that needs one permission, such as requirePermission('manageSettings').
+ * The answer names what the account may not do.
+ */
+function requirePermission(permission) {
+  can(null, permission); // throws at start-up for a permission that doesn't exist
+  return (req, res, next) => {
+    if (can(req.user, permission)) next();
+    else res.status(403).json({ error: 'Your role doesn\'t allow this', permission });
+  };
 }
 
 module.exports = {
   canEditModel,
+  canDeleteModel,
   userFromToken,
   authenticate,
-  requireAdmin,
-  requireUploader,
+  requirePermission,
   getJwtSecret,
   forgetJwtSecret
 };

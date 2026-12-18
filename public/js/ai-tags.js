@@ -224,7 +224,7 @@ Object.assign(App, {
    * say whether AI is on, and keep this up to date.
    */
   async loadAiStatus({ force = false } = {}) {
-    if (!this.currentUser || this.currentUser.role === 'viewer') { this.aiStatus = null; this.aiStatusUserId = null; return null; }
+    if (!UI.canEditSomeModels()) { this.aiStatus = null; this.aiStatusUserId = null; return null; }
     if (!force && this.aiStatus && this.aiStatusUserId === this.currentUser.id) return this.aiStatus;
     try {
       this.aiStatus = await API.getAiStatus();

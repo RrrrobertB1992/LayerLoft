@@ -4,7 +4,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
 
-const { authenticate, requireAdmin, requireUploader } = require('../middleware/auth');
+const { authenticate, requirePermission } = require('../middleware/auth');
 const modelSites = require('../utils/modelSites');
 const logger = require('../utils/logger');
 
@@ -31,11 +31,11 @@ router.get('/status', authenticate, (req, res) => {
 });
 
 // The admin's settings. The token is never sent back, only whether one is saved.
-router.get('/settings', authenticate, requireAdmin, (req, res) => {
+router.get('/settings', authenticate, requirePermission('manageSettings'), (req, res) => {
   res.json(modelSites.settingsForAdmin());
 });
 
-router.post('/settings', authenticate, requireAdmin, (req, res) => {
+router.post('/settings', authenticate, requirePermission('manageSettings'), (req, res) => {
   try {
     res.json(modelSites.updateSettings(req.body || {}));
   } catch (err) {
@@ -44,7 +44,7 @@ router.post('/settings', authenticate, requireAdmin, (req, res) => {
 });
 
 // Adds the model at a pasted link, like an upload.
-router.post('/import', authenticate, requireUploader, importLimiter, async (req, res) => {
+router.post('/import', authenticate, requirePermission('upload'), importLimiter, async (req, res) => {
   try {
     const { url, category_id } = req.body || {};
     const result = await modelSites.importFromLink({ link: url, userId: req.user.id, categoryId: category_id });

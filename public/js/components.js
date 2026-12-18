@@ -1,7 +1,72 @@
 /* ─── UI Components ───────────────────────────────────────────────────── */
 const UI = {
-  /** An Admin or the Owner (the first account, with no limits; see server/utils/roles.js). */
-  isAdminRole(role) { return role === 'admin' || role === 'owner'; },
+  /**
+   * What each built-in role may do: a copy of ROLE_PERMISSIONS in server/utils/roles.js,
+   * for a page that hasn't heard from the server yet. The server sends the signed-in
+   * account's own list (App.currentUser.permissions), and that list wins. A test
+   * checks that this copy and the server's table agree.
+   */
+  ROLE_PERMISSIONS: (() => {
+    const all = ['upload', 'editOwnModels', 'deleteOwnModels', 'editAnyModel', 'deleteAnyModel', 'changeModelOwner',
+      'createCollections', 'manageAllCollections', 'sendToPrinter', 'importFolder', 'organizeLibrary', 'manageTaxonomy',
+      'manageSettings', 'manageBackups', 'viewLogs', 'manageUsers'];
+    const uploader = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'sendToPrinter'];
+    return { owner: all, admin: all, uploader, user: uploader, viewer: [] };
+  })(),
+
+  /** The permissions that a Settings tab is for (SETTINGS_PERMISSIONS on the server). */
+  SETTINGS_PERMISSIONS: ['manageTaxonomy', 'manageSettings', 'manageBackups', 'viewLogs', 'manageUsers', 'organizeLibrary'],
+
+  /** The signed-in account's permissions (or `user`'s): the server's list, else the role's. */
+  permissionsOf(user = App.currentUser) {
+    if (!user) return [];
+    if (user.role === 'owner') return this.ROLE_PERMISSIONS.owner;
+    if (Array.isArray(user.permissions)) return user.permissions;
+    return this.ROLE_PERMISSIONS[user.role] || [];
+  },
+
+  /** May the signed-in account do it? `permission` is a key such as 'manageSettings'. */
+  can(permission, user = App.currentUser) {
+    return this.permissionsOf(user).includes(permission);
+  },
+  canEditSomeModels(user = App.currentUser) { return this.can('editOwnModels', user) || this.can('editAnyModel', user); },
+  canDeleteSomeModels(user = App.currentUser) { return this.can('deleteOwnModels', user) || this.can('deleteAnyModel', user); },
+  /** A role with no permissions (a viewer) only looks. */
+  canChangeAnything(user = App.currentUser) { return this.permissionsOf(user).length > 0; },
+  canOpenSettings(user = App.currentUser) { return this.SETTINGS_PERMISSIONS.some(p => this.can(p, user)); },
+
+  /**
+   * Which permission each Settings tab needs. null: anyone who may open Settings sees
+   * it (Categories, Tags and Materials are read-only without "Manage categories, tags
+   * and materials"). An array: any one of them.
+   */
+  SETTINGS_TAB_PERMISSIONS: {
+    categories: null, tags: null, materials: null,
+    ui: 'manageSettings', printers: 'manageSettings', ai: 'manageSettings', modelSites: 'manageSettings', mcp: 'manageSettings', smtp: 'manageSettings',
+    system: 'manageSettings', backup: 'manageBackups', maintenance: ['organizeLibrary', 'viewLogs'],
+    users: 'manageUsers', security: 'manageSettings', about: null
+  },
+
+  /** May the signed-in account open this Settings tab? */
+  canOpenSettingsTab(tab, user = App.currentUser) {
+    if (!(tab in this.SETTINGS_TAB_PERMISSIONS)) return false;
+    const need = this.SETTINGS_TAB_PERMISSIONS[tab];
+    if (need == null) return true;
+    return (Array.isArray(need) ? need : [need]).some(p => this.can(p, user));
+  },
+
+  /** The Settings menu's groups, with only the tabs the signed-in account may open. */
+  settingsGroupsFor(user = App.currentUser) {
+    return [
+      { title: 'Library', tabs: [['categories', 'Categories'], ['tags', 'Tags'], ['materials', 'Materials']] },
+      { title: 'Appearance', tabs: [['ui', 'User Interface']] },
+      { title: 'Connections', tabs: [['printers', '3D Printers'], ['ai', 'AI'], ['modelSites', 'Model Sites'], ['mcp', 'MCP Server'], ['smtp', 'SMTP & Mail']] },
+      { title: 'Storage & Data', tabs: [['system', 'System & Storage'], ['backup', 'Backup & Data Protection'], ['maintenance', 'Maintenance & Logs']] },
+      { title: 'Accounts & Security', tabs: [['users', 'Users & Roles'], ['security', 'Security']] },
+      { title: 'About', tabs: [['about', 'About LayerLoft']] }
+    ].map(g => ({ ...g, tabs: g.tabs.filter(([tab]) => this.canOpenSettingsTab(tab, user)) }))
+      .filter(g => g.tabs.length);
+  },
 
   /** "1 model", "2 models": a count with its word, singular for exactly one. */
   countOf(n, word) {
@@ -161,7 +226,7 @@ const UI = {
   folderCard(folder) {
     const isSelected = App.selectedBrowsePaths?.includes(folder.path);
     // Moving, selecting and dropping are admin-only on the server (#81).
-    const canBrowseManage = UI.isAdminRole(App.currentUser?.role);
+    const canBrowseManage = UI.can('organizeLibrary');
     const dragAttrs = canBrowseManage
       ? `draggable="true" ondragstart="App.handleDragStart(event, ${this.jsArg(folder.path)})" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, ${this.jsArg(folder.path)})"`
       : '';
@@ -221,7 +286,7 @@ const UI = {
     const clickData = encodeURIComponent(JSON.stringify(file));
     const clickHandler = `onclick="App.openBrowseFileModal(${this.jsArg(clickData)})" style="cursor:pointer"`;
 
-    const canBrowseManage = UI.isAdminRole(App.currentUser?.role);
+    const canBrowseManage = UI.can('organizeLibrary');
     const browseCheckboxHtml = canBrowseManage ? `<div class="model-card-checkbox" onclick="event.stopPropagation(); App.toggleBrowseSelection(${this.jsArg(itemPath)})"></div>` : '';
 
     return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${this.esc(itemPath)}" ${canBrowseManage ? `draggable="true" ondragstart="App.handleDragStart(event, ${this.jsArg(itemPath)})"` : ''} ${clickHandler}>
@@ -267,7 +332,8 @@ const UI = {
     const cat = m.category_name
       ? `<span class="badge badge-category" style="background:${this.esc(m.category_color)}20;color:${this.esc(m.category_color)};border:1px solid ${this.esc(m.category_color)}33;cursor:pointer" onclick="event.stopPropagation();App.navigate('/models?category=${m.category_id}')" title="Filter by category: ${this.escapeHtml(m.category_name)}">${this.esc(m.category_name)}</span>`
       : '';
-    const canManage = App.currentUser && App.currentUser.role !== 'viewer';
+    const canManage = this.canChangeAnything();
+    const canCollect = this.can('createCollections') || this.can('manageAllCollections');
     const canEdit = this.canEditModel(m);
     const collectionButtons = !opts.smartCollection;
     const plusBtn = canEdit && collectionButtons ? `<button class="btn btn-ghost btn-xs btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to project" style="margin-top:-4px;margin-right:-8px;padding:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></button>` : '';
@@ -282,7 +348,7 @@ const UI = {
         <button type="button" class="card-hover-btn" onclick="App.quickPreviewModel(${m.id}, event)" title="Quick 3D Preview" aria-label="Quick 3D Preview">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
-        ${canManage && collectionButtons ? `<button type="button" class="card-hover-btn btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to collection" aria-label="Add to collection">
+        ${canCollect && collectionButtons ? `<button type="button" class="card-hover-btn btn-collection-action" onclick="event.stopPropagation();App.addToProject(${m.id})" title="Add to collection" aria-label="Add to collection">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
         </button>` : ''}
         ${inCollection ? `<button type="button" class="card-hover-btn" onclick="event.stopPropagation();App.removeFromProject(${inCollection}, ${m.id})" title="Remove from this collection (the model stays in your library)" aria-label="Remove from this collection">
@@ -1046,11 +1112,13 @@ const UI = {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             Edit
           </button>
-          ${UI.isAdminRole(App.currentUser?.role) ? `
+          ${UI.can('changeModelOwner') ? `
           <button class="btn btn-secondary btn-sm" onclick="App.showChangeOwner(${model.id})" title="Hand this model to another account">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
             Change Owner
           </button>` : ''}
+          ` : ''}
+          ${this.canDeleteModel(model) ? `
           <button class="btn btn-danger btn-sm" onclick="App.confirmDeleteModel(${model.id})">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
             Delete
@@ -1325,7 +1393,7 @@ const UI = {
       ? `It belongs to <strong>${this.escapeHtml(current.username)}</strong> now.`
       : 'It has no owner now, so only admins can change it.';
     const options = (users || []).map(u =>
-      `<option value="${Number(u.id)}" ${current && Number(u.id) === Number(current.id) ? 'selected' : ''}>${this.escapeHtml(u.username)}${u.role === 'viewer' ? ' (viewer, can\'t change models)' : ''}</option>`
+      `<option value="${Number(u.id)}" ${current && Number(u.id) === Number(current.id) ? 'selected' : ''}>${this.escapeHtml(u.username)}${!this.canEditSomeModels(u) ? ' (can\'t change models)' : ''}</option>`
     ).join('');
     return `
       <form id="change-owner-form" onsubmit="App.handleChangeOwner(event, ${Number(model.id)})">
@@ -3362,24 +3430,35 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
   },
 
   // Can the signed-in user change this model? The edit lock (#48), the same rule as
-  // canEditModel in server/middleware/auth.js: admins change any model, an uploader
-  // only the models their account added. A model with no owner is admin-only.
+  // canEditModel in server/utils/editLock.js: "Change any model" changes every model,
+  // "Change their own models" only the models their account added. A model with no
+  // owner needs "Change any model".
   canEditModel(model) {
     const u = App.currentUser;
     if (!u || !model) return false;
-    if (UI.isAdminRole(u.role)) return true;
-    if (u.role === 'viewer') return false;
-    return model.user_id != null && u.id != null && Number(model.user_id) === Number(u.id);
+    if (this.can('editAnyModel')) return true;
+    return this.can('editOwnModels') && model.user_id != null && u.id != null && Number(model.user_id) === Number(u.id);
   },
 
-  // Can the signed-in user change this collection? Only its owner or an admin.
+  // Can the signed-in user delete this model? The same rule with the delete permissions.
+  canDeleteModel(model) {
+    const u = App.currentUser;
+    if (!u || !model) return false;
+    if (this.can('deleteAnyModel')) return true;
+    return this.can('deleteOwnModels') && model.user_id != null && u.id != null && Number(model.user_id) === Number(u.id);
+  },
+
+  // Can the signed-in user change this collection? Its owner (with "Make collections"),
+  // or an account that may manage every collection (mayChangeCollection on the server).
   canEditCollection(p) {
     const u = App.currentUser;
-    return !!(u && (UI.isAdminRole(u.role) || (u.role !== 'viewer' && p && p.user_id === u.id)));
+    if (!u || !p) return false;
+    if (this.can('manageAllCollections')) return true;
+    return this.can('createCollections') && p.user_id != null && Number(p.user_id) === Number(u.id);
   },
 
   projectsPage(projects = [], sortBy = 'recent', searchQuery = '') {
-    const canCreate = App.currentUser && App.currentUser.role !== 'viewer';
+    const canCreate = this.can('createCollections');
     const selected = (App.selectedCollectionIds || []).filter(id => projects.some(p => p.id === id));
     const sortOpt = (v, label) => `<option value="${v}" ${sortBy === v ? 'selected' : ''}>${label}</option>`;
     return `

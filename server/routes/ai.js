@@ -4,12 +4,12 @@
 // tags for new uploads" on, when a new model has its picture), and only when an
 // admin has turned a provider on. Suggestions are kept for the model's page; a tag
 // or category is only given to the model when someone accepts it here.
-const { isAdmin } = require('../utils/roles');
+const { can } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 
 const { get, run } = require('../database');
-const { authenticate, requireAdmin, canEditModel } = require('../middleware/auth');
+const { authenticate, requirePermission, canEditModel } = require('../middleware/auth');
 const aiSuggestions = require('../utils/aiSuggestions');
 const logger = require('../utils/logger');
 
@@ -39,7 +39,7 @@ router.get('/status', authenticate, (req, res) => {
 
 // ─── Settings (admin only; API keys are never sent back) ─────────────────────
 // The admin's AI section (issue #61) shows saved keys only as key_hint.
-router.get('/settings', authenticate, requireAdmin, (req, res) => {
+router.get('/settings', authenticate, requirePermission('manageSettings'), (req, res) => {
   try {
     res.json(aiSuggestions.publicSettings());
   } catch (e) {
@@ -47,7 +47,7 @@ router.get('/settings', authenticate, requireAdmin, (req, res) => {
   }
 });
 
-router.put('/settings', authenticate, requireAdmin, (req, res) => {
+router.put('/settings', authenticate, requirePermission('manageSettings'), (req, res) => {
   try {
     res.json(aiSuggestions.saveSettings(req.body || {}));
   } catch (e) {
@@ -59,7 +59,7 @@ router.put('/settings', authenticate, requireAdmin, (req, res) => {
 
 // Tries the AI with the settings in the admin's form, without saving them.
 // { only: <id> } tries one provider; otherwise those turned on, in order.
-router.post('/test', authenticate, requireAdmin, async (req, res) => {
+router.post('/test', authenticate, requirePermission('manageSettings'), async (req, res) => {
   try {
     const body = req.body || {};
     const r = await aiSuggestions.testSettings({ order: body.order, providers: body.providers }, { only: body.only || null });
@@ -117,8 +117,8 @@ router.post('/models/:id/suggestions/accept', authenticate, (req, res) => {
       if (!name) return res.status(400).json({ error: 'A category name is required' });
       let cat = get('SELECT id, name FROM categories WHERE lower(name) = lower(?)', [name]);
       if (!cat) {
-        // Only an admin adds categories, as in Settings.
-        if (!isAdmin(req.user)) return res.status(403).json({ error: `Only an admin can add the new category "${name}".` });
+        // Only an account that may manage categories adds one, as in Settings.
+        if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: `Your role can't add categories, so the new category "${name}" wasn't added.` });
         run('INSERT INTO categories (name) VALUES (?)', [name]);
         cat = get('SELECT id, name FROM categories WHERE name = ?', [name]);
       }

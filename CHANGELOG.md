@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.5.5 (December 18, 2026): Named permissions behind every role check
+
+- **Named permissions behind every role check ([#171](https://github.com/RrrrobertB1992/LayerLoft/pull/171)):** LayerLoft used to decide what an account may do by asking "is this an Admin?" or "is this a Viewer?" in dozens of places. Now each of those places asks for one named permission, such as **Upload models**, **Delete any model**, **Manage categories, tags and materials**, **Read the logs** or **Manage users**, and one table in `server/utils/roles.js` says which role has which of the 16 permissions. The page gets the same list with your account, so it shows only the buttons you can use. Owner, Admin, Uploader and Viewer can do exactly what they could before, and the Owner always has every permission. Settings shows each account only the tabs its role may open. Showing saved keys and **Reset LayerLoft to stock** stay Owner-only. This is the groundwork for editing roles in Settings > Users & Roles.
+
 ### 4.5.4 (December 18, 2026): Security no longer says unsaved changes when nothing changed
 
 - **Security no longer says unsaved changes when nothing changed ([#170](https://github.com/RrrrobertB1992/LayerLoft/pull/170)):** opening **Settings > Security** could show **You have unsaved changes** right away. A browser's password manager can take the single sign-on **Client ID** and **Client Secret** boxes for a login and fill in your LayerLoft username and password, which also means a Save could store your password as the sign-on secret. These boxes, and the SMTP username and password, now tell the browser not to fill them, and anything a browser fills in by itself on User Interface, System & Storage or Security goes back to what is saved.
