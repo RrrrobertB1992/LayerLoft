@@ -1,6 +1,6 @@
 // Moving around Settings: a tab opens at its top (#137), the address names the open
-// tab (#138), only the tab picked last fills the page (#139), and on a phone the
-// menu scrolls away and a tapped tab comes into view (#140).
+// tab (#138), only the tab picked last fills the page (#139), and the menu is grouped,
+// with one dropdown in its place on a phone (#140 put the phone menu right first).
 const { test, expect, expectNoBrowserErrors } = require('./support/test');
 
 /** Waits until the open tab has loaded. */
@@ -89,30 +89,43 @@ test('a tab that loads slowly does not cover the tab picked after it', async ({ 
   expectNoBrowserErrors(page);
 });
 
-test('on a phone the Settings menu scrolls away, and a tapped tab comes into view', async ({ page }) => {
+test('the Settings menu is grouped, and on a phone it is one dropdown that follows the open tab', async ({ page }) => {
+  // On a computer: the side menu shows its groups in order, with no dropdown.
+  await page.goto('/#/settings?tab=tags');
+  await loaded(page, 'Tags');
+  await expect(page.locator('.settings-nav-group-title')).toHaveText(['Library', 'Appearance', 'Connections', 'Storage & Data', 'Accounts & Security', 'About']);
+  await expect(page.locator('.settings-nav-group').filter({ hasText: 'Connections' }).locator('.settings-nav-btn'))
+    .toHaveText([/3D Printers/, /^\s*AI\s*$/, /Model Sites/, /MCP Server/, /SMTP/]);
+  await expect(page.locator('#settings-nav-select')).toBeHidden();
+
+  // On a phone the long side menu is gone and the dropdown takes its place,
+  // with the same groups and the open tab picked.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/settings?tab=system');
   await loaded(page, 'System & Storage');
+  await expect(page.locator('.settings-nav-sidebar')).toBeHidden();
+  const select = page.locator('#settings-nav-select');
+  await expect(select).toBeVisible();
+  await expect(select).toHaveValue('system');
+  await expect(select.locator('optgroup')).toHaveCount(6);
+  expect(await select.locator('optgroup').evaluateAll(groups => groups.map(g => g.label)))
+    .toEqual(['Library', 'Appearance', 'Connections', 'Storage & Data', 'Accounts & Security', 'About']);
 
-  // Scrolled down, the menu's last button is not covered by the tab (#140).
-  const about = page.locator('.settings-nav-btn[data-tab="about"]');
-  await page.evaluate(() => window.scrollTo(0, 1500));
-  await about.scrollIntoViewIfNeeded();
-  const coveredBy = await about.evaluate(btn => {
-    const r = btn.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return btn.contains(hit) ? null : (hit && (hit.closest('[id]') || hit).id || hit && hit.className);
-  });
-  expect(coveredBy, 'what covers the About LayerLoft button').toBeNull();
-
-  // From the top of the page, tapping a tab brings its top into view, under the top bar.
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.locator('.settings-nav-btn[data-tab="mcp"]').click();
-  await loaded(page, 'Model Context Protocol (MCP) Server');
-  // The page scrolls there smoothly, so wait for it to arrive.
+  // The tab's top shows right under the dropdown, without scrolling.
   const bar = await topBarBottom(page);
-  await expect.poll(() => tabTop(page)).toBeLessThan(bar + 40);
   expect(await tabTop(page)).toBeGreaterThanOrEqual(bar);
   await expect(page.locator('#settings-content .panel-title').first()).toBeInViewport();
+
+  // Picking another tab opens it, names it in the address, and its top is in view.
+  await select.selectOption('mcp');
+  await loaded(page, 'Model Context Protocol (MCP) Server');
+  await expect(page).toHaveURL(/#\/settings\?tab=mcp$/);
+  await expect.poll(() => tabTop(page)).toBeGreaterThanOrEqual(bar);
+  await expect(page.locator('#settings-content .panel-title').first()).toBeInViewport();
+
+  // A reload keeps that tab, and the dropdown still shows it.
+  await page.reload();
+  await loaded(page, 'Model Context Protocol (MCP) Server');
+  await expect(select).toHaveValue('mcp');
   expectNoBrowserErrors(page);
 });

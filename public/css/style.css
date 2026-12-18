@@ -946,15 +946,34 @@ select option{background:var(--bg-card);color:var(--text-primary)}
   top: 80px;
 }
 
-/* On a narrow screen the menu sits above the tab and scrolls with the page. This
-   comes after the rule above so it wins: before, the menu stayed stuck under the
-   top bar and the tab slid over it, hiding its last buttons. */
+/* On a narrow screen the long menu is swapped for one dropdown above the tab, so the
+   tab shows without scrolling past the whole menu. This comes after the rule above so
+   it wins. */
+/* The phone menu: one dropdown with the same groups, in place of the long menu. */
+.settings-nav-compact {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .settings-layout {
     grid-template-columns: 1fr;
+    gap: 16px;
   }
   .settings-nav-sidebar {
-    position: static;
+    display: none;
+  }
+  .settings-nav-compact {
+    display: block;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 12px 14px 14px;
+  }
+  .settings-nav-compact .form-label {
+    margin-bottom: 6px;
+  }
+  .settings-nav-compact .form-select {
+    width: 100%;
   }
 }
 
