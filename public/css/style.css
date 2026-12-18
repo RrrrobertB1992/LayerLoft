@@ -1166,7 +1166,7 @@ html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
 .color-picker-chevron { flex-shrink: 0; transition: transform var(--transition); }
 [aria-expanded="true"] > .color-picker-chevron { transform: rotate(180deg); }
 .color-picker-custom { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--tint) 3%, transparent); }
-.color-picker-custom[hidden] { display: none; }
+.color-picker-custom[hidden], .color-picker-swatches[hidden] { display: none; }
 .color-slider, .color-hex-field { display: flex; flex-direction: column; gap: 6px; }
 .color-slider-label { display: flex; justify-content: space-between; gap: 8px; font-size: 0.78rem; font-weight: 500; color: var(--text-secondary); }
 .color-slider-value { font-family: var(--font-mono); color: var(--text-muted); }

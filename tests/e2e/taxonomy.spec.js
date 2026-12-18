@@ -182,7 +182,7 @@ test('a long tag list gets a Find box', async ({ page }) => {
   expectNoBrowserErrors(page);
 });
 
-test('the category color picker: presets with a clear check, Custom color, a hex box and the keyboard', async ({ page }) => {
+test('the category color picker: presets with a clear check, Custom color in their place, a hex box and the keyboard', async ({ page }) => {
   page.on('dialog', d => d.accept());
   await page.goto('/#/dashboard');
   expect((await api(page, 'POST', '/api/categories', { name: 'E2E Picker Cat', color: '#eab308' })).status).toBe(201);
@@ -216,13 +216,21 @@ test('the category color picker: presets with a clear check, Custom color, a hex
   await expect(picker.getByRole('radio', { name: 'Red' })).toBeFocused();
   await expect(picker.locator('.color-swatch[tabindex="0"]')).toHaveCount(1);
 
-  // Custom color is a clearly named button that opens the sliders and the hex box.
-  const customBtn = picker.getByRole('button', { name: 'Custom color' });
+  // Custom color is a clearly named button above the presets. It shows the sliders and
+  // the hex box in place of the presets, set to the chosen color (Red here).
+  const customBtn = picker.locator('.color-picker-custom-btn');
+  await expect(customBtn).toHaveText('Custom color');
+  expect(await picker.evaluate(el => el.querySelector('.color-picker-custom-btn').compareDocumentPosition(el.querySelector('.color-picker-swatches')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
   await expect(customBtn).toHaveAttribute('aria-expanded', 'false');
   await expect(picker.getByLabel('Hex code')).toBeHidden();
   await customBtn.click();
   await expect(customBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(customBtn).toHaveText('Preset colors');
+  await expect(picker.locator('.color-picker-swatches')).toBeHidden();
   await expect(picker.getByLabel('Hue')).toBeFocused();
+  await expect(picker.getByLabel('Hue')).toHaveValue('0');
+  await expect(picker.getByLabel('Saturation')).toHaveValue('84');
+  await expect(picker.getByLabel('Lightness')).toHaveValue('60');
   const hexBox = picker.getByLabel('Hex code');
   await expect(hexBox).toHaveValue('#ef4444');
   await hexBox.fill('#123abc');
@@ -244,8 +252,13 @@ test('the category color picker: presets with a clear check, Custom color, a hex
   await expect(dialog.locator('#taxonomy-color')).toHaveValue('#ffffff');
   await expect(hexBox).toHaveValue('#ffffff');
   await hexBox.fill('3b82f6');
-  await expect(picker.getByRole('radio', { name: 'Blue' })).toHaveAttribute('aria-checked', 'true');
   await expect(picker.locator('.color-picker-name')).toHaveText('Blue');
+  // Preset colors brings the presets back, with the matching one checked and focused.
+  await customBtn.click();
+  await expect(customBtn).toHaveText('Custom color');
+  await expect(hexBox).toBeHidden();
+  await expect(picker.getByRole('radio', { name: 'Blue' })).toHaveAttribute('aria-checked', 'true');
+  await expect(picker.getByRole('radio', { name: 'Blue' })).toBeFocused();
 
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(toasts(page)).toContainText('Category saved');
@@ -257,7 +270,9 @@ test('the category color picker: presets with a clear check, Custom color, a hex
   expect((await api(page, 'PUT', `/api/categories/${catId}`, { color: '#a1b2c3' })).status).toBe(200);
   await page.goto('/#/settings?tab=categories');
   await row(page, 'categories', 'E2E Picker Cat').getByRole('button', { name: 'Edit' }).click();
-  await expect(modal(page).getByRole('button', { name: 'Custom color' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(modal(page).locator('.color-picker-custom-btn')).toHaveAttribute('aria-expanded', 'true');
+  await expect(modal(page).locator('.color-picker-custom-btn')).toHaveText('Preset colors');
+  await expect(modal(page).locator('.color-picker-swatches')).toBeHidden();
   await expect(modal(page).getByLabel('Hex code')).toHaveValue('#a1b2c3');
   await modal(page).getByRole('button', { name: 'Cancel' }).click();
   expect((await api(page, 'DELETE', `/api/categories/${catId}`)).status).toBeLessThan(300);

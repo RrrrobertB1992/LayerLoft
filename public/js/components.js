@@ -1642,9 +1642,10 @@ const UI = {
   },
 
   // ── Color picker (a category's color) ──
-  // LayerLoft's own picker instead of the browser's: a row of preset colors, a
-  // Custom color button that opens Hue, Saturation and Lightness sliders and a hex
-  // box, and the chosen color with its name and hex code on top. The color is kept
+  // LayerLoft's own picker instead of the browser's: the chosen color with its name
+  // and hex code on top, then a Custom color button, then the preset colors. Custom
+  // color shows Hue, Saturation and Lightness sliders and a hex box, set to the
+  // chosen color, in place of the presets; the button then reads Preset colors. The color is kept
   // in a hidden input with the given id and name, so a form reads it like any field.
   // ColorPicker (at the end of this file) makes it work.
 
@@ -1691,12 +1692,11 @@ const UI = {
             <span class="color-picker-hex">${hex.toUpperCase()}</span>
           </span>
         </div>
-        <div class="color-picker-swatches" role="radiogroup" aria-label="${this.escapeHtml(label)}">${swatches}</div>
         <button type="button" class="color-picker-custom-btn${preset ? '' : ' selected'}" aria-expanded="${!preset}" aria-controls="${this.escapeHtml(id)}-custom">
           <span class="color-picker-rainbow" aria-hidden="true"></span>
-          <span>Custom color</span>
-          <svg class="color-picker-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          <span class="color-picker-custom-label">${preset ? 'Custom color' : 'Preset colors'}</span>
         </button>
+        <div class="color-picker-swatches" role="radiogroup" aria-label="${this.escapeHtml(label)}"${preset ? '' : ' hidden'}>${swatches}</div>
         <div class="color-picker-custom" id="${this.escapeHtml(id)}-custom"${preset ? ' hidden' : ''}>
           ${slider('h', 'Hue', 360, hsl.h)}
           ${slider('s', 'Saturation', 100, hsl.s)}
@@ -4373,7 +4373,8 @@ const ColorPicker = {
     if (show) {
       const picker = panel.querySelector('.color-picker');
       if (picker) this.paintSliders(picker);
-      (panel.querySelector('.color-swatch[tabindex="0"]') || panel.querySelector('button'))?.focus();
+      const custom = picker && !picker.querySelector('.color-picker-custom').hidden;
+      (custom ? panel.querySelector('.color-range-h') : panel.querySelector('.color-swatch[tabindex="0"]'))?.focus();
     }
   },
 
@@ -4391,15 +4392,22 @@ const ColorPicker = {
     }
   },
 
-  /** Opens or closes the Custom color sliders. */
+  /**
+   * Shows the Custom color sliders and hex box in place of the preset colors, set to
+   * the chosen color, or the presets again. The button names the other view.
+   */
   toggleCustom(picker, open) {
     const btn = picker.querySelector('.color-picker-custom-btn');
     const panel = picker.querySelector('.color-picker-custom');
+    const swatches = picker.querySelector('.color-picker-swatches');
     if (!btn || !panel) return;
     const show = open ?? panel.hidden;
     panel.hidden = !show;
+    if (swatches) swatches.hidden = show;
     btn.setAttribute('aria-expanded', String(show));
-    if (show) this.paintSliders(picker);
+    const label = btn.querySelector('.color-picker-custom-label');
+    if (label) label.textContent = show ? 'Preset colors' : 'Custom color';
+    if (show) this.set(picker, this.value(picker));
   },
 
   /** Listens on the document once; every picker drawn later works too. */
@@ -4422,6 +4430,7 @@ const ColorPicker = {
         const picker = customBtn.closest('.color-picker');
         this.toggleCustom(picker);
         if (!picker.querySelector('.color-picker-custom').hidden) picker.querySelector('.color-range-h')?.focus();
+        else picker.querySelector('.color-swatch[tabindex="0"]')?.focus();
       }
     });
     document.addEventListener('keydown', e => {

@@ -520,8 +520,10 @@ async function runStaticAndUiChecks() {
     const preset = UI.colorPicker({ id: 'x', name: 'color', value: '#8b5cf6' });
     assert(/data-color="#8b5cf6"[^>]*aria-label="Violet"/.test(preset) && /class="color-swatch selected" role="radio" aria-checked="true"/.test(preset), 'The chosen preset should be marked');
     assert(/<input type="hidden" id="x" name="color" value="#8b5cf6">/.test(preset) && /class="color-picker-custom"[^>]* hidden/.test(preset), 'A preset color keeps Custom color closed');
+    assert(preset.indexOf('color-picker-custom-btn') < preset.indexOf('color-picker-swatches'), 'The Custom color button should come before the preset colors');
     const custom = UI.colorPicker({ id: 'x', value: '#123456' });
     assert(/class="color-picker is-custom"/.test(custom) && /aria-expanded="true"/.test(custom) && !/aria-checked="true"/.test(custom) && custom.includes('#123456'), 'A custom color opens Custom color with no preset checked');
+    assert(/class="color-picker-swatches"[^>]* hidden/.test(custom) && />Preset colors</.test(custom), 'With Custom color open the presets are hidden and the button reads Preset colors');
     assert(/value="#8b5cf6"/.test(UI.colorPicker({ id: 'x', value: '"><script>' })), 'A color that is not a hex code falls back to the default');
   });
 
