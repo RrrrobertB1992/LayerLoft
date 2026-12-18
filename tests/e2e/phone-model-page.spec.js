@@ -29,7 +29,7 @@ async function expectViewerOnTop(page, viewerId) {
 }
 
 test.describe('on a phone', () => {
-  test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
 
   test('the model page and its 3D viewer fit a phone screen', async ({ page }) => {
     const viewer = await openModel(page);
