@@ -7901,6 +7901,81 @@ async function runSavedSecretTests() {
   }
 }
 
+async function runLoginLimitTests() {
+  console.log('\n\x1b[1m[Login limit] Only refused logins count toward the 5-try limit (issue #173)\x1b[0m');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-login-limit-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  const server = await startTestServer({ dataDir, libDir });
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const base = server.baseUrl;
+    const reg = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'limit_owner', email: 'limit@test.local', password: 'Password123!' }) });
+    assert([200, 201].includes(reg.status), `Registering the Owner failed: ${reg.status}`);
+    const login = password => fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'limit_owner', password }) });
+    let owner;
+
+    await check('Login limit: 8 good logins in a row from one address all work', async () => {
+      for (let i = 1; i <= 8; i++) {
+        const r = await login('Password123!');
+        assert(r.status === 200, `Good login ${i} should work, got ${r.status} ${await r.text()}`);
+      }
+      owner = await loginSession(base, 'limit_owner', 'Password123!');
+    });
+
+    await check('Login limit: good logins between wrong passwords don\'t count, and the 6th wrong password is refused', async () => {
+      for (let i = 1; i <= 4; i++) {
+        const r = await login('WrongPassword1');
+        assert(r.status === 401, `Wrong password ${i} should be "Invalid credentials" (401), got ${r.status}`);
+      }
+      for (let i = 1; i <= 3; i++) {
+        const r = await login('Password123!');
+        assert(r.status === 200, `A good login after 4 wrong ones should still work (${i}), got ${r.status}`);
+      }
+      let r = await login('WrongPassword1');
+      assert(r.status === 401, `The 5th wrong password should still be answered (401), got ${r.status}`);
+      r = await login('WrongPassword1');
+      assert(r.status === 429, `The 6th wrong password should be refused by the limit (429), got ${r.status}`);
+      const data = await r.json().catch(() => ({}));
+      assert(/Too many login attempts/.test(data.error || ''), `The refusal should say why: ${JSON.stringify(data)}`);
+    });
+
+    await check('Login limit: once locked, even the right password waits, and the address shows in Blocked IPs right away', async () => {
+      const r = await login('Password123!');
+      assert(r.status === 429, `A locked address should be refused even with the right password, got ${r.status}`);
+      const blocked = await sessionFetch(base, owner, '/api/system/blocked-ips');
+      assert(blocked.status === 200 && Array.isArray(blocked.data) && blocked.data.length === 1, `The locked address should be listed: ${blocked.status} ${JSON.stringify(blocked.data)}`);
+      const item = blocked.data[0];
+      assert(item.attempts === 7, `It should count the 5 wrong passwords and the 2 refused tries, not the good logins: ${JSON.stringify(item)}`);
+      const left = new Date(item.expiresAt).getTime() - Date.now();
+      assert(left > 13 * 60 * 1000 && left <= 15 * 60 * 1000, `The lock should end about 15 minutes after the first wrong password: ${JSON.stringify(item)}`);
+    });
+
+    await check('Login limit: Unblock lets the address log in again straight away', async () => {
+      const ip = (await sessionFetch(base, owner, '/api/system/blocked-ips')).data[0].ip;
+      const r = await sessionFetch(base, owner, '/api/system/unblock-ip', { method: 'POST', body: { ip } });
+      assert(r.status === 200, `Unblock failed: ${r.status} ${JSON.stringify(r.data)}`);
+      const after = await sessionFetch(base, owner, '/api/system/blocked-ips');
+      assert(after.status === 200 && after.data.length === 0, `The address should leave the list: ${JSON.stringify(after.data)}`);
+      const again = await login('Password123!');
+      assert(again.status === 200, `After Unblock the right password should work, got ${again.status}`);
+      // The count starts over: 5 more wrong passwords are answered, the 6th is refused.
+      for (let i = 1; i <= 5; i++) {
+        const w = await login('WrongPassword1');
+        assert(w.status === 401, `Wrong password ${i} after Unblock should be answered (401), got ${w.status}`);
+      }
+      assert((await login('WrongPassword1')).status === 429, 'The 6th wrong password after Unblock should be refused again');
+    });
+  } catch (e) {
+    fail('Login limit: server tests', e);
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 (async () => {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
@@ -7913,6 +7988,7 @@ async function runSavedSecretTests() {
   await runBackupTests();
   await runResetToStockTests();
   await runSavedSecretTests();
+  await runLoginLimitTests();
   await runPermissionTests();
   await runRoleEditorTests();
   await runE2ETests();

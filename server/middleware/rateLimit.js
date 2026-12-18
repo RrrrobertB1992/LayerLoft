@@ -1,18 +1,24 @@
 const rateLimit = require('express-rate-limit');
 
 /**
- * In-memory store for IP addresses that have exceeded failed login thresholds
+ * Addresses the login limit has locked, for Settings > Security > Blocked IP Addresses.
+ * ip -> { attempts, blockedAt, expiresAt, key }
  */
-const blockedIPsStore = new Map(); // ip -> { attempts, blockedAt, expiresAt }
+const blockedIPsStore = new Map();
 
-function trackFailedLogin(ip) {
+// Called each time the login limit turns an address away. `info` is what
+// express-rate-limit puts on req.rateLimit: how many refused logins it counted
+// (used), when the lock ends (resetTime) and the key it counts them under.
+function trackFailedLogin(ip, info = {}) {
   const now = Date.now();
-  const entry = blockedIPsStore.get(ip) || { attempts: 0, blockedAt: null, expiresAt: null };
-  entry.attempts += 1;
-  if (entry.attempts >= 3) {
-    entry.blockedAt = new Date().toISOString();
-    entry.expiresAt = new Date(now + 15 * 60 * 1000).toISOString();
+  let entry = blockedIPsStore.get(ip);
+  if (!entry || !entry.expiresAt || new Date(entry.expiresAt).getTime() <= now) {
+    entry = { attempts: 0, blockedAt: new Date(now).toISOString(), expiresAt: null, key: null };
   }
+  entry.attempts = Number.isFinite(info.used) ? info.used : entry.attempts + 1;
+  const ends = info.resetTime instanceof Date ? info.resetTime.getTime() : now + 15 * 60 * 1000;
+  entry.expiresAt = new Date(ends).toISOString();
+  if (info.key) entry.key = info.key;
   blockedIPsStore.set(ip, entry);
 }
 
@@ -25,10 +31,6 @@ function getBlockedIPs() {
     }
   }
   return list;
-}
-
-function unblockIP(ip) {
-  return blockedIPsStore.delete(ip);
 }
 
 // The browser tests (NODE_ENV=test, see tests/e2e/support/server.js) click through
@@ -74,15 +76,32 @@ const heavyLimiter = rateLimit({
   validate: { xForwardedForHeader: false }
 });
 
+// Logging in: only refused tries count (a wrong user name or password, or a
+// missing one), so 5 of them lock the address for 15 minutes. Logins that
+// work don't count, so signing in again and again from one address is fine
+// (issue #173). A good login doesn't wipe the refused tries before it: anyone
+// with one working account could otherwise reset the count between guesses
+// at another account.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
+  skipSuccessfulRequests: true,
   handler: (req, res) => {
-    trackFailedLogin(req.ip || req.connection.remoteAddress);
+    trackFailedLogin(req.ip || req.connection.remoteAddress, req.rateLimit);
     res.status(429).json({ error: 'Too many login attempts from this IP, please try again after 15 minutes' });
   },
   validate: { xForwardedForHeader: false }
 });
+
+// Unblock clears the login limit's count for the address too, so it can log
+// in again straight away (before, it only left the list and stayed locked).
+async function unblockIP(ip) {
+  const entry = blockedIPsStore.get(ip);
+  const keys = new Set([ip, rateLimit.ipKeyGenerator(ip)]);
+  if (entry && entry.key) keys.add(entry.key);
+  for (const key of keys) await loginLimiter.resetKey(key);
+  return blockedIPsStore.delete(ip);
+}
 
 module.exports = {
   apiLimiter,

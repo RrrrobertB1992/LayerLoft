@@ -467,11 +467,11 @@ router.get('/system/blocked-ips', authenticate, (req, res) => {
   res.json(getBlockedIPs());
 });
 
-router.post('/system/unblock-ip', authenticate, (req, res) => {
+router.post('/system/unblock-ip', authenticate, async (req, res) => {
   if (!can(req.user, 'manageSettings')) return res.status(403).json({ error: 'Forbidden' });
   const { ip } = req.body;
   if (!ip) return res.status(400).json({ error: 'IP address required' });
-  unblockIP(ip);
+  await unblockIP(String(ip));
   res.json({ success: true, message: `IP ${ip} unblocked successfully` });
 });
 
