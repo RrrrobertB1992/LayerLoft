@@ -1086,6 +1086,8 @@ select option{background:var(--bg-card);color:var(--text-primary)}
 }
 
 /* ─── Settings > Categories, Tags and Materials ───────────────────────────── */
+/* The Find box hides rows with the hidden attribute; the rows' own display must not show them again. */
+.taxonomy-item[hidden], .taxonomy-empty[hidden] { display: none !important; }
 .taxonomy-count { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); }
 .taxonomy-default { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .taxonomy-default .form-select { max-width: 260px; }
