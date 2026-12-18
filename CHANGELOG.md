@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.6.5 (December 18, 2026): The Folder Explorer landing page opens the Folders view
 
-- **The Folder Explorer landing page opens the Folders view ([#PRNUM](https://github.com/RrrrobertB1992/LayerLoft/pull/PRNUM)):** with **Default Landing Page** set to **Folder Explorer** in **Settings > User Interface**, opening LayerLoft went to an address with no page behind it, so it showed the Dashboard. It now opens the Models page in the Folders view.
+- **The Folder Explorer landing page opens the Folders view ([#184](https://github.com/RrrrobertB1992/LayerLoft/pull/184)):** with **Default Landing Page** set to **Folder Explorer** in **Settings > User Interface**, opening LayerLoft went to an address with no page behind it, so it showed the Dashboard. It now opens the Models page in the Folders view.
 
 ### 4.6.4 (December 18, 2026): Closing the Full Screen 3D preview keeps the file dialog's viewer
 
