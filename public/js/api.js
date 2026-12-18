@@ -64,6 +64,11 @@ const API = {
   getUsers() { return this.request('/api/users'); },
   updateUserRole(userId, role) { return this.request(`/api/users/${userId}/role`, { method: 'PUT', body: JSON.stringify({ role }) }); },
   deleteUser(userId) { return this.request(`/api/users/${userId}`, { method: 'DELETE' }); },
+  getRoles() { return this.request('/api/roles'); },
+  addRole(role) { return this.request('/api/roles', { method: 'POST', body: JSON.stringify(role) }); },
+  updateRole(id, role) { return this.request(`/api/roles/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(role) }); },
+  resetRole(id) { return this.request(`/api/roles/${encodeURIComponent(id)}/reset`, { method: 'POST' }); },
+  deleteRole(id) { return this.request(`/api/roles/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
   inviteUser(email) { return this.request('/api/auth/invite', { method: 'POST', body: JSON.stringify({ email }) }); },
 
   // Settings

@@ -1,4 +1,4 @@
-const { can, permissionsOf, OWNER } = require('../utils/roles');
+const { can, permissionsOf, roleName, OWNER, NEW_ACCOUNT_ROLE } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
@@ -20,7 +20,7 @@ router.post('/register', authLimiter, async (req, res) => {
     const userCount = get('SELECT COUNT(*) as count FROM users').count;
     // New accounts are uploaders, like OIDC accounts (oidc_default_role). The very
     // first account becomes the Owner below.
-    let role = 'uploader';
+    let role = NEW_ACCOUNT_ROLE;
 
     // If there are existing users, require a valid invite token unless open registration is enabled
     if (userCount > 0) {
@@ -103,7 +103,7 @@ router.post('/login', loginLimiter, async (req, res) => {
       maxAge: 30 * 24 * 60 * 60 * 1000 
     });
     
-    res.json({ csrfToken, user: { id: user.id, username: user.username, role: user.role, email: user.email, permissions: permissionsOf(user) } });
+    res.json({ csrfToken, user: { id: user.id, username: user.username, role: user.role, email: user.email, permissions: permissionsOf(user), roleName: roleName(user.role) } });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Login failed' }); }
 });
 
@@ -118,6 +118,7 @@ router.get('/me', authenticate, (req, res) => {
     user.csrfToken = req.user.csrfToken;
     // What this account may do, so the page shows only what the server allows.
     user.permissions = permissionsOf(user);
+    user.roleName = roleName(user.role);
   }
   res.json(user);
 });

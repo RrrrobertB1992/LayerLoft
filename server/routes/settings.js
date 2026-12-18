@@ -1,4 +1,4 @@
-const { can, isOwner, ROLES_AN_ADMIN_CAN_GIVE } = require('../utils/roles');
+const { can, isOwner, OWNER, PERMISSIONS, PERMISSION_KEYS, RoleError, listRoles, addRole, updateRole, deleteRole, resetBuiltInRole, isAssignableRole, mayGiveRole, permissionsOf, permissionsForRole } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const path = require('path');
@@ -367,7 +367,7 @@ router.post('/system/info-import', authenticate, infoUpload.single('info'), (req
 router.get('/settings/system', authenticate, (req, res) => {
   if (!can(req.user, 'manageSettings')) return res.status(403).json({ error: 'Forbidden' });
   // SMTP has its own route; the AI settings (with their API keys) have /api/ai/settings.
-  const settings = all("SELECT * FROM system_settings WHERE key NOT LIKE 'smtp_%' AND substr(key, 1, 3) <> 'ai_'");
+  const settings = all("SELECT * FROM system_settings WHERE key NOT LIKE 'smtp_%' AND substr(key, 1, 3) <> 'ai_' AND substr(key, 1, 6) <> 'roles_'");
   const config = {};
   settings.forEach(s => {
     if (s.key === 'oidc_client_secret') {
@@ -409,7 +409,7 @@ router.post('/settings/system', authenticate, (req, res) => {
       }
       // The AI settings are checked and saved by /api/ai/settings only, and the
       // backup settings by /api/system/backups/settings.
-      if (key.startsWith('ai_') || key.startsWith('backup_')) continue;
+      if (key.startsWith('ai_') || key.startsWith('backup_') || key.startsWith('roles_')) continue;
       run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, String(value)]);
     }
     
@@ -609,16 +609,28 @@ router.get('/users', authenticate, (req, res) => {
   }
 });
 
+// May `actor` act on the account `target` (change its role or delete it)? The Owner may,
+// for anyone but itself. Anyone else only for an account whose role has nothing the
+// actor's lacks, so an account that manages users can't touch one that can do more.
+function mayManageAccount(actor, target) {
+  if (isOwner(actor)) return true;
+  const mine = permissionsOf(actor);
+  return permissionsForRole(target.role).every(p => mine.includes(p));
+}
+
 router.put('/users/:id/role', authenticate, (req, res) => {
   if (!can(req.user, 'manageUsers')) return res.status(403).json({ error: 'Forbidden' });
   const userId = parseInt(req.params.id, 10);
   const { role } = req.body;
   
   // The Owner's role never changes, and nobody else can be made the Owner.
-  const target = get('SELECT role FROM users WHERE id = ?', [userId]);
+  const target = get('SELECT id, role FROM users WHERE id = ?', [userId]);
   if (!target) return res.status(404).json({ error: 'That account no longer exists' });
   if (isOwner(target)) return res.status(400).json({ error: 'The Owner\'s role can\'t be changed' });
-  if (!ROLES_AN_ADMIN_CAN_GIVE.includes(role)) return res.status(400).json({ error: 'Invalid role' });
+  if (!isAssignableRole(role)) return res.status(400).json({ error: 'Invalid role' });
+  if (!isOwner(req.user) && userId === req.user.id) return res.status(400).json({ error: 'You can\'t change your own role' });
+  if (!mayManageAccount(req.user, target)) return res.status(403).json({ error: 'That account\'s role can do things yours can\'t, so only the Owner can change it' });
+  if (!mayGiveRole(req.user, role)) return res.status(403).json({ error: 'That role can do things yours can\'t, so only the Owner can give it' });
   
   try {
     run('UPDATE users SET role = ? WHERE id = ?', [role, userId]);
@@ -632,9 +644,11 @@ router.put('/users/:id/role', authenticate, (req, res) => {
 router.delete('/users/:id', authenticate, (req, res) => {
   if (!can(req.user, 'manageUsers')) return res.status(403).json({ error: 'Forbidden' });
   const userId = parseInt(req.params.id, 10);
+  const target = get('SELECT id, role FROM users WHERE id = ?', [userId]);
   
-  if (isOwner(get('SELECT role FROM users WHERE id = ?', [userId]))) return res.status(400).json({ error: 'The Owner can\'t be deleted' });
+  if (isOwner(target)) return res.status(400).json({ error: 'The Owner can\'t be deleted' });
   if (userId === req.user.id) return res.status(400).json({ error: 'Cannot delete yourself' });
+  if (target && !mayManageAccount(req.user, target)) return res.status(403).json({ error: 'That account\'s role can do things yours can\'t, so only the Owner can delete it' });
   
   try {
     run('DELETE FROM users WHERE id = ?', [userId]);
@@ -643,6 +657,61 @@ router.delete('/users/:id', authenticate, (req, res) => {
     console.error(e);
     res.status(500).json({ error: 'Failed to delete user' });
   }
+});
+
+// ─── ROLES ──────────────────────────────────────────────────────────────────
+// Every signed-in account may read the roles (the page names roles with them).
+// Only the Owner may add, change or delete one.
+
+const OWNER_ROLE_INFO = { id: OWNER, name: 'Owner', description: 'The first account. Everything with no limits, also showing saved keys and resetting LayerLoft. It can\'t be deleted or changed', builtIn: true, locked: true };
+
+router.get('/roles', authenticate, (req, res) => {
+  const roles = [{ ...OWNER_ROLE_INFO, permissions: [...PERMISSION_KEYS] }, ...listRoles()];
+  if (can(req.user, 'manageUsers')) {
+    // How many accounts have each role ('user' counts as Uploader), and which roles this account may give.
+    const counts = {};
+    for (const row of all('SELECT role, COUNT(*) AS n FROM users GROUP BY role')) {
+      const id = row.role === 'user' ? 'uploader' : row.role;
+      counts[id] = (counts[id] || 0) + Number(row.n);
+    }
+    for (const r of roles) {
+      r.userCount = counts[r.id] || 0;
+      r.canGive = mayGiveRole(req.user, r.id);
+    }
+  }
+  res.json({ permissions: PERMISSIONS, roles, canEdit: isOwner(req.user) });
+});
+
+const ownerOnly = (req, res, next) => {
+  if (!isOwner(req.user)) return res.status(403).json({ error: 'Only the Owner can change roles' });
+  next();
+};
+const roleAnswer = (res, fn) => {
+  try {
+    res.json(fn());
+  } catch (e) {
+    if (e instanceof RoleError) return res.status(e.status).json({ error: e.message });
+    console.error(e);
+    res.status(500).json({ error: 'Failed to save the role' });
+  }
+};
+
+router.post('/roles', authenticate, ownerOnly, (req, res) => {
+  const { name, description, permissions } = req.body || {};
+  roleAnswer(res, () => ({ success: true, role: addRole({ name, description, permissions }) }));
+});
+
+router.put('/roles/:id', authenticate, ownerOnly, (req, res) => {
+  const { name, description, permissions } = req.body || {};
+  roleAnswer(res, () => ({ success: true, role: updateRole(req.params.id, { name, description, permissions }) }));
+});
+
+router.post('/roles/:id/reset', authenticate, ownerOnly, (req, res) => {
+  roleAnswer(res, () => ({ success: true, role: resetBuiltInRole(req.params.id) }));
+});
+
+router.delete('/roles/:id', authenticate, ownerOnly, (req, res) => {
+  roleAnswer(res, () => ({ success: true, movedToViewer: deleteRole(req.params.id) }));
 });
 
 // ─── OLD LIBRARY SCANNER (removed) ──────────────────────────────────────────
