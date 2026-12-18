@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.3 (December 18, 2026): Pages fit a phone screen
+
+- **Pages fit a phone screen ([#PRNUM](https://github.com/RrrrobertB1992/LayerLoft/pull/PRNUM), part of [#175](https://github.com/RrrrobertB1992/LayerLoft/issues/175)):** on a phone, Chrome shrinks the whole page when anything on it is wider than the screen, so all the text got small. The **Dashboard** did this because its Recent Models, Recent Prints and Material Usage panels stayed side by side; they are now one under another below 768 px, and the four numbers at the top are two by two on a phone instead of four rows. The **Folders view** did it too: its row with the folder path, **+ New Category**, the count and the filter box now wraps, and the folder tree sits above the folders instead of squeezing them into a sliver. The **selection bar** you get after ticking models or folders now spans the screen and wraps its buttons, where it was a centred row cut off on both sides (Delete and Clear were out of reach), and it says "1 item selected" instead of "1 items selected". **Messages** in the corner stay on the screen and wrap a long text, and the **My Profile** tabs fit.
+
 ### 4.6.2 (December 18, 2026): Logins that work no longer count toward the login limit
 
 - **Logins that work no longer count toward the login limit ([#174](https://github.com/RrrrobertB1992/LayerLoft/pull/174), fixes [#173](https://github.com/RrrrobertB1992/LayerLoft/issues/173)):** logging in is limited to 5 tries in 15 minutes from one address, and logins that worked counted too, so signing in a sixth time (from the phone and the computer behind the same router, or logging out and in again) was turned away with "Too many login attempts". Now only refused logins count (a wrong user name or password), so you can log in as often as you like, and the 6th wrong password in 15 minutes still locks the address. A good login doesn't wipe the wrong ones before it, so one working account can't be used to keep guessing at another.

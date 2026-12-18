@@ -1313,7 +1313,7 @@ html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
 .modal-body{padding:8px 24px 24px}
 
 /* ─── Toast ─────────────────────────────────────────────────────────────── */
-.toast-container{position:fixed;top:80px;right:24px;z-index:300;display:flex;flex-direction:column;gap:8px}
+.toast-container{position:fixed;top:80px;right:24px;z-index:300;display:flex;flex-direction:column;gap:8px;max-width:min(440px, calc(100vw - 32px))}
 .toast{padding:12px 18px;border-radius:var(--radius-md);font-size:.875rem;font-weight:500;animation:toastIn .25s ease;display:flex;align-items:center;gap:8px;box-shadow:0 4px 16px color-mix(in srgb, var(--shade) 40%, transparent)}
 @keyframes toastIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:translateX(0)}}
 .toast.success{background:var(--bg-card);border:1px solid color-mix(in srgb, var(--success) 35%, transparent);color:var(--success)}
@@ -1380,6 +1380,7 @@ html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
   .dashboard-panels{grid-template-columns:1fr 1fr}
 }
 @media(max-width:768px){
+  .dashboard-panels{grid-template-columns:1fr}
   .navbar{padding:0 16px}
   .nav-links .nav-link span{display:none}
   .nav-link{padding:8px 10px}
@@ -1392,7 +1393,7 @@ html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
   .stats-grid{grid-template-columns:repeat(2,1fr)}
 }
 @media(max-width:480px){
-  .stats-grid{grid-template-columns:1fr}
+  .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:24px}
   .model-grid{grid-template-columns:1fr}
   .detail-header{flex-direction:column}
   .page-header{flex-direction:column;align-items:flex-start}
@@ -1405,6 +1406,34 @@ html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
 .bulk-actions{display:flex;align-items:center;gap:6px}
 .bulk-actions .btn, .bulk-floating-bar .btn{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:5px 12px;font-size:0.8rem;font-weight:500;transition:all 0.15s ease}
 .bulk-actions .btn svg, .bulk-floating-bar .btn svg{flex-shrink:0}
+
+/* ─── Phones: nothing wider than the screen (issue #175) ───────────────────
+   Chrome on a phone shrinks the whole page when anything on it is wider than the
+   screen, so every block below keeps inside it. */
+/* Folders view (app.js renderBrowse) */
+.browse-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;min-height:36px;flex-wrap:wrap}
+.browse-header-path{flex:1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+.browse-header-tools{display:flex;align-items:center;gap:12px}
+.browse-filter{width:250px}
+.browse-wrapper{display:flex;gap:20px;align-items:flex-start}
+.browse-tree{min-width:240px}
+@media (max-width: 768px) {
+  .browse-wrapper{flex-direction:column;align-items:stretch;gap:14px}
+  .browse-tree{min-width:0;width:100%}
+  .browse-header-tools{width:100%}
+  .browse-filter{flex:1;width:auto;min-width:0}
+}
+@media (max-width: 600px) {
+  /* The selection bar spans the screen and wraps its buttons, instead of a centred
+     row wider than the phone. */
+  .bulk-action-bar, .bulk-floating-bar{left:8px;right:8px;bottom:12px;transform:translateY(calc(100% + 40px));flex-wrap:wrap;justify-content:center;gap:8px;padding:10px 12px;border-radius:18px}
+  .bulk-action-bar.active, .bulk-floating-bar{transform:translateY(0)}
+  .bulk-count, .bulk-selected-badge{width:100%;text-align:center;padding-right:0;border-right:none}
+  .bulk-actions{flex-wrap:wrap;justify-content:center}
+  .toast-container{left:16px;right:16px;top:68px;max-width:none}
+  .settings-tabs{gap:0 !important}
+  .settings-tabs .tab-btn{flex:1;padding:10px 6px !important}
+}
 
 /* ─── Footer ────────────────────────────────────────────────────────────── */
 .app-footer{background:var(--bg-card);border-top:1px solid var(--border);padding:12px 24px;margin-top:auto}
