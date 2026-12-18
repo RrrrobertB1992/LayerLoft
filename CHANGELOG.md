@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.4 (December 18, 2026): Closing the Full Screen 3D preview keeps the file dialog's viewer
+
+- **Closing the Full Screen 3D preview keeps the file dialog's viewer ([#180](https://github.com/RrrrobertB1992/LayerLoft/pull/180), fixes [#178](https://github.com/RrrrobertB1992/LayerLoft/issues/178)):** in the Folders view, a 3D file's dialog has a viewer and a **Full Screen** button. Closing the full screen preview stopped every 3D viewer, so the one in the dialog under it froze and no longer turned or zoomed. Now only the full screen preview's own viewer stops. Closing the file dialog stops its viewer too, where before it kept drawing, hidden, in the background.
+
 ### 4.6.3 (December 18, 2026): A model page that loads late no longer covers the next page, and two flaky browser tests fixed
 
 - **A model page that loads late no longer covers the page opened after it ([#177](https://github.com/RrrrobertB1992/LayerLoft/pull/177), fixes [#142](https://github.com/RrrrobertB1992/LayerLoft/issues/142)):** when you left a model page while it was still loading (for example right after saving an Edit), it finished anyway and drew itself over the next page, so the Models page showed the model again with none of its own buttons. A model page, the Collections page, a collection's page and a shared model's page now draw nothing once another page is open. This was the browser test that sometimes waited a whole minute for the Folders View button.
