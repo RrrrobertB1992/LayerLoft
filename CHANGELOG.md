@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.4 (December 18, 2026): Model page and 3D viewer fit a phone
+
+- **Model page and 3D viewer fit a phone ([#PRNUM](https://github.com/RrrrobertB1992/LayerLoft/pull/PRNUM), part of [#175](https://github.com/RrrrobertB1992/LayerLoft/issues/175)):** on a phone, the path at the top of a model page (Library / category / model) wraps whole parts instead of squeezing each into a narrow column, and the empty space of about 260 px between the badges and the **Download**, **Share** and **Edit** buttons is gone (it was there on any screen below 1024 px). In the 3D Studio the size label is on one line, **Spin**, **Cover** and **Upright** show as icons only, and the view buttons, colors and **Grid** under the model wrap onto two rows instead of running off the right edge. **Full screen** now covers the top bar and the sidebar: before, while the pointer was on the viewer (always, on a computer) they stayed on top of it.
+
 ### 4.6.3 (December 18, 2026): A model page that loads late no longer covers the next page, and two flaky browser tests fixed
 
 - **A model page that loads late no longer covers the page opened after it ([#177](https://github.com/RrrrobertB1992/LayerLoft/pull/177), fixes [#142](https://github.com/RrrrobertB1992/LayerLoft/issues/142)):** when you left a model page while it was still loading (for example right after saving an Edit), it finished anyway and drew itself over the next page, so the Models page showed the model again with none of its own buttons. A model page, the Collections page, a collection's page and a shared model's page now draw nothing once another page is open. This was the browser test that sometimes waited a whole minute for the Folders View button.
