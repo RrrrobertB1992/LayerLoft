@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.4.5 (December 18, 2026): Printer presets brought up to date
+
+- **Printer presets brought up to date ([#157](https://github.com/RrrrobertB1992/LayerLoft/pull/157)):** the **Fill in from a common printer** list on the printer form now groups printers by maker and adds current models: Bambu Lab P2S, H2D and H2S, Prusa MK4S, Core One L and XL, Creality Ender-3 V3 SE and K2 Plus, Elegoo Centauri Carbon, Anycubic Kobra S1, and Flashforge Adventurer 5M, Adventurer 5M Pro, AD5X, Creator 5 and Creator 5 Pro. Every size comes from the maker's own spec page. Older models such as the Bambu Lab X1C and P1S, Prusa MK4 and the original Ender 3 stay in the list, since people still own them. Saved printers don't change.
+
 ### 4.4.4 (December 18, 2026): 3D Printers settings rebuilt
 
 - **3D Printers settings rebuilt ([#155](https://github.com/RrrrobertB1992/LayerLoft/pull/155)):** **Settings > 3D Printers** now looks and works like the other settings tabs. It has one heading with an **Add printer** button beside it, and a list of printers where each row shows a dot for whether the printer is connected, its address, short labels for its bed size, temperature choice and API key, and **Edit** and **Delete** buttons of the same size. **Add printer** and **Edit** open the form in a pop-up with three groups (Printer, Bed size, Network connection), Cancel and Save at the bottom right like other forms, and a **Test connection** button that tries the Moonraker address from your browser and says how many nozzles Klipper reports, without saving anything. The temperature, API key and Test fields only show once there is an address. Saving or deleting changes only the list, instead of redrawing the whole Settings page. The on/off switch for printers moved here from **User Interface**, as **Use 3D printers**, and no longer says OctoPrint, which LayerLoft doesn't support yet ([#149](https://github.com/RrrrobertB1992/LayerLoft/issues/149)); when it is off, the tab says so. Saved printers and every option stay as they were.

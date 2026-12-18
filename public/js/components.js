@@ -1715,19 +1715,36 @@ const UI = {
 
   // Common printers and their build volume (width x depth x max height, in mm),
   // for the preset list on the printer form (issue #58). Rectangular beds only.
-  // Sizes from each maker's own spec page.
+  // Sizes from each maker's own spec page. Older models stay in the list because
+  // people still own them. The list shows one group per maker, in this order
+  // (makers A to Z, then each maker's models).
   PRINTER_PRESETS: [
-    { name: 'Snapmaker U1', bed_width: 270, bed_depth: 270, bed_height: 270 },
-    { name: 'Bambu Lab A1', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { name: 'Bambu Lab A1 mini', bed_width: 180, bed_depth: 180, bed_height: 180 },
-    { name: 'Bambu Lab P1S', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { name: 'Bambu Lab X1C', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { name: 'Prusa MK4', bed_width: 250, bed_depth: 210, bed_height: 220 },
-    { name: 'Prusa Core One', bed_width: 250, bed_depth: 220, bed_height: 270 },
-    { name: 'Creality Ender 3', bed_width: 220, bed_depth: 220, bed_height: 250 },
-    { name: 'Voron 2.4 (250)', bed_width: 250, bed_depth: 250, bed_height: 250 },
-    { name: 'Voron 2.4 (300)', bed_width: 300, bed_depth: 300, bed_height: 300 },
-    { name: 'Voron 2.4 (350)', bed_width: 350, bed_depth: 350, bed_height: 350 }
+    { maker: 'Anycubic', name: 'Anycubic Kobra S1', bed_width: 250, bed_depth: 250, bed_height: 250 },
+    { maker: 'Bambu Lab', name: 'Bambu Lab A1', bed_width: 256, bed_depth: 256, bed_height: 256 },
+    { maker: 'Bambu Lab', name: 'Bambu Lab A1 mini', bed_width: 180, bed_depth: 180, bed_height: 180 },
+    { maker: 'Bambu Lab', name: 'Bambu Lab P1S', bed_width: 256, bed_depth: 256, bed_height: 256 },
+    { maker: 'Bambu Lab', name: 'Bambu Lab P2S', bed_width: 256, bed_depth: 256, bed_height: 256 },
+    { maker: 'Bambu Lab', name: 'Bambu Lab X1C', bed_width: 256, bed_depth: 256, bed_height: 256 },
+    { maker: 'Bambu Lab', name: 'Bambu Lab H2D', bed_width: 325, bed_depth: 320, bed_height: 325 },
+    { maker: 'Bambu Lab', name: 'Bambu Lab H2S', bed_width: 340, bed_depth: 320, bed_height: 340 },
+    { maker: 'Creality', name: 'Creality Ender 3', bed_width: 220, bed_depth: 220, bed_height: 250 },
+    { maker: 'Creality', name: 'Creality Ender-3 V3 SE', bed_width: 220, bed_depth: 220, bed_height: 250 },
+    { maker: 'Creality', name: 'Creality K2 Plus', bed_width: 350, bed_depth: 350, bed_height: 350 },
+    { maker: 'Elegoo', name: 'Elegoo Centauri Carbon', bed_width: 256, bed_depth: 256, bed_height: 256 },
+    { maker: 'Flashforge', name: 'Flashforge Adventurer 5M', bed_width: 220, bed_depth: 220, bed_height: 220 },
+    { maker: 'Flashforge', name: 'Flashforge Adventurer 5M Pro', bed_width: 220, bed_depth: 220, bed_height: 220 },
+    { maker: 'Flashforge', name: 'Flashforge AD5X', bed_width: 220, bed_depth: 220, bed_height: 220 },
+    { maker: 'Flashforge', name: 'Flashforge Creator 5', bed_width: 256, bed_depth: 256, bed_height: 256 },
+    { maker: 'Flashforge', name: 'Flashforge Creator 5 Pro', bed_width: 256, bed_depth: 256, bed_height: 256 },
+    { maker: 'Prusa', name: 'Prusa MK4', bed_width: 250, bed_depth: 210, bed_height: 220 },
+    { maker: 'Prusa', name: 'Prusa MK4S', bed_width: 250, bed_depth: 210, bed_height: 220 },
+    { maker: 'Prusa', name: 'Prusa Core One', bed_width: 250, bed_depth: 220, bed_height: 270 },
+    { maker: 'Prusa', name: 'Prusa Core One L', bed_width: 300, bed_depth: 300, bed_height: 330 },
+    { maker: 'Prusa', name: 'Prusa XL', bed_width: 360, bed_depth: 360, bed_height: 360 },
+    { maker: 'Snapmaker', name: 'Snapmaker U1', bed_width: 270, bed_depth: 270, bed_height: 270 },
+    { maker: 'Voron', name: 'Voron 2.4 (250)', bed_width: 250, bed_depth: 250, bed_height: 250 },
+    { maker: 'Voron', name: 'Voron 2.4 (300)', bed_width: 300, bed_depth: 300, bed_height: 300 },
+    { maker: 'Voron', name: 'Voron 2.4 (350)', bed_width: 350, bed_depth: 350, bed_height: 350 }
   ],
 
   /** A printer's bed size as "270 × 270 × 270 mm", or '' when it has none. */
@@ -1868,7 +1885,14 @@ const UI = {
     const e = editing || {};
     const tempsMode = this.printerTempsMode(e);
     const val = v => (v === undefined || v === null) ? '' : this.escapeHtml(String(v));
-    const presets = this.PRINTER_PRESETS.map((p, i) => `<option value="${i}">${this.escapeHtml(p.name)} (${this.printerBedText(p)})</option>`).join('');
+    // One group per maker; each option's value is its place in PRINTER_PRESETS.
+    const makers = [];
+    this.PRINTER_PRESETS.forEach((p, i) => {
+      let group = makers.find(g => g.maker === p.maker);
+      if (!group) makers.push(group = { maker: p.maker, options: [] });
+      group.options.push(`<option value="${i}">${this.escapeHtml(p.name)} (${this.printerBedText(p)})</option>`);
+    });
+    const presets = makers.map(g => `<optgroup label="${this.escapeHtml(g.maker)}">${g.options.join('')}</optgroup>`).join('');
     const hasKey = Boolean(editing && e.api_key);
     return `
       <form id="printer-form" class="printer-form" onsubmit="App.handleSavePrinter(event)" novalidate>
