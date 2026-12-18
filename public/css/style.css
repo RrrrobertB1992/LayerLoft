@@ -945,7 +945,8 @@ select option{background:var(--bg-card);color:var(--text-primary)}
   position: sticky;
   top: 80px;
   /* The menu is taller than many windows. It stays in view while a long tab scrolls,
-     and scrolls on its own, so every tab can be reached from anywhere on the page. */
+     and scrolls on its own, so every tab can be reached from anywhere on the page.
+     renderSettings lowers this so the menu also fits at the top of the page. */
   max-height: calc(100vh - 96px);
   overflow-y: auto;
   overscroll-behavior: contain;

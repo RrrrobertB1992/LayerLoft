@@ -140,7 +140,8 @@ test('on a computer the Settings menu stays in view and every tab can be reached
     return r.top >= 0 && r.bottom <= window.innerHeight;
   });
 
-  // Halfway down a long tab, the whole menu is in the window.
+  // At the top of the page and halfway down a long tab, the whole menu is in the window.
+  expect(await inWindow(), 'the menu fits in the window at the top').toBe(true);
   await page.evaluate(() => window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - window.innerHeight) / 2));
   expect(await inWindow(), 'the menu stays in the window while the tab scrolls').toBe(true);
 
@@ -166,5 +167,6 @@ test('on a computer the Settings menu stays in view and every tab can be reached
   await page.evaluate(() => window.scrollTo(0, 0));
   await loaded(page);
   await expect(page.locator('.settings-nav-btn[data-tab="about"]')).toBeInViewport();
+  expect(await inWindow(), 'the menu fits in the window').toBe(true);
   expectNoBrowserErrors(page);
 });
