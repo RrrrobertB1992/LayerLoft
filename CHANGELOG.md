@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.6.7 (December 18, 2026): AGENTS.md: one update.sh command for a change split over several PRs
+### 4.6.8 (December 18, 2026): AGENTS.md: one update.sh command for a change split over several PRs
 
-- **AGENTS.md: one update.sh command for a change split over several PRs ([#187](https://github.com/RrrrobertB1992/LayerLoft/pull/188)):** when one change is split over several pull requests that are tested together, the owner gets one command with every pull request number on one line, such as `./update.sh 179 181 182 183 --start`, in the order they should be merged.
+- **AGENTS.md: one update.sh command for a change split over several PRs ([#188](https://github.com/RrrrobertB1992/LayerLoft/pull/188)):** when one change is split over several pull requests that are tested together, the owner gets one command with every pull request number on one line, such as `./update.sh 179 181 182 183 --start`, in the order they should be merged.
+
+### 4.6.7 (December 18, 2026): File cards in a model's folder show their picture again
+
+- **File cards in a model's folder show their picture again ([#187](https://github.com/RrrrobertB1992/LayerLoft/pull/187)):** in the Folders view, opening a model's folder showed a broken picture on its 3MF or G-code file, on phone and desktop alike. The card looked for the picture next to the file instead of in the model's own picture folder in the store, so it asked for an address that doesn't exist. It now shows the same picture as the model's folder card (issue [#185](https://github.com/RrrrobertB1992/LayerLoft/issues/185)).
 
 ### 4.6.6 (December 18, 2026): update.sh loads several pull requests at once
 
