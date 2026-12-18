@@ -681,7 +681,7 @@ body[data-show-card-print-status="false"] .model-card-printed-status{display:non
 /* ─── Touch screens and phones: buttons you can tap (issue #175) ──────────────
    With no mouse there is no pointer to rest on a card, so its tick box and its
    Preview / Add to collection / Download buttons are always shown. */
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .model-card-checkbox{opacity:1;pointer-events:auto;width:28px;height:28px;border-radius:6px}
   .model-card-hover-actions{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
   .card-hover-btn{width:34px;height:34px}
