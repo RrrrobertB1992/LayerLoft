@@ -153,7 +153,8 @@ Object.assign(UI, {
   aiKeyState(p) {
     if (!p.has_key) return '<span style="color:var(--text-muted)">No key saved.</span>';
     return `Saved key: <code class="ai-key-hint">${this.esc(p.key_hint || '••••••••')}</code>
-      <button type="button" class="btn btn-ghost btn-xs ai-remove-key" onclick="App.removeAiKey('${p.id}')" style="color:var(--accent-pink)">Remove key</button>`;
+      <button type="button" class="btn btn-ghost btn-xs ai-remove-key" onclick="App.removeAiKey('${p.id}')" style="color:var(--accent-pink)">Remove key</button>
+      ${this.secretReveal(`ai:${p.id}`, 'key')}`;
   },
 
   /** One provider in Settings > AI. */

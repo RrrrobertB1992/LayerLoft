@@ -1110,6 +1110,15 @@ select option{background:var(--bg-card);color:var(--text-primary)}
 .printer-connection-fields { margin-top: 16px; }
 .printer-connection-fields[hidden] { display: none; }
 .printer-remove-key { margin-top: 8px; font-size: 0.8rem; color: var(--text-secondary); }
+.printer-key-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.printer-key-actions .printer-remove-key { margin-top: 0; }
+
+/* The master admin's Show button beside a saved key, and the key once shown. */
+.secret-reveal { display: inline-flex; vertical-align: middle; max-width: 100%; }
+.secret-reveal-ask, .secret-reveal-shown { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; }
+.secret-reveal .form-input { width: auto; min-width: 0; padding: 4px 8px; font-size: 0.8rem; }
+.secret-reveal .secret-reveal-password { width: 170px; }
+.secret-reveal .secret-reveal-value { width: 300px; max-width: 100%; font-family: var(--font-mono, monospace); }
 .printer-test-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .printer-test-result { font-size: 0.8rem; color: var(--text-muted); }
 .printer-test-result[data-state="ok"] { color: var(--success-text); }

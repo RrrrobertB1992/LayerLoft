@@ -8,14 +8,14 @@ const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSi
 const infoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 }, ...MULTER_NAME_OPTIONS });
 
 const { get, all, run } = require('../database');
-const { normalizePrintersSetting } = require('../utils/printers');
+const { normalizePrintersSetting, printersForBrowser, keepSavedApiKeys } = require('../utils/printers');
 const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { version: APP_VERSION } = require('../../package.json');
 
 const LIBRARY_SCAN_REMOVED = 'LayerLoft no longer scans or syncs a library folder: it keeps its models in its own store and never changes your own files. Use Upload, Import Folder or "Copy into the store" instead.';
 const { authenticate } = require('../middleware/auth');
 const { getSettingBool, hashFileStream, logEvent } = require('../utils/modelHelpers');
-const { getBlockedIPs, unblockIP, authLimiter } = require('../middleware/rateLimit');
+const { getBlockedIPs, unblockIP, authLimiter, revealLimiter } = require('../middleware/rateLimit');
 const bcrypt = require('bcryptjs');
 const { setupStoreCheck, setupScheduledBackups, runBackupNow } = require('../services/backgroundTasks');
 const backups = require('../utils/backups');
@@ -276,6 +276,35 @@ router.post('/system/reset-to-stock', authLimiter, authenticate, async (req, res
   }
 });
 
+// ─── SHOW A SAVED KEY ───────────────────────────────────────────────────────
+// Settings shows saved API keys, tokens and passwords only as dots. The master
+// admin (user ID 1) can read one back with the Show button beside it, after
+// typing their own password, so a stolen login alone can't. The secret is only
+// in this answer: it is never logged, and the browser is told not to keep it.
+router.post('/system/secrets/reveal', revealLimiter, authenticate, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { MASTER_ADMIN_ID } = require('../utils/factoryReset');
+  if (req.user.id !== MASTER_ADMIN_ID || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Only the master admin can show saved keys' });
+  }
+  const { secret, password } = req.body || {};
+  if (!password) return res.status(400).json({ error: 'Enter your password to show the saved key' });
+  try {
+    const master = get('SELECT password_hash FROM users WHERE id = ?', [MASTER_ADMIN_ID]);
+    if (!master || !(await bcrypt.compare(String(password), master.password_hash || ''))) {
+      logger.warn('Secrets', `Showing a saved key was refused for "${req.user.username}": wrong password`);
+      return res.status(403).json({ error: 'That password is not right' });
+    }
+    const found = require('../utils/savedSecrets').readSecret(secret);
+    if (!found) return res.status(404).json({ error: 'Nothing is saved there' });
+    logger.info('Secrets', `The master admin "${req.user.username}" showed the saved ${found.label}`);
+    res.json({ secret: String(secret), label: found.label, value: found.value });
+  } catch (err) {
+    logger.error('Secrets', `Showing a saved key failed: ${err.message}`);
+    res.status(500).json({ error: 'The saved key could not be read' });
+  }
+});
+
 // ─── INFO EXPORT AND IMPORT (#54) ───────────────────────────────────────────
 // The organizing info (categories, tags, materials, collections and each model's
 // info) as a readable JSON file. Only database info: model files are never changed.
@@ -344,6 +373,9 @@ router.get('/settings/system', authenticate, (req, res) => {
     if (s.key === 'oidc_client_secret') {
       config[s.key] = s.value ? '••••••••' : '';
       config.oidc_has_secret = Boolean(s.value);
+    } else if (s.key === 'printers') {
+      // The printers' Moonraker API keys stay on the server (has_api_key instead).
+      config[s.key] = printersForBrowser(s.value);
     } else {
       config[s.key] = s.value;
     }
@@ -364,6 +396,9 @@ router.post('/settings/system', authenticate, (req, res) => {
       config.support_url = clean;
     }
     if (config.printers !== undefined) {
+      // The page never gets the saved API keys, so a printer sent without one keeps its own.
+      const saved = get("SELECT value FROM system_settings WHERE key = 'printers'");
+      config.printers = keepSavedApiKeys(String(config.printers), saved && saved.value);
       // One sidebar temperature choice per printer, also when an older page sends the two checkboxes.
       const printersText = normalizePrintersSetting(String(config.printers));
       if (printersText !== null) config.printers = printersText;

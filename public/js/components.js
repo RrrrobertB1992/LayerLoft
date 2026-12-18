@@ -1864,7 +1864,7 @@ const UI = {
         bed ? `<span class="printer-chip printer-bed" title="Bed size">Bed ${bed}</span>` : '',
         p.url && mode === 'all' ? '<span class="printer-chip printer-temps-mode">All nozzles shown</span>' : '',
         p.url && mode === 'hidden' ? '<span class="printer-chip printer-temps-mode">Temperatures hidden</span>' : '',
-        p.url && p.api_key ? '<span class="printer-chip">API key saved</span>' : ''
+        p.url && (p.has_api_key || p.api_key) ? '<span class="printer-chip">API key saved</span>' : ''
       ].filter(Boolean).join('');
       return `
         <div class="settings-item printer-item" data-printer-id="${this.escapeHtml(p.id)}">
@@ -1906,7 +1906,7 @@ const UI = {
       group.options.push(`<option value="${i}">${this.escapeHtml(p.name)} (${this.printerBedText(p)})</option>`);
     });
     const presets = makers.map(g => `<optgroup label="${this.escapeHtml(g.maker)}">${g.options.join('')}</optgroup>`).join('');
-    const hasKey = Boolean(editing && e.api_key);
+    const hasKey = Boolean(editing && (e.has_api_key || e.api_key));
     return `
       <form id="printer-form" class="printer-form" onsubmit="App.handleSavePrinter(event)" novalidate>
         ${editing ? `<input type="hidden" name="id" value="${val(e.id)}">` : ''}
@@ -1955,7 +1955,7 @@ const UI = {
             <div class="form-group">
               <label class="form-label" for="printer-api-key">API key (optional)</label>
               <input id="printer-api-key" type="password" name="api_key" autocomplete="new-password" placeholder="${hasKey ? 'Leave empty to keep the saved key' : 'Only if Moonraker asks for one'}" class="form-input">
-              ${hasKey ? '<label class="form-checkbox printer-remove-key"><input type="checkbox" name="remove_api_key" value="true"> Remove the saved API key</label>' : ''}
+              ${hasKey ? `<div class="printer-key-actions"><label class="form-checkbox printer-remove-key"><input type="checkbox" name="remove_api_key" value="true"> Remove the saved API key</label>${this.secretReveal(`printer:${e.id}`, 'key')}</div>` : ''}
             </div>
             <div class="printer-test-row">
               <button type="button" class="btn btn-secondary btn-sm" onclick="App.testPrinterConnection(this.form)">Test connection</button>
@@ -2512,6 +2512,22 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
         </div>`;
   },
 
+  /**
+   * The Show button beside a saved API key, token or password. Only the master admin
+   * (user ID 1) gets one; the server checks that too, and asks for their password.
+   * secret names what is saved (see server/utils/savedSecrets.js), and what is the
+   * word on the button: 'key', 'token', 'password' or 'secret'.
+   */
+  secretReveal(secret, what = 'key') {
+    const u = App.currentUser;
+    if (!u || u.id !== 1 || u.role !== 'admin') return '';
+    return `<span class="secret-reveal" data-secret="${this.esc(secret)}" data-what="${this.esc(what)}">${this.secretRevealButton(what)}</span>`;
+  },
+
+  secretRevealButton(what = 'key') {
+    return `<button type="button" class="btn btn-ghost btn-xs secret-reveal-btn" onclick="App.startSecretReveal(this)">Show ${this.esc(what)}</button>`;
+  },
+
   /** The dialog that asks for the word RESET and the master admin's password. */
   resetToStockForm() {
     const item = text => `<li style="margin-bottom: 4px;">${text}</li>`;
@@ -2847,6 +2863,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
               <div>
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Client Secret</label>
                 <input type="password" name="oidc_client_secret" placeholder="${config.oidc_has_secret ? '•••••••• (Secret Configured)' : 'Enter client secret'}" class="form-input" style="width: 100%">
+                ${config.oidc_has_secret ? `<div style="margin-top: 6px;">${this.secretReveal('oidc', 'secret')}</div>` : ''}
               </div>
 
               <div>
@@ -3132,6 +3149,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">SMTP Password</label>
               <input type="password" name="smtp_pass" value="${this.esc(config.smtp_pass || '')}" placeholder="••••••••" class="form-input" style="width: 100%">
+              ${config.smtp_has_pass ? `<div style="margin-top: 6px;">${this.secretReveal('smtp', 'password')}</div>` : ''}
             </div>
 
             <div>
