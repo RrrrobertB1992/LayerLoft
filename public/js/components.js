@@ -1795,6 +1795,19 @@ const UI = {
     return `${nozzles}<span class="bed-temp" title="Bed">B: ${t(temps.heater_bed)}</span>`;
   },
 
+  /** What a Settings tab shows when its settings can't be loaded (#158), with a Try again button. */
+  settingsTabError(err) {
+    const why = (err && err.message) || 'unknown error';
+    return `
+      <div class="glass-panel settings-tab-error" role="alert">
+        <div class="panel-header"><div class="panel-title">Couldn't load this tab</div></div>
+        <div class="panel-body">
+          <p style="margin:0 0 14px;color:var(--text-secondary);font-size:.875rem;line-height:1.5">LayerLoft couldn't get this tab's settings: ${this.esc(why)}. Check that LayerLoft is still running and that you are logged in, then try again.</p>
+          <button type="button" class="btn btn-primary btn-sm" data-retry-tab>Try again</button>
+        </div>
+      </div>`;
+  },
+
   // ── Settings > 3D Printers ──
   // The tab is a list of printers with an Add printer button; Add and Edit open
   // the same form in a pop-up. Saving or deleting only redraws the list.

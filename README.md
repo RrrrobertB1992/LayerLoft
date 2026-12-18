@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- ⚠️ **Settings says when something fails:** a Settings tab that can't load shows why, with a **Try again** button, and a switch whose save fails goes back to the saved position.
 - 📋 **Printer presets brought up to date:** the printer form's preset list is grouped by maker and adds current Bambu Lab, Prusa, Creality, Elegoo, Anycubic and Flashforge printers, with sizes from each maker's site.
 - 🖨️ **3D Printers settings rebuilt:** **Settings > 3D Printers** now matches the other tabs: a printer list with a connection dot and an **Add printer** button, Add and Edit in a pop-up with a **Test connection** button, and the printers' on/off switch on the same tab.
 - 🌡️ **Every nozzle, or no temperatures, in the sidebar:** each printer in **Settings > 3D Printers** has one **Temperatures in the sidebar** choice: the first nozzle and the bed (as before), every nozzle (N1 to N4 on a Snapmaker U1), or hidden, showing only whether it is connected.

@@ -1828,6 +1828,8 @@ const App = {
       this.applyFeatureToggles();
       this.toast(`${label} ${isChecked ? 'enabled' : 'disabled'}`);
     } catch (e) {
+      // The switch goes back to what is saved, so it doesn't show the opposite (#159).
+      document.querySelectorAll(`input[type="checkbox"][name="${key}"]`).forEach(box => { box.checked = !isChecked; });
       this.toast(e.message || 'Failed to update setting', 'error');
     }
   },
@@ -4161,7 +4163,16 @@ const App = {
           // config has it too, for when that check failed.
           content.innerHTML = UI.aboutSection(this.versionInfo || { currentVersion: (this.publicConfig && this.publicConfig.version) || '' });
         }
-      } catch (e) { console.error(e); }
+      } catch (e) {
+        console.error(e);
+        // A tab that can't load says so and offers to try again, instead of staying
+        // on the loading box (#158).
+        if (content.isConnected) {
+          content.innerHTML = UI.settingsTabError(e);
+          const retry = content.querySelector('[data-retry-tab]');
+          if (retry) retry.addEventListener('click', () => switchTab(tab));
+        }
+      }
       content.style.minHeight = '';
       if (keepScroll !== null && content.isConnected) window.scrollTo(0, keepScroll);
     };
