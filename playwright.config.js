@@ -44,7 +44,7 @@ module.exports = defineConfig({
       use: { ...devices['Desktop Chrome'], storageState: 'tests/e2e/.auth/admin.json' }
     },
     {
-      // Resetting LayerLoft to stock removes everything but the master admin, so it runs after the restore.
+      // Resetting LayerLoft to stock removes everything but the Owner, so it runs after the restore.
       name: 'reset',
       testMatch: /reset\.spec\.js/,
       dependencies: ['restore'],

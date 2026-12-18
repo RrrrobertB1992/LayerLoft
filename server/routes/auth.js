@@ -1,3 +1,4 @@
+const { isAdmin, OWNER } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
@@ -18,7 +19,7 @@ router.post('/register', authLimiter, async (req, res) => {
     
     const userCount = get('SELECT COUNT(*) as count FROM users').count;
     // New accounts are uploaders, like OIDC accounts (oidc_default_role). The very
-    // first account becomes the admin below.
+    // first account becomes the Owner below.
     let role = 'uploader';
 
     // If there are existing users, require a valid invite token unless open registration is enabled
@@ -32,7 +33,7 @@ router.post('/register', authLimiter, async (req, res) => {
         }
       }
     } else {
-      role = 'admin';
+      role = OWNER;
     }
     
     const hash = await bcrypt.hash(password, 10);
@@ -50,7 +51,7 @@ router.post('/register', authLimiter, async (req, res) => {
 });
 
 router.post('/invite', authenticate, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const email = String(req.body.email ?? '').trim();
     if (!email) return res.status(400).json({ error: 'Email is required' });
@@ -373,7 +374,7 @@ router.get('/oidc/callback', authLimiter, async (req, res) => {
       }
 
       const totalUsers = get('SELECT COUNT(*) as c FROM users').c;
-      const initialRole = totalUsers === 0 ? 'admin' : mappedRole;
+      const initialRole = totalUsers === 0 ? OWNER : mappedRole;
 
       let candidateUsername = username;
       let counter = 1;
@@ -388,7 +389,7 @@ router.get('/oidc/callback', authLimiter, async (req, res) => {
       );
       user = get('SELECT * FROM users WHERE id = ?', [ins.lastId]);
     } else {
-      if (user.id !== 1 && mappedRole && mappedRole !== user.role && (config.oidc_admin_group || config.oidc_uploader_group || config.oidc_viewer_group)) {
+      if (user.role !== OWNER && mappedRole && mappedRole !== user.role && (config.oidc_admin_group || config.oidc_uploader_group || config.oidc_viewer_group)) {
         run('UPDATE users SET role = ? WHERE id = ?', [mappedRole, user.id]);
         user.role = mappedRole;
       }

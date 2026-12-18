@@ -1,3 +1,4 @@
+const { isAdmin } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 
@@ -47,7 +48,7 @@ function syncStoredMeta(modelIds) {
 // ─── POST /api/browse/move ───────────────────────────────────────────────────
 // Puts a model in another category. No file moves.
 router.post('/move', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { source, target } = req.body;
     if (!source || typeof target !== 'string') return res.status(400).json({ error: 'Missing source or target' });
@@ -61,7 +62,7 @@ router.post('/move', authenticate, (req, res) => {
 // ─── POST /api/browse/mkdir ──────────────────────────────────────────────────
 // Makes a category. No folder is made on disk.
 router.post('/mkdir', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { parentPath, folderName } = req.body;
     if (!folderName) return res.status(400).json({ error: 'Missing folder name' });
@@ -75,7 +76,7 @@ router.post('/mkdir', authenticate, (req, res) => {
 
 // ─── POST /api/browse/bulk-move ──────────────────────────────────────────────
 router.post('/bulk-move', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { paths, target } = req.body;
     if (!Array.isArray(paths) || typeof target !== 'string') return res.status(400).json({ error: 'Missing paths or target' });
@@ -91,7 +92,7 @@ router.post('/bulk-move', authenticate, (req, res) => {
 // Deletes models from the library (with LayerLoft's own copy in the store) and
 // empty categories. Never touches anything outside the store.
 router.post('/bulk-delete', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { paths } = req.body;
     if (!Array.isArray(paths)) return res.status(400).json({ error: 'Missing paths' });
@@ -107,7 +108,7 @@ router.post('/bulk-delete', authenticate, (req, res) => {
 
 // ─── POST /api/browse/bulk-tag ───────────────────────────────────────────────
 router.post('/bulk-tag', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { paths, tags } = req.body;
     if (!Array.isArray(paths) || !Array.isArray(tags)) return res.status(400).json({ error: 'Missing paths or tags' });

@@ -2175,6 +2175,9 @@ async function runMigrationTests() {
       assert(wrench.category_name === 'Legacy Tools', `Expected category "Legacy Tools", got ${wrench.category_name}`);
       assert(wrench.tags.some(t => t.name === 'legacy-tag'), 'Legacy tag missing');
       assert(wrench.print_count === 1, `Expected print_count=1, got ${wrench.print_count}`);
+      // The first account was the master admin (an admin with ID 1); it is now the Owner.
+      const me = await sessionFetch(server.baseUrl, session, '/api/auth/me');
+      assert(me.data.role === 'owner', `The first account should become the Owner, got ${JSON.stringify(me.data)}`);
     } finally {
       await server.stop();
     }
@@ -2186,6 +2189,14 @@ async function runMigrationTests() {
     const upgraded = new SQL.Database(fs.readFileSync(path.join(dataDir, 'layerloft.db')));
     assert(getSchemaVersion(upgraded) === latestVersion(), `Saved database should be at version ${latestVersion()}, got ${getSchemaVersion(upgraded)}`);
 
+    assert(upgraded.exec("SELECT role FROM users WHERE username = 'legacy_admin'")[0].values[0][0] === 'owner', 'The saved first account should be the Owner');
+
+    // Only the first account can be the Owner: one made the Owner by hand goes back
+    // to Admin on the next start, and the first account stays the Owner.
+    upgraded.run("UPDATE users SET role = 'admin' WHERE username = 'legacy_admin'");
+    upgraded.run("INSERT INTO users (username, email, password_hash, role) VALUES ('hand_owner', 'hand@test.local', 'x', 'owner')");
+    fs.writeFileSync(path.join(dataDir, 'layerloft.db'), Buffer.from(upgraded.export()));
+
     // Starting again must not run migrations or make another backup
     const server2 = await startTestServer({ dataDir, libDir });
     try {
@@ -2195,6 +2206,8 @@ async function runMigrationTests() {
       await server2.stop();
     }
     assert(fs.readdirSync(dataDir).filter(f => f.includes('before-migration')).length === 1, 'Second start should not make another backup');
+    const roles = Object.fromEntries(new SQL.Database(fs.readFileSync(path.join(dataDir, 'layerloft.db'))).exec('SELECT username, role FROM users')[0].values);
+    assert(roles.legacy_admin === 'owner' && roles.hand_owner === 'admin', `Only the first account should be the Owner: ${JSON.stringify(roles)}`);
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   });
 
@@ -4905,7 +4918,7 @@ async function runModelSiteTests() {
 
   await check('Add from link: every ModelLinks.* handler in public/js/model-links.js exists, app.js opens it only through window.ModelLinks, and the settings form never holds a token', () => {
     const src = fs.readFileSync(path.join(ROOT_DIR, 'public/js/model-links.js'), 'utf8');
-    // UI.secretReveal draws the master admin's Show token button (components.js).
+    // UI.secretReveal draws the Owner's Show token button (components.js).
     const sandbox = { window: {}, document: {}, API: {}, App: {}, UI: { secretReveal: () => '<button class="secret-reveal-btn">Show token</button>' }, console };
     vm.createContext(sandbox);
     vm.runInContext(src, sandbox);
@@ -5280,13 +5293,13 @@ async function runE2ETests() {
     const adminSession = { cookie: '', csrfToken: '' };
     const viewerSession = { cookie: '', csrfToken: '' };
 
-    await check('First registered user becomes Admin; can log in and create a Viewer user', async () => {
+    await check('First registered user becomes the Owner; can log in and create a Viewer user', async () => {
       const reg1 = await apiReq('/api/auth/register', {
         method: 'POST',
         body: { username: 'admin_test', email: 'admin@test.local', password: 'Password123!' }
       });
       assert(reg1.status === 201 || reg1.status === 200, `Admin register failed (${reg1.status}): ${JSON.stringify(reg1.data)}`);
-      assert(reg1.data.role === 'admin', `Expected first user role="admin", got "${reg1.data.role}"`);
+      assert(reg1.data.role === 'owner', `Expected first user role="owner", got "${reg1.data.role}"`);
 
       // Login as Admin to get session cookie & CSRF token
       const login1 = await apiReq('/api/auth/login', {
@@ -7095,7 +7108,7 @@ async function runBackupTests() {
 // ─── RESET TO STOCK ─────────────────────────────────────────────────────────
 
 async function runResetToStockTests() {
-  console.log('\n\x1b[1m[Reset] Reset LayerLoft to stock, keeping only the master admin\x1b[0m');
+  console.log('\n\x1b[1m[Reset] Reset LayerLoft to stock, keeping only the Owner\x1b[0m');
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-reset-'));
   const dataDir = path.join(tmpRoot, 'data');
   const libDir = path.join(tmpRoot, 'library');
@@ -7116,7 +7129,7 @@ async function runResetToStockTests() {
   try {
     assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
     const base = server.baseUrl;
-    assert([200, 201].includes((await register(base, 'rs_master', 'rsmaster@test.local')).status), 'Registering the master admin failed');
+    assert([200, 201].includes((await register(base, 'rs_master', 'rsmaster@test.local')).status), 'Registering the Owner failed');
     let master = await loginSession(base, 'rs_master', 'Password123!');
     const api = (endpoint, opts) => sessionFetch(base, master, endpoint, opts);
     await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
@@ -7168,11 +7181,11 @@ async function runResetToStockTests() {
     await new Promise(r => setTimeout(r, 1500));
     assert(fs.readFileSync(dbFile).includes(Buffer.from('ResetTestModel')), 'The database file should hold the test model before the reset');
 
-    await check('Reset to stock: only the master admin may reset, with RESET and the right password', async () => {
+    await check('Reset to stock: only the Owner may reset, with RESET and the right password', async () => {
       let r = await fetch(`${base}/api/system/reset-to-stock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'RESET', password: 'Password123!' }) });
       assert(r.status === 401, `Not logged in should be 401, got ${r.status}`);
       r = await reset(secondAdmin, { confirm: 'RESET', password: 'Password123!' });
-      assert(r.status === 403 && /master admin/i.test(r.data.error), `Another admin should be refused: ${r.status} ${JSON.stringify(r.data)}`);
+      assert(r.status === 403 && /only the Owner/i.test(r.data.error), `Another admin should be refused: ${r.status} ${JSON.stringify(r.data)}`);
       r = await reset(uploader, { confirm: 'RESET', password: 'Password123!' });
       assert(r.status === 403, `An uploader should be refused, got ${r.status}`);
       r = await reset(master, { confirm: 'reset', password: 'Password123!' });
@@ -7187,7 +7200,7 @@ async function runResetToStockTests() {
     });
 
     let result;
-    await check('Reset to stock: everything but the master admin is gone, and own folders are untouched', async () => {
+    await check('Reset to stock: everything but the Owner is gone, and own folders are untouched', async () => {
       const r = await reset(master, { confirm: 'RESET', password: 'Password123!' });
       assert(r.status === 200 && r.data.success, `Reset failed: ${r.status} ${JSON.stringify(r.data)}`);
       result = r.data;
@@ -7197,14 +7210,14 @@ async function runResetToStockTests() {
       assert((await api('/api/auth/me')).status === 401, 'The old login should stop working');
       assert((await sessionFetch(base, secondAdmin, '/api/auth/me')).status === 401, 'Another account\'s login should stop working');
       const byKey = await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${masterKey}` } });
-      assert(byKey.status === 401, `The master admin's old API key should stop working, got ${byKey.status}`);
-      // The master admin logs in again with the same password.
+      assert(byKey.status === 401, `The Owner's old API key should stop working, got ${byKey.status}`);
+      // The Owner logs in again with the same password.
       master = await loginSession(base, 'rs_master', 'Password123!');
       const me = (await api('/api/auth/me')).data;
-      assert(me.id === 1 && me.role === 'admin' && me.username === 'rs_master' && me.email === 'rsmaster@test.local', `Master admin not kept: ${JSON.stringify(me)}`);
+      assert(me.id === 1 && me.role === 'owner' && me.username === 'rs_master' && me.email === 'rsmaster@test.local', `The Owner was not kept: ${JSON.stringify(me)}`);
       assert(!(await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'rs_second_admin', password: 'Password123!' }) })).ok, 'Other accounts should be gone');
       const list = (await api('/api/users')).data;
-      assert(list.length === 1 && list[0].id === 1, `Only the master admin should be left: ${JSON.stringify(list)}`);
+      assert(list.length === 1 && list[0].id === 1, `Only the Owner should be left: ${JSON.stringify(list)}`);
       const models = (await api('/api/models?limit=100')).data;
       assert((models.models || models).length === 0, 'No models should be left');
       assert((await api('/api/categories')).data.length === 0 && (await api('/api/tags')).data.length === 0, 'Categories and tags should be gone');
@@ -7277,10 +7290,10 @@ async function runResetToStockTests() {
   }
 }
 
-// ─── SHOW A SAVED KEY (MASTER ADMIN ONLY) ───────────────────────────────────
+// ─── SHOW A SAVED KEY (OWNER ONLY) ─────────────────────────────────────────
 
 async function runSavedSecretTests() {
-  console.log('\n\x1b[1m[Secrets] Saved API keys, tokens and passwords: shown only to the master admin, with their password\x1b[0m');
+  console.log('\n\x1b[1m[Secrets] Saved API keys, tokens and passwords: shown only to the Owner, with their password\x1b[0m');
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-secrets-'));
   const dataDir = path.join(tmpRoot, 'data');
   const libDir = path.join(tmpRoot, 'library');
@@ -7298,7 +7311,7 @@ async function runSavedSecretTests() {
   try {
     assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
     const base = server.baseUrl;
-    assert([200, 201].includes((await register(base, 'sk_master', 'skmaster@test.local')).status), 'Registering the master admin failed');
+    assert([200, 201].includes((await register(base, 'sk_master', 'skmaster@test.local')).status), 'Registering the Owner failed');
     const master = await loginSession(base, 'sk_master', 'Password123!');
     const api = (endpoint, opts) => sessionFetch(base, master, endpoint, opts);
     await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
@@ -7331,21 +7344,42 @@ async function runSavedSecretTests() {
       assert(!list.find(p => p.id === 'p2').has_api_key, 'The printer without a key should not say it has one');
     });
 
-    await check('Secrets: only the master admin can show a saved key, and only with their password', async () => {
+    await check('Owner: the first account is the Owner; an Admin cannot change or delete it, and nobody can be made the Owner', async () => {
+      const owner = users.find(u => u.username === 'sk_master');
+      assert(owner && owner.role === 'owner', `The first account should be the Owner: ${JSON.stringify(users)}`);
+      assert(users.filter(u => u.role === 'owner').length === 1, 'There should be one Owner');
+      const asSecond = (endpoint, opts) => sessionFetch(base, secondAdmin, endpoint, opts);
+      let r = await asSecond(`/api/users/${owner.id}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      assert(r.status === 400 && /Owner/.test(r.data.error), `Changing the Owner's role should be refused: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await asSecond(`/api/users/${owner.id}`, { method: 'DELETE' });
+      assert(r.status === 400 && /Owner/.test(r.data.error), `Deleting the Owner should be refused: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await api(`/api/users/${owner.id}/role`, { method: 'PUT', body: { role: 'admin' } });
+      assert(r.status === 400, `The Owner can't change their own role either: ${r.status}`);
+      const upId = users.find(u => u.username === 'sk_uploader').id;
+      r = await api(`/api/users/${upId}/role`, { method: 'PUT', body: { role: 'owner' } });
+      assert(r.status === 400, `Nobody can be made the Owner: ${r.status} ${JSON.stringify(r.data)}`);
+      const after = (await api('/api/users')).data;
+      assert(after.find(u => u.id === owner.id).role === 'owner' && after.find(u => u.id === upId).role === 'uploader', `Roles should be unchanged: ${JSON.stringify(after)}`);
+      // An Admin still has every admin page, and the Owner has them too.
+      assert((await asSecond('/api/settings/system')).status === 200 && (await api('/api/settings/system')).status === 200, 'Admins and the Owner should open Settings');
+      assert((await sessionFetch(base, uploader, '/api/settings/system')).status === 403, 'An uploader should not open Settings');
+    });
+
+    await check('Secrets: only the Owner can show a saved key, and only with their password', async () => {
       let r = await fetch(`${base}/api/system/secrets/reveal`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: 'smtp', password: 'Password123!' }) });
       assert(r.status === 401, `A guest should be turned away, got ${r.status}`);
       r = await reveal(uploader, { secret: 'smtp', password: 'Password123!' });
       assert(r.status === 403 && !JSON.stringify(r.data).includes(SECRETS.smtp), `An uploader should be turned away, got ${r.status}`);
-      // Another admin is turned away even with the master admin's password.
+      // Another admin is turned away even with the Owner's password.
       r = await reveal(secondAdmin, { secret: 'smtp', password: 'Password123!' });
-      assert(r.status === 403 && /master admin/.test(r.data.error) && !JSON.stringify(r.data).includes(SECRETS.smtp), `Another admin should be turned away: ${r.status} ${JSON.stringify(r.data)}`);
+      assert(r.status === 403 && /only the Owner/i.test(r.data.error) && !JSON.stringify(r.data).includes(SECRETS.smtp), `Another admin should be turned away: ${r.status} ${JSON.stringify(r.data)}`);
       r = await reveal(master, { secret: 'smtp' });
       assert(r.status === 400 && !r.data.value, `No password should be asked for: ${r.status} ${JSON.stringify(r.data)}`);
       r = await reveal(master, { secret: 'smtp', password: 'NotThePassword1' });
       assert(r.status === 403 && r.data.error === 'That password is not right' && !r.data.value, `A wrong password should show nothing: ${r.status} ${JSON.stringify(r.data)}`);
     });
 
-    await check('Secrets: with the right password the master admin sees each saved key, and the browser is told not to keep it', async () => {
+    await check('Secrets: with the right password the Owner sees each saved key, and the browser is told not to keep it', async () => {
       const want = { 'ai:gemini': SECRETS.gemini, thingiverse: SECRETS.thingiverse, 'printer:p1': SECRETS.printer, smtp: SECRETS.smtp, oidc: SECRETS.oidc };
       for (const [secret, value] of Object.entries(want)) {
         const r = await reveal(master, { secret, password: 'Password123!' });
@@ -7388,7 +7422,7 @@ async function runSavedSecretTests() {
       assert(/showed the saved SMTP password/.test(server.logs()), 'Showing a key should be noted in the server log (without the key)');
     });
 
-    await check('Secrets: the Show buttons are drawn for the master admin only', () => {
+    await check('Secrets: the Show buttons are drawn for the Owner only', () => {
       const code = ['components.js', 'ai-tags.js', 'model-links.js'].map(f => fs.readFileSync(path.join(ROOT_DIR, 'public/js', f), 'utf8')).join('\n');
       for (const secret of ["`ai:${p.id}`", "'thingiverse'", "`printer:${e.id}`", "'smtp'", "'oidc'"]) {
         assert(code.includes(`secretReveal(${secret}`), `No Show button for ${secret}`);
@@ -7396,8 +7430,8 @@ async function runSavedSecretTests() {
       const ctx = vm.createContext({ console });
       vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8')}\nthis.UI = UI;`, ctx);
       const UI = ctx.UI;
-      ctx.App = { currentUser: { id: 1, role: 'admin' } };
-      assert(/secret-reveal-btn/.test(UI.secretReveal('smtp', 'password')) && /Show password/.test(UI.secretReveal('smtp', 'password')), 'The master admin should get a Show button');
+      ctx.App = { currentUser: { id: 1, role: 'owner' } };
+      assert(/secret-reveal-btn/.test(UI.secretReveal('smtp', 'password')) && /Show password/.test(UI.secretReveal('smtp', 'password')), 'The Owner should get a Show button');
       ctx.App = { currentUser: { id: 2, role: 'admin' } };
       assert(UI.secretReveal('smtp', 'password') === '', 'Another admin should get no Show button');
       ctx.App = { currentUser: null };

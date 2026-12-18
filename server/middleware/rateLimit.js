@@ -51,8 +51,8 @@ const authLimiter = rateLimit({
   validate: { xForwardedForHeader: false }
 });
 
-// Showing a saved API key or password (master admin only, with their password).
-// Only refused tries count (a wrong password, or not the master admin), so 10 of
+// Showing a saved API key or password (Owner only, with their password).
+// Only refused tries count (a wrong password, or not the Owner), so 10 of
 // them lock it for 15 minutes.
 const revealLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

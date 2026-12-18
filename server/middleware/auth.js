@@ -1,3 +1,4 @@
+const { isAdmin, canUpload } = require('../utils/roles');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { get, run } = require('../database');
@@ -105,12 +106,12 @@ function authenticate(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
-  if (req.user && req.user.role === 'admin') next();
+  if (req.user && isAdmin(req.user)) next();
   else res.status(403).json({ error: 'Admin privileges required' });
 }
 
 function requireUploader(req, res, next) {
-  if (req.user && (req.user.role === 'admin' || req.user.role === 'uploader' || req.user.role === 'user')) next();
+  if (canUpload(req.user)) next();
   else res.status(403).json({ error: 'Uploader privileges required' });
 }
 

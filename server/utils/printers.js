@@ -56,7 +56,7 @@ function normalizePrintersSetting(text) {
 
 /**
  * The printers setting for an admin's browser: each saved Moonraker API key is
- * left out, and has_api_key: true says that there is one. Only the master admin can
+ * left out, and has_api_key: true says that there is one. Only the Owner can
  * read a key back, with their password (Settings > 3D Printers, Show key). Text
  * that isn't a JSON list is sent as it is.
  */

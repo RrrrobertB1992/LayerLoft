@@ -1,4 +1,4 @@
-// Saved API keys and tokens: Settings shows them only as dots, and the master admin
+// Saved API keys and tokens: Settings shows them only as dots, and the Owner
 // can show one with the Show button beside it after typing their password. A wrong
 // password shows nothing. The printer's key is tested in printers.spec.js, and that
 // another admin gets no Show button in edit-lock.spec.js (one login fewer).
@@ -7,7 +7,7 @@ const { test, expect, expectNoBrowserErrors, toasts, api, ADMIN } = require('./s
 const GEMINI_KEY = 'AIza_e2e_FAKE_saved_key_0000abcd';
 const TV_TOKEN = 'e2e-fake-thingiverse-token-123';
 
-test('the master admin shows a saved AI key with their password, and a wrong password shows nothing', async ({ page }) => {
+test('the Owner shows a saved AI key with their password, and a wrong password shows nothing', async ({ page }) => {
   // The API helper calls from the page, so a LayerLoft page has to be open first.
   await page.goto('/#/dashboard');
   expect((await api(page, 'PUT', '/api/ai/settings', { providers: { gemini: { api_key: GEMINI_KEY } } })).status).toBe(200);
@@ -53,7 +53,7 @@ test('the master admin shows a saved AI key with their password, and a wrong pas
   }
 });
 
-test('the master admin shows the saved Thingiverse token, and Enter in the password box does not save the form', async ({ page }) => {
+test('the Owner shows the saved Thingiverse token, and Enter in the password box does not save the form', async ({ page }) => {
   await page.goto('/#/dashboard');
   // Keep whatever another test saved, and put it back afterwards.
   const before = (await api(page, 'GET', '/api/model-sites/settings')).body;

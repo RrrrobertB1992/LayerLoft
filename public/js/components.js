@@ -1,5 +1,8 @@
 /* ─── UI Components ───────────────────────────────────────────────────── */
 const UI = {
+  /** An Admin or the Owner (the first account, with no limits; see server/utils/roles.js). */
+  isAdminRole(role) { return role === 'admin' || role === 'owner'; },
+
   /** "1 model", "2 models": a count with its word, singular for exactly one. */
   countOf(n, word) {
     const num = Number(n) || 0;
@@ -158,7 +161,7 @@ const UI = {
   folderCard(folder) {
     const isSelected = App.selectedBrowsePaths?.includes(folder.path);
     // Moving, selecting and dropping are admin-only on the server (#81).
-    const canBrowseManage = App.currentUser?.role === 'admin';
+    const canBrowseManage = UI.isAdminRole(App.currentUser?.role);
     const dragAttrs = canBrowseManage
       ? `draggable="true" ondragstart="App.handleDragStart(event, ${this.jsArg(folder.path)})" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="App.handleDrop(event, ${this.jsArg(folder.path)})"`
       : '';
@@ -218,7 +221,7 @@ const UI = {
     const clickData = encodeURIComponent(JSON.stringify(file));
     const clickHandler = `onclick="App.openBrowseFileModal(${this.jsArg(clickData)})" style="cursor:pointer"`;
 
-    const canBrowseManage = App.currentUser?.role === 'admin';
+    const canBrowseManage = UI.isAdminRole(App.currentUser?.role);
     const browseCheckboxHtml = canBrowseManage ? `<div class="model-card-checkbox" onclick="event.stopPropagation(); App.toggleBrowseSelection(${this.jsArg(itemPath)})"></div>` : '';
 
     return `<div class="model-card ${isSelected ? 'selected' : ''}" data-path="${this.esc(itemPath)}" ${canBrowseManage ? `draggable="true" ondragstart="App.handleDragStart(event, ${this.jsArg(itemPath)})"` : ''} ${clickHandler}>
@@ -1043,7 +1046,7 @@ const UI = {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             Edit
           </button>
-          ${App.currentUser?.role === 'admin' ? `
+          ${UI.isAdminRole(App.currentUser?.role) ? `
           <button class="btn btn-secondary btn-sm" onclick="App.showChangeOwner(${model.id})" title="Hand this model to another account">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
             Change Owner
@@ -1636,9 +1639,12 @@ const UI = {
   // A list of accounts in the printer tab's row style, with an Invite button that
   // opens a pop-up. Changing a role or deleting an account only redraws the list.
 
-  /** What each role may do, for the tab's short guide and the role dropdowns. */
+  /** What each role may do, for the tab's short guide and the role dropdowns. The
+   *  Owner is in the guide only: it is always the first account, and nobody can be
+   *  made the Owner. */
+  OWNER_ROLE: ['owner', 'Owner', 'The first account. Everything with no limits, also showing saved keys and resetting LayerLoft. It can\'t be deleted or changed'],
   USER_ROLES: [
-    ['admin', 'Admin', 'Everything, including Settings and other accounts'],
+    ['admin', 'Admin', 'Everything, including Settings and other accounts, except what only the Owner can do'],
     ['uploader', 'Uploader', 'Adds models and changes the ones their account added'],
     ['viewer', 'Viewer', 'Looks at and downloads models, changes nothing']
   ],
@@ -1657,33 +1663,34 @@ const UI = {
         </div>
         <div class="panel-body">
           <ul class="users-roles-guide">
-            ${this.USER_ROLES.map(([, label, what]) => `<li><strong>${label}:</strong> ${what}</li>`).join('')}
+            ${[this.OWNER_ROLE, ...this.USER_ROLES].map(([, label, what]) => `<li><strong>${label}:</strong> ${what}</li>`).join('')}
           </ul>
           <div id="users-list-box">${this.usersList(users, { meId })}</div>
         </div>
       </div>`;
   },
 
-  /** The account rows: the Master Admin (the first account) first, then by username. */
+  /** The account rows: the Owner (the first account) first, then by username. */
   usersList(users = [], { meId = null } = {}) {
     if (!users.length) return '<div class="taxonomy-empty">No accounts yet.</div>';
-    const sorted = [...users].sort((a, b) => (Number(a.id) === 1 ? -1 : Number(b.id) === 1 ? 1 : String(a.username).localeCompare(String(b.username), undefined, { sensitivity: 'base' })));
+    const isOwner = u => u.role === 'owner';
+    const sorted = [...users].sort((a, b) => (isOwner(a) ? -1 : isOwner(b) ? 1 : String(a.username).localeCompare(String(b.username), undefined, { sensitivity: 'base' })));
     const rows = sorted.map(u => {
       const id = Number(u.id);
-      const isMaster = id === 1;
+      const owner = isOwner(u);
       const isMe = meId != null && id === Number(meId);
       const role = u.role === 'user' ? 'uploader' : u.role;
       const initial = String(u.username || '?').trim().charAt(0).toUpperCase() || '?';
       const chips = [
-        isMaster ? '<span class="printer-chip user-chip-master" title="The first account. Its role can\'t be changed and it can\'t be deleted.">Master Admin</span>' : '',
+        owner ? '<span class="printer-chip user-chip-owner" title="The first account. It can do everything, its role can\'t be changed and it can\'t be deleted.">Owner</span>' : '',
         isMe ? '<span class="printer-chip user-chip-me">You</span>' : ''
       ].join('');
-      const roleControl = isMaster
-        ? '<span class="user-role-fixed">Admin</span>'
+      const roleControl = owner
+        ? '<span class="user-role-fixed">Owner</span>'
         : `<select class="form-select user-role-select" aria-label="Role of ${this.escapeHtml(u.username)}" onchange="App.changeUserRole(${id}, this)">
             ${this.USER_ROLES.map(([value, label]) => `<option value="${value}" ${role === value ? 'selected' : ''}>${label}</option>`).join('')}
           </select>`;
-      const canDelete = !isMaster && !isMe;
+      const canDelete = !owner && !isMe;
       return `
         <div class="settings-item user-item" data-user-id="${id}">
           <span class="user-avatar" aria-hidden="true">${this.esc(initial)}</span>
@@ -2658,38 +2665,38 @@ const UI = {
             <div id="info-import-preview"></div>
           </div>
         </div>
-${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
+${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
       </div>`;
   },
 
   /**
-   * Reset to stock, at the bottom of Backup & Data Protection. Only the master admin
-   * (user ID 1) sees it; the server checks that too, and asks for their password.
+   * Reset to stock, at the bottom of Backup & Data Protection. Only the Owner
+   * (the first account) sees it; the server checks that too, and asks for their password.
    */
   resetToStockSection() {
     return `
-        <!-- 4. Reset to stock (master admin only) -->
+        <!-- 4. Reset to stock (Owner only) -->
         <div style="grid-column: 1 / -1; margin-bottom: 8px" id="reset-to-stock">
           <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--error)"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
             Reset LayerLoft to Stock
           </h3>
           <div style="background: var(--bg-secondary); border: 1px solid var(--error); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
-            <div style="font-size: 0.8rem; color: var(--text-muted); max-width: 580px;">Removes every model from the store and everything in the database except your master admin account, so LayerLoft is like a new install. Your own folders, such as the ones you imported from, are never touched. This can't be undone, so make a backup first if you may want anything back. Only you, the master admin, can see this.</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); max-width: 580px;">Removes every model from the store and everything in the database except your Owner account, so LayerLoft is like a new install. Your own folders, such as the ones you imported from, are never touched. This can't be undone, so make a backup first if you may want anything back. Only you, the master admin, can see this.</div>
             <button type="button" class="btn btn-danger" id="reset-to-stock-btn" onclick="App.openResetToStock()" style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 18px; font-weight: 600;">Reset LayerLoft…</button>
           </div>
         </div>`;
   },
 
   /**
-   * The Show button beside a saved API key, token or password. Only the master admin
-   * (user ID 1) gets one; the server checks that too, and asks for their password.
+   * The Show button beside a saved API key, token or password. Only the Owner
+   * (the first account) gets one; the server checks that too, and asks for their password.
    * secret names what is saved (see server/utils/savedSecrets.js), and what is the
    * word on the button: 'key', 'token', 'password' or 'secret'.
    */
   secretReveal(secret, what = 'key') {
     const u = App.currentUser;
-    if (!u || u.id !== 1 || u.role !== 'admin') return '';
+    if (!u || u.role !== 'owner') return '';
     return `<span class="secret-reveal" data-secret="${this.esc(secret)}" data-what="${this.esc(what)}">${this.secretRevealButton(what)}</span>`;
   },
 
@@ -2697,7 +2704,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
     return `<button type="button" class="btn btn-ghost btn-xs secret-reveal-btn" onclick="App.startSecretReveal(this)">Show ${this.esc(what)}</button>`;
   },
 
-  /** The dialog that asks for the word RESET and the master admin's password. */
+  /** The dialog that asks for the word RESET and the Owner's password. */
   resetToStockForm() {
     const item = text => `<li style="margin-bottom: 4px;">${text}</li>`;
     return `
@@ -2711,7 +2718,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
         </ul>
         <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 4px; font-weight: 600;">Kept:</div>
         <ul style="font-size: 0.8rem; color: var(--text-muted); margin: 0 0 12px 18px; padding: 0;">
-          ${item('Your master admin account, with its username and password. You log in again after the reset.')}
+          ${item('Your Owner account, with its username and password. You log in again after the reset.')}
           ${item('Your own folders: the folders you imported from are never changed or deleted')}
           ${item('Your sorting rules (<code>sorting-rules.json</code>)')}
           ${item('LayerLoft\'s saved backups, unless you tick the box below')}
@@ -3360,7 +3367,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
   canEditModel(model) {
     const u = App.currentUser;
     if (!u || !model) return false;
-    if (u.role === 'admin') return true;
+    if (UI.isAdminRole(u.role)) return true;
     if (u.role === 'viewer') return false;
     return model.user_id != null && u.id != null && Number(model.user_id) === Number(u.id);
   },
@@ -3368,7 +3375,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
   // Can the signed-in user change this collection? Only its owner or an admin.
   canEditCollection(p) {
     const u = App.currentUser;
-    return !!(u && (u.role === 'admin' || (u.role !== 'viewer' && p && p.user_id === u.id)));
+    return !!(u && (UI.isAdminRole(u.role) || (u.role !== 'viewer' && p && p.user_id === u.id)));
   },
 
   projectsPage(projects = [], sortBy = 'recent', searchQuery = '') {

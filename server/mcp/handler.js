@@ -1,3 +1,4 @@
+const { isAdmin } = require('../utils/roles');
 const { all, get, run } = require('../database');
 const { getFileUrl, getSlicerLinks } = require('../utils/modelHelpers');
 const { smartCollectionWhere, storedSmartRules, isSmartCollection } = require('../utils/smartRules');
@@ -14,7 +15,6 @@ const { canEditModel } = require('../middleware/auth');
  */
 const LOCAL_USER = Object.freeze({ id: null, username: 'local (stdio)', role: 'admin', local: true });
 
-const isAdmin = user => !!user && user.role === 'admin';
 
 // A smart collection (#53) lists the models its rules find that this account may open.
 function smartModelsWhere(project, user) {

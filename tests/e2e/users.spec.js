@@ -1,12 +1,12 @@
-// Settings > Users & Roles: the accounts in the printer tab's row style, the Master
-// Admin first with no role dropdown or Delete, no Delete on your own account, and
+// Settings > Users & Roles: the accounts in the printer tab's row style, the Owner
+// (the first account) first with no role dropdown or Delete, no Delete on your own account, and
 // Invite in a pop-up that shows the invite link when no email can go out (the tests
 // run without SMTP).
 const { test, expect, expectNoBrowserErrors, toasts, modal, api, preparePage, ADMIN, BASE_URL } = require('./support/test');
 
 const userRow = (page, name) => page.locator('#settings-content .user-item').filter({ has: page.locator('.user-name', { hasText: new RegExp(`^${name}$`) }) });
 
-test('the Master Admin and your own account have no Delete, and every account has a row', async ({ page }) => {
+test('the Owner and your own account have no Delete, and every account has a row', async ({ page }) => {
   await page.goto('/#/settings?tab=users');
   const rows = page.locator('#settings-content .user-item');
   await expect(rows.first()).toBeVisible();
@@ -14,15 +14,19 @@ test('the Master Admin and your own account have no Delete, and every account ha
   await expect(rows).toHaveCount(users.length);
   await expect(page.locator('.users-panel .users-count')).toHaveText(String(users.length));
 
-  // The first account comes first, marked Master Admin and You, with a fixed role.
-  const master = rows.first();
-  await expect(master.locator('.user-name')).toHaveText(ADMIN.username);
-  await expect(master.locator('.user-chip-master')).toHaveText('Master Admin');
-  await expect(master.locator('.user-chip-me')).toHaveText('You');
-  await expect(master.locator('select')).toHaveCount(0);
-  await expect(master.getByRole('button', { name: 'Delete' })).toHaveCount(0);
-  await expect(master.locator('.user-role-fixed')).toHaveText('Admin');
+  // The first account comes first, marked Owner and You, with a fixed role.
+  const owner = rows.first();
+  await expect(owner.locator('.user-name')).toHaveText(ADMIN.username);
+  await expect(owner.locator('.user-chip-owner')).toHaveText('Owner');
+  await expect(owner.locator('.user-chip-me')).toHaveText('You');
+  await expect(owner.locator('select')).toHaveCount(0);
+  await expect(owner.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+  await expect(owner.locator('.user-role-fixed')).toHaveText('Owner');
+  // Nobody else can be made the Owner: the other rows' dropdowns don't offer it.
+  await expect(page.locator('#settings-content .user-role-select option[value="owner"]')).toHaveCount(0);
+  expect(users.filter(u => u.role === 'owner').map(u => u.username)).toEqual([ADMIN.username]);
   // A short guide says what each role may do.
+  await expect(page.locator('.users-roles-guide')).toContainText('Owner:');
   await expect(page.locator('.users-roles-guide')).toContainText('Viewer:');
   expectNoBrowserErrors(page);
 });
