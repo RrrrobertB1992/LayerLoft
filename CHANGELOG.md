@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.5 (December 18, 2026): The Folder Explorer landing page opens the Folders view
+
+- **The Folder Explorer landing page opens the Folders view ([#184](https://github.com/RrrrobertB1992/LayerLoft/pull/184)):** with **Default Landing Page** set to **Folder Explorer** in **Settings > User Interface**, opening LayerLoft went to an address with no page behind it, so it showed the Dashboard. It now opens the Models page in the Folders view.
+
 ### 4.6.4 (December 18, 2026): Closing the Full Screen 3D preview keeps the file dialog's viewer
 
 - **Closing the Full Screen 3D preview keeps the file dialog's viewer ([#180](https://github.com/RrrrobertB1992/LayerLoft/pull/180), fixes [#178](https://github.com/RrrrobertB1992/LayerLoft/issues/178)):** in the Folders view, a 3D file's dialog has a viewer and a **Full Screen** button. Closing the full screen preview stopped every 3D viewer, so the one in the dialog under it froze and no longer turned or zoomed. Now only the full screen preview's own viewer stops. Closing the file dialog stops its viewer too, where before it kept drawing, hidden, in the background.
