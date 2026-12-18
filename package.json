@@ -1,6 +1,6 @@
 {
   "name": "layerloft",
-  "version": "4.5.5",
+  "version": "4.5.6",
   "description": "LayerLoft — Self-hosted 3D model management for 3D printing",
   "main": "server/index.js",
   "scripts": {

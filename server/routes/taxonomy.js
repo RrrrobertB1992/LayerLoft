@@ -1,4 +1,4 @@
-const { isAdmin } = require('../utils/roles');
+const { can } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
@@ -19,7 +19,7 @@ router.get('/categories', (req, res) => {
 });
 
 router.post('/categories', authenticate, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { name, color } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
@@ -33,7 +33,7 @@ router.post('/categories', authenticate, (req, res) => {
 });
 
 router.put('/categories/:id', authenticate, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const id = Number(req.params.id);
     if (!get('SELECT id FROM categories WHERE id=?', [id])) return res.status(404).json({ error: 'Not found' });
@@ -52,7 +52,7 @@ router.put('/categories/:id', authenticate, (req, res) => {
 });
 
 router.delete('/categories/:id', authenticate, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const affected = store.storedModelIdsWhere('category', Number(req.params.id));
     run('DELETE FROM categories WHERE id=?', [Number(req.params.id)]);
@@ -73,7 +73,7 @@ router.get('/tags', (req, res) => {
 });
 
 router.post('/tags', authenticate, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { name } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
@@ -88,7 +88,7 @@ router.post('/tags', authenticate, (req, res) => {
 
 // Renames a tag. Every model with the tag keeps it, under the new name.
 router.put('/tags/:id', authenticate, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const id = Number(req.params.id);
     if (!get('SELECT id FROM tags WHERE id=?', [id])) return res.status(404).json({ error: 'Not found' });
@@ -106,7 +106,7 @@ router.put('/tags/:id', authenticate, (req, res) => {
 });
 
 router.delete('/tags/:id', authenticate, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const affected = store.storedModelIdsWhere('tag', Number(req.params.id));
     run('DELETE FROM tags WHERE id=?', [Number(req.params.id)]);
@@ -127,7 +127,7 @@ router.get('/materials', (req, res) => {
 });
 
 router.post('/materials', authenticate, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { name } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
@@ -142,7 +142,7 @@ router.post('/materials', authenticate, (req, res) => {
 
 // Renames a material you added. The materials that come with LayerLoft keep their names.
 router.put('/materials/:id', authenticate, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const m = get('SELECT * FROM materials WHERE id=?', [Number(req.params.id)]);
     if (!m) return res.status(404).json({ error: 'Not found' });
@@ -160,7 +160,7 @@ router.put('/materials/:id', authenticate, (req, res) => {
 });
 
 router.delete('/materials/:id', authenticate, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const m = get('SELECT * FROM materials WHERE id=?', [Number(req.params.id)]);
     if (!m) return res.status(404).json({ error: 'Not found' });

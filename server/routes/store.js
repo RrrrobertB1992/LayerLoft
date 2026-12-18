@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { get } = require('../database');
-const { authenticate, requireUploader, requireAdmin } = require('../middleware/auth');
+const { authenticate, requirePermission } = require('../middleware/auth');
 const { upload } = require('../middleware/upload');
 const store = require('../utils/store');
 
@@ -35,7 +35,7 @@ function looksExecutable(filePath) {
 // Imports the uploaded files as one model into the hash store.
 // Fields: files (the files), paths (optional JSON list of relative paths, one per
 // file, to keep a folder structure), name, description, category (name), tags.
-router.post('/import', authenticate, requireUploader, upload.array('files', 200), async (req, res) => {
+router.post('/import', authenticate, requirePermission('upload'), upload.array('files', 200), async (req, res) => {
   const uploaded = req.files || [];
   try {
     if (!uploaded.length) return res.status(400).json({ error: 'No files uploaded' });
@@ -99,7 +99,7 @@ router.get('/models/:id/meta', authenticate, (req, res) => {
 // ─── Folder / USB import ─────────────────────────────────────────────────────
 // Admin only: it reads any folder the server can see. The source folder is only
 // ever read; new models are copied into the hash store.
-router.post('/import-folder', authenticate, requireAdmin, async (req, res) => {
+router.post('/import-folder', authenticate, requirePermission('importFolder'), async (req, res) => {
   const folderImport = require('../utils/folderImport');
   try {
     const { status } = await folderImport.startImport(req.body && req.body.path, { userId: req.user.id });
@@ -110,11 +110,11 @@ router.post('/import-folder', authenticate, requireAdmin, async (req, res) => {
   }
 });
 
-router.get('/import-folder/status', authenticate, requireAdmin, (req, res) => {
+router.get('/import-folder/status', authenticate, requirePermission('importFolder'), (req, res) => {
   res.json(require('../utils/folderImport').getImportStatus());
 });
 
-router.post('/import-folder/cancel', authenticate, requireAdmin, (req, res) => {
+router.post('/import-folder/cancel', authenticate, requirePermission('importFolder'), (req, res) => {
   const folderImport = require('../utils/folderImport');
   res.json({ cancelled: folderImport.cancelImport(), status: folderImport.getImportStatus() });
 });
@@ -123,11 +123,11 @@ router.post('/import-folder/cancel', authenticate, requireAdmin, (req, res) => {
 // Models from GyroidVault's library folder (or with files in uploads/) are copied
 // into the store, keeping their ids, tags, collections and print history. The old
 // files are only read and stay where they are.
-router.get('/adopt-library/status', authenticate, requireAdmin, (req, res) => {
+router.get('/adopt-library/status', authenticate, requirePermission('importFolder'), (req, res) => {
   res.json(store.getAdoptStatus());
 });
 
-router.post('/adopt-library', authenticate, requireAdmin, (req, res) => {
+router.post('/adopt-library', authenticate, requirePermission('importFolder'), (req, res) => {
   try {
     const { status } = store.startAdoptAll();
     res.status(202).json(status);
@@ -139,7 +139,7 @@ router.post('/adopt-library', authenticate, requireAdmin, (req, res) => {
 
 // ─── Automatic sorting ───────────────────────────────────────────────────────
 // Where the rules file is, and whether it could be read.
-router.get('/sorting-rules', authenticate, requireAdmin, (req, res) => {
+router.get('/sorting-rules', authenticate, requirePermission('organizeLibrary'), (req, res) => {
   try {
     res.json(require('../utils/sorting').rulesInfo());
   } catch (e) {
@@ -148,7 +148,7 @@ router.get('/sorting-rules', authenticate, requireAdmin, (req, res) => {
 });
 
 // Runs the rules again over stored models that are still unsorted.
-router.post('/sort-unsorted', authenticate, requireAdmin, async (req, res) => {
+router.post('/sort-unsorted', authenticate, requirePermission('organizeLibrary'), async (req, res) => {
   try {
     const result = await store.sortUnsorted();
     res.json({ ...result, rules: require('../utils/sorting').rulesInfo() });
@@ -160,12 +160,12 @@ router.post('/sort-unsorted', authenticate, requireAdmin, async (req, res) => {
 // ─── Library check ───────────────────────────────────────────────────────────
 // The store is LayerLoft's own library. The check compares it with the database and
 // reports what doesn't match; it never changes or removes anything.
-router.get('/check', authenticate, requireAdmin, (req, res) => {
+router.get('/check', authenticate, requirePermission('organizeLibrary'), (req, res) => {
   const { getStatus } = require('../utils/storeCheck');
   res.json({ ...getStatus(), interval_hours: require('../services/backgroundTasks').storeCheckHours() });
 });
 
-router.post('/check', authenticate, requireAdmin, (req, res) => {
+router.post('/check', authenticate, requirePermission('organizeLibrary'), (req, res) => {
   const storeCheck = require('../utils/storeCheck');
   const { alreadyRunning } = storeCheck.startCheck({ reason: 'manual' });
   if (alreadyRunning) return res.status(409).json({ error: 'A library check is already running', ...storeCheck.getStatus() });
@@ -174,7 +174,7 @@ router.post('/check', authenticate, requireAdmin, (req, res) => {
 
 // Adds models that are in the store but not in the library back from their
 // meta.json, for the hash folders the admin picked.
-router.post('/check/add-back', authenticate, requireAdmin, (req, res) => {
+router.post('/check/add-back', authenticate, requirePermission('organizeLibrary'), (req, res) => {
   const hashes = parseList(req.body && req.body.hashes);
   if (!hashes.length) return res.status(400).json({ error: 'No models picked' });
   try {

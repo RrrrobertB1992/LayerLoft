@@ -1,4 +1,4 @@
-const { isAdmin } = require('../utils/roles');
+const { can, canEditSomeModels } = require('../utils/roles');
 const { all, get, run } = require('../database');
 const { getFileUrl, getSlicerLinks } = require('../utils/modelHelpers');
 const { smartCollectionWhere, storedSmartRules, isSmartCollection } = require('../utils/smartRules');
@@ -38,7 +38,7 @@ function canViewModel(user, modelId) {
 
 // A private collection is shown only to its owner and admins, as on the Collections page.
 function canSeeCollection(user, collection) {
-  return collection.visibility !== 'private' || isAdmin(user) || (user && collection.user_id === user.id);
+  return collection.visibility !== 'private' || can(user, 'manageAllCollections') || (user && collection.user_id === user.id);
 }
 
 const { version: APP_VERSION } = require('../../package.json');
@@ -217,9 +217,9 @@ async function handleToolCall(name, args = {}, user = null) {
         SELECT p.id, p.name, p.description, p.visibility, p.smart_rules,
                (SELECT COUNT(*) FROM project_models WHERE project_id = p.id) as model_count
         FROM projects p
-        ${isAdmin(user) ? '' : "WHERE p.visibility = 'public' OR p.user_id = ?"}
+        ${can(user, 'manageAllCollections') ? '' : "WHERE p.visibility = 'public' OR p.user_id = ?"}
         ORDER BY p.name ASC
-      `, isAdmin(user) ? [] : [user.id]).map(p => {
+      `, can(user, 'manageAllCollections') ? [] : [user.id]).map(p => {
         const smart = isSmartCollection(p);
         if (smart) {
           const { where, params } = smartModelsWhere(p, user);
@@ -294,7 +294,7 @@ async function handleToolCall(name, args = {}, user = null) {
       if (!model) throw new Error(`Model #${id} not found`);
       // The edit lock (#48), as on the model page: admins, and the account that added
       // the model. Viewers change nothing, and a model with no owner is admin-only.
-      if (user.role === 'viewer') throw new Error('Viewer accounts cannot change models');
+      if (!canEditSomeModels(user)) throw new Error('Viewer accounts cannot change models');
       if (!canEditModel(user, model)) throw new Error("Only the model's owner or an admin can change it");
 
       if (args.name !== undefined) {

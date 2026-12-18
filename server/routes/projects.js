@@ -1,4 +1,4 @@
-const { isAdmin } = require('../utils/roles');
+const { can, mayChangeCollection } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const fs = require('fs');
@@ -6,7 +6,7 @@ const path = require('path');
 
 const { get, all, run } = require('../database');
 const { UPLOADS_DIR } = require('../config');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, requirePermission } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { getFileUrl, getThumbUrl, mtlFilesForObj, gltfFilesFor, PREVIEW_FILE_TYPES, upAxisOf } = require('../utils/modelHelpers');
 
@@ -23,13 +23,14 @@ function otherPreviewFile(modelId) {
 }
 const { SmartRulesError, validateSmartRules, smartCollectionWhere, storedSmartRules, isSmartCollection } = require('../utils/smartRules');
 
-// Only a collection's owner and admins may change which models are in it.
+// Only a collection's owner (with "Make collections") and accounts that may manage
+// every collection may change which models are in it.
 // Answers the request itself and returns null when the user may not.
 function editableProject(req, res) {
   const project = get('SELECT id, user_id, visibility, smart_rules FROM projects WHERE id=?', [Number(req.params.id)]);
   if (!project) { res.status(404).json({ error: 'Collection not found' }); return null; }
-  if (!isAdmin(req.user) && project.user_id !== req.user.id) {
-    res.status(403).json({ error: 'Only the owner of this collection or an admin can change it' });
+  if (!mayChangeCollection(req.user, project)) {
+    res.status(403).json({ error: 'Only the owner of this collection, or an account that may manage every collection, can change it' });
     return null;
   }
   // A smart collection's models come from its rules (#53), so none are added or taken out by hand.
@@ -83,7 +84,7 @@ function smartRulesFromBody(req, res) {
 // ─── POST /api/projects/smart-preview ─────────────────────────────────────────
 // How many models the rules of a smart collection would hold for this user, for the
 // live count in the rule builder. Nothing is saved.
-router.post('/smart-preview', authenticate, (req, res) => {
+router.post('/smart-preview', authenticate, requirePermission('createCollections'), (req, res) => {
   try {
     const checked = smartRulesFromBody(req, res);
     if (checked === false) return;
@@ -96,12 +97,12 @@ router.post('/smart-preview', authenticate, (req, res) => {
 router.get('/', authenticate, (req, res) => {
   try {
     let query = 'SELECT p.*, COUNT(pm.model_id) as model_count FROM projects p LEFT JOIN project_models pm ON p.id=pm.project_id ';
-    if (!isAdmin(req.user)) {
+    if (!can(req.user, 'manageAllCollections')) {
       query += 'WHERE p.visibility="public" OR p.user_id=? ';
     }
     query += 'GROUP BY p.id ORDER BY p.created_at DESC';
     
-    const projects = isAdmin(req.user) ? all(query) : all(query, [req.user.id]);
+    const projects = can(req.user, 'manageAllCollections') ? all(query) : all(query, [req.user.id]);
 
     // Attach up to 4 sample model thumbnails for rich collage cards
     if (projects.length > 0) {
@@ -148,7 +149,7 @@ router.get('/:id', authenticate, (req, res) => {
   try {
     const project = get('SELECT * FROM projects WHERE id=?', [Number(req.params.id)]);
     if (!project) return res.status(404).json({ error: 'Project not found' });
-    if (project.visibility === 'private' && !isAdmin(req.user) && project.user_id !== req.user.id) {
+    if (project.visibility === 'private' && !can(req.user, 'manageAllCollections') && project.user_id !== req.user.id) {
       return res.status(403).json({ error: 'Forbidden: Private project' });
     }
     // A smart collection (#53) holds the models its rules find right now, that this user may open.
@@ -256,7 +257,7 @@ router.get('/:id', authenticate, (req, res) => {
 });
 
 // ─── POST /api/projects ───────────────────────────────────────────────────────
-router.post('/', authenticate, (req, res) => {
+router.post('/', authenticate, requirePermission('createCollections'), (req, res) => {
   try {
     const { name, description, visibility } = req.body;
     if (!name) return res.status(400).json({ error: 'Name is required' });
@@ -275,7 +276,7 @@ router.put('/:id', authenticate, (req, res) => {
     const id = Number(req.params.id);
     const project = get('SELECT * FROM projects WHERE id=?', [id]);
     if (!project) return res.status(404).json({ error: 'Project not found' });
-    if (!isAdmin(req.user) && project.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!mayChangeCollection(req.user, project)) return res.status(403).json({ error: 'Forbidden' });
 
     const { name, description, visibility } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
@@ -305,7 +306,7 @@ router.delete('/:id', authenticate, (req, res) => {
     const id = Number(req.params.id);
     const p = get('SELECT user_id FROM projects WHERE id=?', [id]);
     if (!p) return res.status(404).json({ error: 'Project not found' });
-    if (!isAdmin(req.user) && p.user_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    if (!mayChangeCollection(req.user, p)) return res.status(403).json({ error: 'Forbidden' });
 
     run('DELETE FROM projects WHERE id=?', [id]);
     res.json({ success: true });
@@ -322,7 +323,7 @@ router.post('/bulk-delete', authenticate, (req, res) => {
     let deletedCount = 0;
     for (const id of project_ids) {
       const p = get('SELECT user_id FROM projects WHERE id=?', [Number(id)]);
-      if (p && (isAdmin(req.user) || p.user_id === req.user.id)) {
+      if (p && mayChangeCollection(req.user, p)) {
         run('DELETE FROM projects WHERE id=?', [Number(id)]);
         deletedCount++;
       }
@@ -345,7 +346,7 @@ router.post('/bulk-visibility', authenticate, (req, res) => {
     let updatedCount = 0;
     for (const id of project_ids) {
       const p = get('SELECT user_id FROM projects WHERE id=?', [Number(id)]);
-      if (p && (isAdmin(req.user) || p.user_id === req.user.id)) {
+      if (p && mayChangeCollection(req.user, p)) {
         run('UPDATE projects SET visibility=? WHERE id=?', [vis, Number(id)]);
         updatedCount++;
       }
@@ -411,7 +412,7 @@ router.get('/:id/download', authenticate, heavyLimiter, (req, res) => {
     const projectId = Number(req.params.id);
     const project = get('SELECT * FROM projects WHERE id=?', [projectId]);
     if (!project) return res.status(404).json({ error: 'Collection not found' });
-    if (project.visibility === 'private' && !isAdmin(req.user) && project.user_id !== req.user.id) {
+    if (project.visibility === 'private' && !can(req.user, 'manageAllCollections') && project.user_id !== req.user.id) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 

@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.5.5 (December 18, 2026): Categories: a clearer color picker
+### 4.5.6 (December 18, 2026): Categories: a clearer color picker
 
 - **Categories: a clearer color picker ([#167](https://github.com/RrrrobertB1992/LayerLoft/pull/167)):** a category's color is now chosen in LayerLoft's own picker instead of the browser's. It shows 18 preset colors; the chosen one gets a ring around it and a check mark that is dark or light to stand out on that color (before, the white check mark blended into most colors). A **Custom color** button above the presets swaps them for **Hue**, **Saturation** and **Lightness** sliders and a **Hex code** box, set to the color that was chosen; the button then reads **Preset colors** to go back. The top of the picker shows the chosen color with its name and code. A category whose color isn't a preset opens with Custom color already showing. In the **Add** box, the color button opens the same picker under the box. It works with the keyboard (arrow keys move along the presets) and on a phone, in every theme.
+
+### 4.5.5 (December 18, 2026): Named permissions behind every role check
+
+- **Named permissions behind every role check ([#171](https://github.com/RrrrobertB1992/LayerLoft/pull/171)):** LayerLoft used to decide what an account may do by asking "is this an Admin?" or "is this a Viewer?" in dozens of places. Now each of those places asks for one named permission, such as **Upload models**, **Delete any model**, **Manage categories, tags and materials**, **Read the logs** or **Manage users**, and one table in `server/utils/roles.js` says which role has which of the 16 permissions. The page gets the same list with your account, so it shows only the buttons you can use. Owner, Admin, Uploader and Viewer can do exactly what they could before, and the Owner always has every permission. Settings shows each account only the tabs its role may open. Showing saved keys and **Reset LayerLoft to stock** stay Owner-only. This is the groundwork for editing roles in Settings > Users & Roles.
 
 ### 4.5.4 (December 18, 2026): Security no longer says unsaved changes when nothing changed
 
