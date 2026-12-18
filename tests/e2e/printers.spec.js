@@ -117,7 +117,7 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await editedRow.getByRole('button', { name: 'Edit' }).click();
   await expect(form.locator('input[name="api_key"]')).toHaveValue('');
   await expect(form.locator('input[name="api_key"]')).toHaveAttribute('placeholder', 'Leave empty to keep the saved key');
-  // The master admin can show the saved key, after typing their password.
+  // The Owner can show the saved key, after typing their password.
   await form.getByRole('button', { name: 'Show key' }).click();
   await form.getByLabel('Your password, to show the saved key').fill(ADMIN.password);
   await form.getByRole('button', { name: 'Show', exact: true }).click();

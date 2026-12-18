@@ -121,7 +121,7 @@ test('an uploader can only change the models their account added, and admins can
   await expect(uploader.locator('.detail-actions').getByRole('button', { name: 'Edit' })).toBeVisible();
   expect((await api(uploader, 'POST', '/api/browse/bulk-category', { paths: [adminPath], category_id: otherCategoryId })).status).toBe(200);
 
-  // Saved keys: only the master admin gets the Show button. The admin saves an AI key
+  // Saved keys: only the Owner gets the Show button. The admin saves an AI key
   // and makes the uploader an admin too; that admin sees the key is saved, but gets no
   // Show button, and the server turns them away even with their own right password.
   const sharedKey = 'AIza_e2e_FAKE_other_admin_key_0000';

@@ -41,6 +41,6 @@ Useful options: `npm run test:e2e -- --headed` shows the browser,
   gets the admin's login from the config.
 - `restore.spec.js` runs after the others, because restoring a backup rolls the
   database back, and `reset.spec.js` runs last of all, because resetting LayerLoft
-  to stock removes everything but the master admin.
+  to stock removes everything but the Owner.
 
 All tests share one LayerLoft, so they run one at a time.

@@ -1,3 +1,4 @@
+const { isAdmin } = require('./roles');
 /**
  * The edit lock (#48): who may change a model. Admins may change any model; an
  * uploader only the models their own account added (models.user_id). A model with
@@ -7,7 +8,7 @@
  */
 function canEditModel(user, model) {
   if (!user || !model) return false;
-  if (user.role === 'admin') return true;
+  if (isAdmin(user)) return true;
   if (user.role === 'viewer') return false;
   return model.user_id != null && user.id != null && Number(model.user_id) === Number(user.id);
 }

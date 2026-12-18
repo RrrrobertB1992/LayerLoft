@@ -1,3 +1,4 @@
+const { isAdmin } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const path = require('path');
@@ -390,7 +391,7 @@ router.get('/unmeasured', authenticate, (req, res) => {
       "json_extract(CASE WHEN json_valid(f.metadata) THEN f.metadata ELSE '{}' END, '$.size') IS NULL"
     ];
     const params = [...BedCheck.SIZED_TYPES];
-    if (req.user.role !== 'admin') {
+    if (!isAdmin(req.user)) {
       // The edit lock (#48): an uploader measures only the models their account added.
       conds.push('m.user_id = ?');
       params.push(req.user.id);

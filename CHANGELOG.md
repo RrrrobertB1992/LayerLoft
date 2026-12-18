@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.5.3 (December 18, 2026): Categories: a clearer color picker
+### 4.5.4 (December 18, 2026): Categories: a clearer color picker
 
 - **Categories: a clearer color picker ([#167](https://github.com/RrrrobertB1992/LayerLoft/pull/167)):** a category's color is now chosen in LayerLoft's own picker instead of the browser's. It shows 18 preset colors; the chosen one gets a ring around it and a check mark that is dark or light to stand out on that color (before, the white check mark blended into most colors). A **Custom color** button above the presets swaps them for **Hue**, **Saturation** and **Lightness** sliders and a **Hex code** box, set to the color that was chosen; the button then reads **Preset colors** to go back. The top of the picker shows the chosen color with its name and code. A category whose color isn't a preset opens with Custom color already showing. In the **Add** box, the color button opens the same picker under the box. It works with the keyboard (arrow keys move along the presets) and on a phone, in every theme.
+
+### 4.5.3 (December 18, 2026): Owner role in place of Master Admin
+
+- **Owner role in place of Master Admin ([#169](https://github.com/RrrrobertB1992/LayerLoft/pull/169)):** the first account is now the **Owner**, a role of its own instead of an Admin with a "Master Admin" badge. The Owner can do everything with no limits, including showing saved keys and **Reset LayerLoft to stock**; it can't be deleted, its role can't be changed, and nobody else can be made the Owner. **Admin** stays as it was: everything except what only the Owner can do. On the first start after updating, the existing first account becomes the Owner by itself, so nothing needs doing. **Settings > Users & Roles** shows the Owner first with an **Owner** badge, the role guide explains it, and the sidebar under your name says Owner. The first account made on a new install, also through single sign-on, is the Owner, and a single sign-on group can't change it.
 
 ### 4.5.2 (December 18, 2026): One save style on User Interface, System and Security
 

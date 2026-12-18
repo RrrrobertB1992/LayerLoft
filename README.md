@@ -13,17 +13,18 @@
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
 - 🎨 **A clearer category color picker:** preset colors with a ring and an easy-to-see check on the chosen one, and a **Custom color** button above them that swaps the presets for sliders and a hex code box, set to the chosen color.
+- 👑 **Owner role:** the first account is the **Owner**, with no limits; it replaces the Master Admin, and Admin stays as it was.
 - 💾 **One Save button on User Interface, System and Security:** nothing on these tabs saves until you press **Save** in the bar at the bottom, with **Discard changes** next to it, and leaving with unsaved changes asks first.
 - 👥 **Users & Roles tidied up:** accounts in rows with a role guide, **Invite** in a pop-up, and an invite link to copy when email isn't set up.
 - ✏️ **Rename categories, tags and materials:** Settings > Categories, Tags and Materials have an **Edit** button on each row to rename it (and recolor a category); models keep it under the new name, and each row shows how many models use it.
 - 📌 **Settings menu stays in view:** on a long Settings tab the menu stays on screen and scrolls on its own, so every tab is a click away.
-- 🔑 **Show a saved key:** the master admin can show any saved API key, token or password in Settings (AI keys, the Thingiverse token, printer API keys, SMTP password, single sign-on secret) after typing their password. Other admins see only that a key is saved.
+- 🔑 **Show a saved key:** the Owner (the first account) can show any saved API key, token or password in Settings (AI keys, the Thingiverse token, printer API keys, SMTP password, single sign-on secret) after typing their password. Other admins see only that a key is saved.
 - 🗂️ **Settings menu grouped:** the Settings tabs are sorted into six groups (Library, Appearance, Connections, Storage & Data, Accounts & Security, About), and on a phone the menu is one dropdown, so the open tab starts right under it.
 - ⚠️ **Settings says when something fails:** a Settings tab that can't load shows why, with a **Try again** button, and a switch that saves on its own goes back to the saved position when its save fails.
 - 📋 **Printer presets brought up to date:** the printer form's preset list is grouped by maker and adds current Bambu Lab, Prusa, Creality, Elegoo, Anycubic and Flashforge printers, with sizes from each maker's site.
 - 🖨️ **3D Printers settings rebuilt:** **Settings > 3D Printers** now matches the other tabs: a printer list with a connection dot and an **Add printer** button, Add and Edit in a pop-up with a **Test connection** button, and the printers' on/off switch on the same tab.
 - 🌡️ **Every nozzle, or no temperatures, in the sidebar:** each printer in **Settings > 3D Printers** has one **Temperatures in the sidebar** choice: the first nozzle and the bed (as before), every nozzle (N1 to N4 on a Snapmaker U1), or hidden, showing only whether it is connected.
-- 🧹 **Reset LayerLoft to stock:** the master admin can clear every model and everything in the database except their own account, to start over without test models, from **Settings > Backup & Data Protection**. See [Reset to stock](#reset-to-stock).
+- 🧹 **Reset LayerLoft to stock:** the Owner can clear every model and everything in the database except their own account, to start over without test models, from **Settings > Backup & Data Protection**. See [Reset to stock](#reset-to-stock).
 - 🎨 **Themes set every color:** each color theme now sets all of the page's colors in one place, which fixes a few spots in the Light theme that were hard to read and makes adding a new theme a single block in the stylesheet.
 - 🧭 **Settings opens where you expect:** a tab opened from the menu or from a button on another tab (like **Configure MCP & View Guides**) opens at its top, a reload keeps the tab you were on, and on a phone the Settings menu no longer gets covered.
 - 🔗 **Add from link works on public Thingiverse things:** LayerLoft now names itself to Thingiverse, so the bot check in front of Thingiverse's API lets it through, and each error says what really happened (the bot check, a refusal with Thingiverse's own reason, a wrong App Token, or a missing thing).
@@ -102,7 +103,7 @@ Older changes, including GyroidVault's release notes up to v2.5.0, are in [CHANG
 - **Power Batch Editing:** `Ctrl+Click` or `Shift+Click` to select dozens of models at once for bulk tagging, category re-assignment, or collection grouping.
 - **Import Without Touching the Originals:** Copy models from your existing 3D print folders, NAS shares or a USB drive into LayerLoft's store. The source is only read, and every model is sorted into a category automatically.
 - **Duplicate File Finder:** Scans your library with SHA-256 hashes to uncover identical copies eating up drive space.
-- **Role-Based Access Control (RBAC):** Admin, Uploader, and Viewer permissions. Keep private collections safe while letting family or team members browse read-only. An uploader can only change the models their own account added; admins can change any model and give it a new owner.
+- **Role-Based Access Control (RBAC):** Owner, Admin, Uploader, and Viewer permissions. The Owner is the first account: it can do everything, including showing saved keys and resetting LayerLoft, and it can't be deleted or changed. Keep private collections safe while letting family or team members browse read-only. An uploader can only change the models their own account added; admins can change any model and give it a new owner.
 - **Expiring Public Share Links:** Generate secure, timed links to share specific models without giving access to your entire library.
 - **Custom Metadata Fields:** Add custom key-value pairs (designer, license, print orientation notes, nozzle size) tailored to your workflow.
 
@@ -407,10 +408,10 @@ The check only reads. It never deletes, moves or adds files, and never removes a
 
 ### Reset to stock
 
-To start over, for example after trying LayerLoft with test models, the master admin (the first account made) can use **Reset LayerLoft…** at the bottom of **Settings → Backup & Data Protection**. Only that account sees the button. Type `RESET` and your password, and LayerLoft goes back to a new install:
+To start over, for example after trying LayerLoft with test models, the Owner (the first account made) can use **Reset LayerLoft…** at the bottom of **Settings → Backup & Data Protection**. Only that account sees the button. Type `RESET` and your password, and LayerLoft goes back to a new install:
 
 - **Removed:** every model in the store (files, thumbnails and `meta.json`), pictures in `data/uploads`, the Thingiverse settings, and everything in the database: other accounts, categories, tags, materials you added, collections, print history, logs and settings. The database is made new, so nothing of the old library is left in the file.
-- **Kept:** your master admin account with its username and password (you log in again after the reset; every other login and API key stops working), the folders you imported from and an old `LIBRARY_PATH` (LayerLoft never changes those), your sorting rules, and the saved backups. Tick **Also delete LayerLoft's own backups** to delete LayerLoft's backups and the database's `.bak` safety copies too; other files in the backups folder stay.
+- **Kept:** your Owner account with its username and password (you log in again after the reset; every other login and API key stops working), the folders you imported from and an old `LIBRARY_PATH` (LayerLoft never changes those), your sorting rules, and the saved backups. Tick **Also delete LayerLoft's own backups** to delete LayerLoft's backups and the database's `.bak` safety copies too; other files in the backups folder stay.
 
 It can't be undone, so take a backup first if you might want the old library back. LayerLoft makes a new login secret, so your own older logins and API keys stop working too, unless `JWT_SECRET` is set in your environment: then they keep working, so make new API keys if you want the old ones gone.
 

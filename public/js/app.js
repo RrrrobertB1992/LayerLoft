@@ -1,6 +1,10 @@
 const App = {
   el: null,
   currentUser: null,
+  /** The logged-in account may open Settings and change any model: an Admin or the Owner. */
+  isAdmin() { return !!this.currentUser && UI.isAdminRole(this.currentUser.role); },
+  /** The logged-in account is the Owner: the first account, with no limits. */
+  isOwner() { return !!this.currentUser && this.currentUser.role === 'owner'; },
   searchTimeout: null,
   cache: { categories: [], tags: [], materials: [], users: [] },
   pendingFiles: [],
@@ -387,7 +391,7 @@ const App = {
   },
 
   async initPrinters() {
-    if (!this.currentUser || this.currentUser.role !== 'admin') return;
+    if (!this.isAdmin()) return;
     try {
       const container = document.getElementById('nav-printers-widget');
       if (!container) return;
@@ -743,7 +747,7 @@ const App = {
     } else if (path === '/profile') {
       this.renderProfile();
     } else if (path === '/settings') {
-      if (!this.currentUser || this.currentUser.role !== 'admin') {
+      if (!this.isAdmin()) {
         this.toast('Admin access required', 'error');
         this.navigate('/');
         return;
@@ -920,7 +924,7 @@ const App = {
     }
 
     // Hide the admin tools if not admin
-    if (!this.currentUser || this.currentUser.role !== 'admin') {
+    if (!this.isAdmin()) {
       const checkBtn = document.getElementById('check-library-btn');
       if (checkBtn) checkBtn.style.display = 'none';
       const importBtn = document.getElementById('import-folder-btn');
@@ -1037,7 +1041,7 @@ const App = {
         headerEl.innerHTML = `
           <div style="flex:1;display:flex;align-items:center;gap:12px">
             ${UI.breadcrumbs(data.currentPath)}
-            ${this.currentUser?.role === 'admin' && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder(${UI.jsArg(data.currentPath)})">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
+            ${this.isAdmin() && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder(${UI.jsArg(data.currentPath)})">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
             ${data.virtual && data.model_id ? `<button class="btn btn-secondary btn-sm" onclick="App.navigate('/models/${data.model_id}')">Open model page</button>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:12px">
@@ -2332,9 +2336,9 @@ const App = {
       .catch(err => { const el = document.getElementById('backup-storage-info'); if (el) el.innerHTML = UI.storageInfo({ error: err.message || 'unknown error' }); });
   },
 
-  // ─── Show a saved key (master admin only) ──────────────────────────────
+  // ─── Show a saved key (Owner only) ──────────────────────────────────────
   // The Show button beside a saved API key, token or password (UI.secretReveal) asks
-  // for the master admin's password in place, then shows the key in a read-only box
+  // for the Owner's password in place, then shows the key in a read-only box
   // with Copy and Hide. Nothing here has a name, so it is never sent with the form
   // around it, and the key is only in the page until Hide or the next redraw.
 
@@ -2402,9 +2406,9 @@ const App = {
     box.innerHTML = UI.secretRevealButton(box.dataset.what || 'key');
   },
 
-  /** Opens the reset to stock dialog (master admin only; the server checks too). */
+  /** Opens the reset to stock dialog (Owner only; the server checks too). */
   openResetToStock() {
-    if (!this.currentUser || this.currentUser.id !== 1) return;
+    if (!this.isOwner()) return;
     this.openModal('Reset LayerLoft to Stock', UI.resetToStockForm());
   },
 
@@ -2431,7 +2435,7 @@ const App = {
       localStorage.removeItem('pv_user');
       this.currentUser = null;
       this.initialModalFormSnapshot = null;
-      sessionStorage.setItem('ll_reset_notice', `${res.message || 'LayerLoft was reset to stock'}. Log in again with your master admin account.`);
+      sessionStorage.setItem('ll_reset_notice', `${res.message || 'LayerLoft was reset to stock'}. Log in again with your Owner account.`);
       window.location.hash = '#/';
       window.location.reload();
     } catch (err) {
@@ -2649,7 +2653,7 @@ const App = {
       const roleName = this.currentUser.role === 'user' ? 'uploader' : this.currentUser.role;
       if (role) role.textContent = roleName ? `${roleName.charAt(0).toUpperCase()}${roleName.slice(1)}` : 'Member';
       if (settingsLink) {
-        settingsLink.style.display = (this.currentUser.role === 'admin') ? 'flex' : 'none';
+        settingsLink.style.display = this.isAdmin() ? 'flex' : 'none';
       }
       if (wrapper) {
         wrapper.innerHTML = `
@@ -3492,7 +3496,7 @@ const App = {
 
   // Admins hand a model to another account (#48).
   async showChangeOwner(modelId) {
-    if (this.currentUser?.role !== 'admin') return;
+    if (!this.isAdmin()) return;
     try {
       const [model, users] = await Promise.all([API.getModel(modelId), API.getUsers()]);
       this.openModal('Change Owner', UI.changeOwnerForm(model, users));
@@ -3662,7 +3666,7 @@ const App = {
     const panel = () => document.getElementById('bed-check-panel');
     if (!panel() || typeof BedCheck === 'undefined') return;
     const printers = this.cache.printers || await this.loadPrinterBeds();
-    const state = { measuring: [], failed: [], isAdmin: Boolean(this.currentUser && this.currentUser.role === 'admin') };
+    const state = { measuring: [], failed: [], isAdmin: this.isAdmin() };
     // A newer call (another page, or an Upright change) takes over from this one.
     const run = this.bedCheckRun = {};
     const current = () => this.bedCheckRun === run && this.detailModel === model && panel();
@@ -4150,7 +4154,7 @@ const App = {
   },
 
   async renderSettings(initialTab = 'categories') {
-    const isAdmin = this.currentUser?.role === 'admin';
+    const isAdmin = this.isAdmin();
 
     // The Settings menu, in groups. Everyone sees Library and About; the rest is for admins.
     // On a wide screen the groups are a menu beside the tab; on a phone they are one
@@ -4857,7 +4861,7 @@ const App = {
     await this.loadCache();
     const panel = document.querySelector(`.taxonomy-panel[data-taxonomy="${type}"]`);
     if (!panel) return items;
-    const isAdmin = this.currentUser?.role === 'admin';
+    const isAdmin = this.isAdmin();
     panel.querySelector('.taxonomy-list-box').innerHTML = UI.taxonomyList(type, items, { isAdmin });
     panel.querySelector('.taxonomy-count').textContent = String(items.length);
     const select = panel.querySelector('#default-material-select');

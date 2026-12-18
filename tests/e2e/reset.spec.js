@@ -1,9 +1,9 @@
-// Reset LayerLoft to stock: the master admin's button in Settings > Backup & Data
-// Protection takes LayerLoft back to a new install, keeping only the master admin.
+// Reset LayerLoft to stock: the Owner's button in Settings > Backup & Data
+// Protection takes LayerLoft back to a new install, keeping only the Owner.
 // Runs after every other test (even the restore test), because it removes everything.
 const { test, expect, expectNoBrowserErrors, toasts, modal, api, createModel, ADMIN } = require('./support/test');
 
-test('the master admin resets LayerLoft to stock and logs in again', async ({ page }) => {
+test('the Owner resets LayerLoft to stock and logs in again', async ({ page }) => {
   await page.goto('/#/dashboard');
   await createModel(page, { name: 'E2E Before Reset', files: ['cube.stl'], variant: 'before-reset' });
   const before = await api(page, 'GET', '/api/models?limit=5');
@@ -44,13 +44,13 @@ test('the master admin resets LayerLoft to stock and logs in again', async ({ pa
   await expect(dialog.locator('.login-notice')).toContainText(/LayerLoft was reset to stock: [1-9]\d* models? removed/);
   await expect(page.locator('#sidebar-username')).toHaveText('Guest User');
 
-  // The master admin's username and password still work.
+  // The Owner's username and password still work.
   await dialog.locator('input[name="username"]').fill(ADMIN.username);
   await dialog.locator('input[name="password"]').fill(ADMIN.password);
   await dialog.getByRole('button', { name: 'Login' }).click();
-  await expect(page.locator('#sidebar-user-role')).toHaveText(/admin/i);
+  await expect(page.locator('#sidebar-user-role')).toHaveText('Owner');
 
-  // Nothing is left but the master admin.
+  // Nothing is left but the Owner.
   const users = await api(page, 'GET', '/api/users');
   expect(users.body.map(u => u.username)).toEqual([ADMIN.username]);
   expect((await api(page, 'GET', '/api/models?limit=5')).body.totalItems).toBe(0);

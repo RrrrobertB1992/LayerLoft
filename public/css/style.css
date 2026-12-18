@@ -1104,7 +1104,7 @@ select option{background:var(--bg-card);color:var(--text-primary)}
 .user-item-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 0.875rem; font-weight: 600; color: var(--text-primary); }
 .user-name { overflow-wrap: anywhere; }
 .user-item-name .printer-chip { font-size: 0.7rem; font-weight: 600; }
-.user-chip-master { color: var(--accent-cyan); border-color: color-mix(in srgb, var(--accent-cyan) 40%, transparent); }
+.user-chip-owner { color: var(--accent-cyan); border-color: color-mix(in srgb, var(--accent-cyan) 40%, transparent); }
 .user-item-email { margin-top: 2px; font-size: 0.775rem; color: var(--text-muted); overflow-wrap: anywhere; }
 .user-item-actions { flex-shrink: 0; gap: 6px; align-items: center; }
 .user-role-select { width: auto; min-width: 118px; padding: 5px 30px 5px 10px; font-size: 0.82rem; }
@@ -1219,7 +1219,7 @@ html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
 .printer-key-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 .printer-key-actions .printer-remove-key { margin-top: 0; }
 
-/* The master admin's Show button beside a saved key, and the key once shown. */
+/* The Owner's Show button beside a saved key, and the key once shown. */
 .secret-reveal { display: inline-flex; vertical-align: middle; max-width: 100%; }
 .secret-reveal-ask, .secret-reveal-shown { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; }
 .secret-reveal .form-input { width: auto; min-width: 0; padding: 4px 8px; font-size: 0.8rem; }

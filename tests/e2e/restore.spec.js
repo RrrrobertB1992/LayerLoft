@@ -59,6 +59,6 @@ test('restore a backup: database only, then database and store', async ({ page }
   // Still logged in, and the models from before the backup are all there.
   await page.goto('/#/models');
   await expect(page.locator('#models-grid .model-card').first()).toBeVisible();
-  await expect(page.locator('#sidebar-user-role')).toHaveText(/admin/i);
+  await expect(page.locator('#sidebar-user-role')).toHaveText('Owner');
   expectNoBrowserErrors(page);
 });
