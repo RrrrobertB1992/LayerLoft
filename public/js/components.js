@@ -1600,7 +1600,7 @@ const UI = {
     buttons += `<button class="btn btn-secondary btn-sm" ${nextDisabled}>Next →</button>`;
 
     return `
-      <div class="pagination-container" style="display: flex; justify-content: center; gap: 6px; margin-top: 32px; padding-bottom: 24px;">
+      <div class="pagination-container" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 32px; padding-bottom: 24px;">
         ${buttons}
       </div>
     `;

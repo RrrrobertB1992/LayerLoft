@@ -11,13 +11,30 @@ test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 2
 async function expectFitsScreen(page, where) {
   // Let the page settle: skeletons replaced, pictures and fonts in place.
   await expect(page.locator('.main-content .skeleton')).toHaveCount(0);
-  const size = await page.evaluate(() => ({
-    layout: window.innerWidth,
-    content: document.documentElement.scrollWidth,
-    zoom: window.visualViewport ? window.visualViewport.scale : 1
-  }));
-  expect(size.content, `${where}: the page is no wider than the phone`).toBeLessThanOrEqual(PHONE.width);
-  expect(size.layout, `${where}: Chrome draws the page at full size`).toBe(PHONE.width);
+  const size = await page.evaluate(width => {
+    // What sticks out past the right edge, outermost first, to say what to fix.
+    const wide = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.right <= width + 1 || r.right <= 0) continue;
+      if (getComputedStyle(el).position === 'fixed' && r.left < 0) continue;
+      let inScroller = false;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const ox = getComputedStyle(p).overflowX;
+        if (ox === 'auto' || ox === 'scroll' || ox === 'hidden') { inScroller = true; break; }
+      }
+      if (inScroller || wide.some(w => w.el.contains(el))) continue;
+      wide.push({ el, text: `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.classList.length ? '.' + [...el.classList].join('.') : ''} to ${Math.round(r.right)}px` });
+    }
+    return {
+      layout: window.innerWidth,
+      content: document.documentElement.scrollWidth,
+      zoom: window.visualViewport ? window.visualViewport.scale : 1,
+      wide: wide.slice(0, 5).map(w => w.text).join(', ')
+    };
+  }, PHONE.width);
+  expect(size.content, `${where}: the page is no wider than the phone (wider: ${size.wide || 'none found'})`).toBeLessThanOrEqual(PHONE.width);
+  expect(size.layout, `${where}: Chrome draws the page at full size (wider: ${size.wide || 'none found'})`).toBe(PHONE.width);
   expect(size.zoom, `${where}: the page isn't shrunk`).toBeGreaterThanOrEqual(1);
 }
 
@@ -46,6 +63,8 @@ test('the Dashboard, Folders view and My Profile fit a phone screen', async ({ p
 
   // Folders view: the top level, and inside a category.
   await page.goto('/#/models');
+  await expect(page.locator('#view-mode-folders')).toBeVisible();
+  await expectFitsScreen(page, 'Models');
   await page.locator('#view-mode-folders').click();
   await expect(page.locator('#browse-counter')).toBeVisible();
   await expectFitsScreen(page, 'Folders view');
@@ -83,6 +102,9 @@ test('a message and the selection bar stay on a phone screen', async ({ page }) 
   await page.goto('/#/models');
   const card = page.locator('#models-grid .model-card').first();
   await expect(card).toBeVisible();
+  // By now the other tests have added more models than fit on a page, so the page
+  // buttons under the grid show too.
+  await expectFitsScreen(page, 'Models');
   await card.locator('.model-card-checkbox').click({ force: true });
   const bar = page.locator('#bulk-action-bar-container .bulk-action-bar.active');
   await expect(bar).toBeVisible();
