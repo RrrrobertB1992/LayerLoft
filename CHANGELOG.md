@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.4.7 (December 18, 2026): Settings menu grouped, with a dropdown on phones
+
+- **Settings menu grouped, with a dropdown on phones ([#161](https://github.com/RrrrobertB1992/LayerLoft/pull/161)):** the Settings menu now sorts its 15 tabs into six groups with a small heading each: **Library** (Categories, Tags, Materials), **Appearance** (User Interface), **Connections** (3D Printers, AI, Model Sites, MCP Server, SMTP & Mail), **Storage & Data** (System & Storage, Backup & Data Protection, Maintenance & Logs), **Accounts & Security** (Users & Roles, Security) and **About**. SMTP & Mail moved out of the hardware part of the menu, and the MCP tab is called **MCP Server** in the menu. On a phone or a narrow window the long menu is replaced by one **Settings section** dropdown with the same groups, so the open tab starts right under it instead of below 15 buttons. Every tab and its settings stay the same.
+
 ### 4.4.6 (December 18, 2026): Settings: clearer errors on tabs and switches
 
 - **Settings: clearer errors on tabs and switches ([#160](https://github.com/RrrrobertB1992/LayerLoft/pull/160)):** a Settings tab that can't load its settings, for example because LayerLoft stopped or the login ran out, now says so with the reason and a **Try again** button, instead of showing the grey loading box forever ([#158](https://github.com/RrrrobertB1992/LayerLoft/issues/158)). A switch that saves as soon as it is flipped (the feature switches on **User Interface**, **Security**, **System & Storage**, **3D Printers** and **AI**) goes back to the saved position when the save fails, so it never shows the opposite of what is saved ([#159](https://github.com/RrrrobertB1992/LayerLoft/issues/159)).

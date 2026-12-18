@@ -1563,7 +1563,7 @@ async function runStaticAndUiChecks() {
     assert(savedListHtml.includes('href="/api/system/backups/layerloft-backup-2026-12-15T21-03-05-123Z.zip"') && savedListHtml.includes("App.restoreSavedBackup(") && savedListHtml.includes("App.deleteSavedBackup("), 'Expected Download, Restore and Delete for a saved backup');
     const summaryHtml = UI.infoImportSummary({ applied: false, mode: 'merge', message: 'x', summary: { matched: 1, willChange: 1, notFoundNames: ['<img src=x onerror=alert(1)>'] } });
     assert(!summaryHtml.includes('<img src=x') && summaryHtml.includes('App.applyInfoImport()'), 'The import preview should escape names and offer Import');
-    assert(appCode.includes('data-tab="backup"') && appCode.includes("tab === 'backup'"), 'Expected the Backup & Data Protection settings tab');
+    assert(appCode.includes("['backup', 'Backup & Data Protection']") && appCode.includes("tab === 'backup'"), 'Expected the Backup & Data Protection settings tab');
     for (const fn of ['getBackups', 'saveBackupSettings', 'backupNow', 'restoreSavedBackup', 'deleteSavedBackup', 'infoImport']) assert(typeof API[fn] === 'function', `Expected API.${fn} in api.js`);
     assert(!appCode.includes("currentVersion: '2.0.2'"), 'The About tab still shows a hard-coded version');
 

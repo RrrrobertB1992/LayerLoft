@@ -3897,6 +3897,48 @@ const App = {
   async renderSettings(initialTab = 'categories') {
     const isAdmin = this.currentUser?.role === 'admin';
 
+    // The Settings menu, in groups. Everyone sees Library and About; the rest is for admins.
+    // On a wide screen the groups are a menu beside the tab; on a phone they are one
+    // dropdown above it, so the tab shows without scrolling past the whole menu.
+    const settingsIcons = {
+      categories: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+      tags: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
+      materials: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>',
+      ui: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>',
+      printers: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
+      ai: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>',
+      modelSites: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+      mcp: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>',
+      smtp: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>',
+      system: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+      backup: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
+      maintenance: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+      users: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+      security: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+      about: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+    };
+    const settingsGroups = [
+      { title: 'Library', adminOnly: false, tabs: [['categories', 'Categories'], ['tags', 'Tags'], ['materials', 'Materials']] },
+      { title: 'Appearance', adminOnly: true, tabs: [['ui', 'User Interface']] },
+      { title: 'Connections', adminOnly: true, tabs: [['printers', '3D Printers'], ['ai', 'AI'], ['modelSites', 'Model Sites'], ['mcp', 'MCP Server'], ['smtp', 'SMTP & Mail']] },
+      { title: 'Storage & Data', adminOnly: true, tabs: [['system', 'System & Storage'], ['backup', 'Backup & Data Protection'], ['maintenance', 'Maintenance & Logs']] },
+      { title: 'Accounts & Security', adminOnly: true, tabs: [['users', 'Users & Roles'], ['security', 'Security']] },
+      { title: 'About', adminOnly: false, tabs: [['about', 'About LayerLoft']] }
+    ].filter(g => isAdmin || !g.adminOnly);
+    const navMenu = settingsGroups.map(g => `
+          <div class="settings-nav-group">
+            <div class="settings-nav-group-title">${UI.esc(g.title)}</div>
+            ${g.tabs.map(([tab, label]) => `
+            <button class="settings-nav-btn" data-tab="${tab}">
+              ${settingsIcons[tab]}
+              <span>${UI.esc(label)}</span>
+            </button>`).join('')}
+          </div>`).join('');
+    const navOptions = settingsGroups.map(g => `
+            <optgroup label="${UI.escapeHtml(g.title)}">
+              ${g.tabs.map(([tab, label]) => `<option value="${tab}">${UI.esc(label)}</option>`).join('')}
+            </optgroup>`).join('');
+
     this.el.innerHTML = `
       <div class="page-header" style="margin-bottom:20px">
         <div>
@@ -3906,90 +3948,15 @@ const App = {
       </div>
 
       <div class="settings-layout">
-        <!-- Modern Left Navigation Sub-Sidebar -->
-        <aside class="settings-nav-sidebar">
-          <div class="settings-nav-group">
-            <div class="settings-nav-group-title">Taxonomies</div>
-            <button class="settings-nav-btn active" data-tab="categories">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-              <span>Categories</span>
-            </button>
-            <button class="settings-nav-btn" data-tab="tags">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-              <span>Tags</span>
-            </button>
-            <button class="settings-nav-btn" data-tab="materials">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-              <span>Materials</span>
-            </button>
-          </div>
-
-          ${isAdmin ? `
-            <div class="settings-nav-group">
-              <div class="settings-nav-group-title">Configuration</div>
-              <button class="settings-nav-btn" data-tab="ui">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
-                <span>User Interface</span>
-              </button>
-              <button class="settings-nav-btn" data-tab="system">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                <span>System & Storage</span>
-              </button>
-              <button class="settings-nav-btn" data-tab="backup">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
-                <span>Backup & Data Protection</span>
-              </button>
-              <button class="settings-nav-btn" data-tab="ai">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>
-                <span>AI</span>
-              </button>
-              <button class="settings-nav-btn" data-tab="mcp">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
-                <span>Model Context Protocol (MCP)</span>
-              </button>
-              <button class="settings-nav-btn" data-tab="modelSites">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                <span>Model Sites</span>
-              </button>
-            </div>
-
-            <div class="settings-nav-group">
-              <div class="settings-nav-group-title">Hardware</div>
-              <button class="settings-nav-btn" data-tab="printers">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-                <span>3D Printers</span>
-              </button>
-              <button class="settings-nav-btn" data-tab="smtp">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                <span>SMTP & Mail</span>
-              </button>
-            </div>
-
-            <div class="settings-nav-group">
-              <div class="settings-nav-group-title">Administration</div>
-              <button class="settings-nav-btn" data-tab="security">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                <span>Security</span>
-              </button>
-              <button class="settings-nav-btn" data-tab="users">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                <span>Users & Roles</span>
-              </button>
-              <button class="settings-nav-btn" data-tab="maintenance">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <span>Maintenance & Logs</span>
-              </button>
-            </div>
-          ` : ''}
-
-          <div class="settings-nav-group">
-            <div class="settings-nav-group-title">System Info</div>
-            <button class="settings-nav-btn" data-tab="about">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-              <span>About LayerLoft</span>
-            </button>
-          </div>
+        <aside class="settings-nav-sidebar">${navMenu}
         </aside>
+
+        <!-- On a phone: the same menu as one dropdown -->
+        <div class="settings-nav-compact">
+          <label class="form-label" for="settings-nav-select">Settings section</label>
+          <select id="settings-nav-select" class="form-select">${navOptions}
+          </select>
+        </div>
 
         <!-- Right Content Area -->
         <main id="settings-content" style="min-width:0"></main>
@@ -3997,6 +3964,7 @@ const App = {
 
     const settingsContent = this.el.querySelector('#settings-content');
     const navBtns = this.el.querySelectorAll('.settings-nav-btn');
+    const navSelect = this.el.querySelector('#settings-nav-select');
     let shownTab = null;
 
     // Each tab draws into its own box. Opening another tab replaces the box, so a
@@ -4009,6 +3977,7 @@ const App = {
       navBtns.forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === tab);
       });
+      if (navSelect && navSelect.value !== tab) navSelect.value = tab;
       // The address names the open tab, so a reload or Back opens it again.
       if (location.hash.startsWith('#/settings') && location.hash !== `#/settings?tab=${tab}`) {
         history.replaceState(null, '', `#/settings?tab=${tab}`);
@@ -4178,6 +4147,7 @@ const App = {
     };
 
     navBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab, { fromUser: true })));
+    if (navSelect) navSelect.addEventListener('change', () => switchTab(navSelect.value, { fromUser: true }));
     await switchTab(initialTab);
   },
 
