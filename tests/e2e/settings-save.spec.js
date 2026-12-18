@@ -25,7 +25,7 @@ test('a switch on User Interface waits for Save, and Save keeps it', async ({ pa
 
   const box = form.locator('input[name="show_card_file_count"]');
   const before = await box.isChecked();
-  await form.locator('label.toggle-card', { has: box }).click();
+  await box.locator('xpath=ancestor::label[contains(@class,"toggle-card")][1]').click();
 
   // Flipping it saves nothing yet; the bar says so and offers Save and Discard.
   await expect(status).toHaveText('You have unsaved changes');
@@ -34,11 +34,11 @@ test('a switch on User Interface waits for Save, and Save keeps it', async ({ pa
   expect((await savedSettings(page)).show_card_file_count === 'false').toBe(before);
 
   // Flipping it back means nothing is unsaved again.
-  await form.locator('label.toggle-card', { has: box }).click();
+  await box.locator('xpath=ancestor::label[contains(@class,"toggle-card")][1]').click();
   await expect(status).toHaveText('No unsaved changes');
 
   // Save keeps it, and says which tab it saved.
-  await form.locator('label.toggle-card', { has: box }).click();
+  await box.locator('xpath=ancestor::label[contains(@class,"toggle-card")][1]').click();
   await save.click();
   await expect(toasts(page)).toContainText('User Interface settings saved');
   await expect(status).toHaveText('No unsaved changes');
@@ -86,7 +86,7 @@ test('leaving a tab with unsaved changes asks first', async ({ page }) => {
   const form = await openForm(page, 'ui');
   const box = form.locator('input[name="show_card_print_status"]');
   const before = await box.isChecked();
-  await form.locator('label.toggle-card', { has: box }).click();
+  await box.locator('xpath=ancestor::label[contains(@class,"toggle-card")][1]').click();
   await expect(form.locator('[data-save-status]')).toHaveText('You have unsaved changes');
 
   // Cancel: the tab, the change and the menu stay as they were.
@@ -131,7 +131,7 @@ test('System & Storage and Security save the same way, each with its own message
   // Security: a switch no longer saves when flipped; its Save says Security.
   form = await openForm(page, 'security');
   const box = form.locator('input[name="oidc_enabled"]');
-  await form.locator('label.toggle-card', { has: box }).click();
+  await box.locator('xpath=ancestor::label[contains(@class,"toggle-card")][1]').click();
   await form.locator('input[name="oidc_button_label"]').fill('Sign in with the test provider');
   expect((await savedSettings(page)).oidc_enabled === 'true').toBe(start.oidc_enabled === 'true');
   await form.getByRole('button', { name: 'Save Security Settings' }).click();

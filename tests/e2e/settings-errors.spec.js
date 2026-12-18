@@ -35,7 +35,7 @@ test('when Save fails on User Interface, the changes stay on the form, still uns
 
   await page.route('**/api/settings/system', route =>
     route.request().method() === 'POST' ? route.fulfill(failure) : route.continue());
-  await form.locator('label.toggle-card', { has: box }).click();
+  await box.locator('xpath=ancestor::label[contains(@class,"toggle-card")][1]').click();
   await form.getByRole('button', { name: 'Save User Interface Settings' }).click();
   await expect(toasts(page).locator('.toast.error')).toContainText('The database is busy');
   expect(await box.isChecked()).toBe(!before);
