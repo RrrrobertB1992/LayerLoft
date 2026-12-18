@@ -134,6 +134,8 @@ test('phone audit, portrait and landscape', async ({ page: firstPage }) => {
       const lctx = await mainPage.context().browser().newContext({ baseURL: BASE_URL, storageState: await mainPage.context().storageState(), viewport: LANDSCAPE, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
       page = await preparePage(await lctx.newPage());
       page.setDefaultTimeout(8000);
+    } else {
+      await page.setViewportSize(PORTRAIT);
     }
     const p = orientation === 'portrait' ? '' : 'land-';
     await S('dashboard', async () => { await page.goto('/#/dashboard'); await settle(page); await shot(page, p + 'dashboard'); });
