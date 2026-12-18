@@ -3,7 +3,7 @@
 // reconnects after its address changes (issues #57 and #58). The tab has the
 // printers' on/off switch and a Test connection button. The printers' Moonraker
 // websockets are answered by the test itself, so nothing real is contacted.
-const { test, expect, expectNoBrowserErrors, toasts, api } = require('./support/test');
+const { test, expect, expectNoBrowserErrors, toasts, api, ADMIN } = require('./support/test');
 
 // The pop-up with the Add or Edit printer form.
 const printerForm = page => page.locator('#modal-overlay.active #printer-form');
@@ -100,7 +100,9 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await expect(toasts(page)).toContainText('Printer saved');
   await expect(content.locator('.printer-item', { hasText: 'E2E Bed Only' })).toContainText('127.0.0.1:9');
   const before = (await savedPrinters(page)).find(p => p.name === 'E2E Bed Only');
-  expect(before).toMatchObject({ url: 'http://127.0.0.1:9', api_key: 'e2e-key', bed_width: 270, bed_depth: 270, bed_height: 270 });
+  // The page only learns that a key is saved, not the key.
+  expect(before).toMatchObject({ url: 'http://127.0.0.1:9', has_api_key: true, bed_width: 270, bed_depth: 270, bed_height: 270 });
+  expect(before.api_key).toBeUndefined();
 
   // The sidebar widget connects and shows the temperatures.
   const widget = page.locator(`#printer-widget-${before.id}`);
@@ -115,6 +117,13 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await editedRow.getByRole('button', { name: 'Edit' }).click();
   await expect(form.locator('input[name="api_key"]')).toHaveValue('');
   await expect(form.locator('input[name="api_key"]')).toHaveAttribute('placeholder', 'Leave empty to keep the saved key');
+  // The master admin can show the saved key, after typing their password.
+  await form.getByRole('button', { name: 'Show key' }).click();
+  await form.getByLabel('Your password, to show the saved key').fill(ADMIN.password);
+  await form.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(form.locator('.secret-reveal-value')).toHaveValue('e2e-key');
+  await form.getByRole('button', { name: 'Hide' }).click();
+  await expect(form.locator('.secret-reveal-value')).toHaveCount(0);
   await form.locator('input[name="name"]').fill('E2E Edited');
   await form.locator('input[name="url"]').fill('http://127.0.0.2:9/');
   await form.locator('input[name="bed_width"]').fill('220');
@@ -125,7 +134,9 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await expect(content.locator('.printer-item', { hasText: 'E2E Edited' })).toContainText('220 × 220 × 250 mm');
   const after = (await savedPrinters(page)).find(p => p.id === before.id);
   // Same id, the key kept, the address without its last slash.
-  expect(after).toMatchObject({ name: 'E2E Edited', url: 'http://127.0.0.2:9', api_key: 'e2e-key', bed_width: 220, bed_depth: 220, bed_height: 250 });
+  expect(after).toMatchObject({ name: 'E2E Edited', url: 'http://127.0.0.2:9', has_api_key: true, bed_width: 220, bed_depth: 220, bed_height: 250 });
+  const kept = await api(page, 'POST', '/api/system/secrets/reveal', { secret: `printer:${before.id}`, password: ADMIN.password });
+  expect(kept.body.value).toBe('e2e-key');
 
   // The widget reconnects to the new address.
   await expect(widget).toContainText('E2E Edited');

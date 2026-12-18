@@ -54,4 +54,46 @@ function normalizePrintersSetting(text) {
   return changed ? JSON.stringify(printers) : null;
 }
 
-module.exports = { TEMP_MODES, printerTempsMode, normalizePrinters, normalizePrintersSetting };
+/**
+ * The printers setting for an admin's browser: each saved Moonraker API key is
+ * left out, and has_api_key: true says that there is one. Only the master admin can
+ * read a key back, with their password (Settings > 3D Printers, Show key). Text
+ * that isn't a JSON list is sent as it is.
+ */
+function printersForBrowser(text) {
+  let list;
+  try { list = JSON.parse(text); } catch (e) { return text; }
+  if (!Array.isArray(list)) return text;
+  return JSON.stringify(list.map(p => {
+    if (!p || typeof p !== 'object') return p;
+    const { api_key, has_api_key, ...rest } = p;
+    return api_key ? { ...rest, has_api_key: true } : rest;
+  }));
+}
+
+/**
+ * The printers an admin's page sends back, with the saved keys put back in: a
+ * printer without api_key keeps the key saved under its id, api_key "" removes
+ * it and any other api_key replaces it. has_api_key is never saved. Text that
+ * isn't a JSON list is returned as it is.
+ */
+function keepSavedApiKeys(text, savedText) {
+  let list;
+  try { list = JSON.parse(text); } catch (e) { return text; }
+  if (!Array.isArray(list)) return text;
+  let saved = [];
+  try { saved = JSON.parse(savedText || '[]'); } catch (e) { saved = []; }
+  if (!Array.isArray(saved)) saved = [];
+  return JSON.stringify(list.map(p => {
+    if (!p || typeof p !== 'object') return p;
+    const { has_api_key, ...next } = p;
+    if (next.api_key === undefined || next.api_key === null) {
+      const old = p.id != null ? saved.find(s => s && s.id != null && String(s.id) === String(p.id)) : null;
+      if (old && typeof old.api_key === 'string' && old.api_key) next.api_key = old.api_key;
+      else delete next.api_key;
+    }
+    return next;
+  }));
+}
+
+module.exports = { TEMP_MODES, printerTempsMode, normalizePrinters, normalizePrintersSetting, printersForBrowser, keepSavedApiKeys };

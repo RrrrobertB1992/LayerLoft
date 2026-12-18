@@ -4886,7 +4886,8 @@ async function runModelSiteTests() {
 
   await check('Add from link: every ModelLinks.* handler in public/js/model-links.js exists, app.js opens it only through window.ModelLinks, and the settings form never holds a token', () => {
     const src = fs.readFileSync(path.join(ROOT_DIR, 'public/js/model-links.js'), 'utf8');
-    const sandbox = { window: {}, document: {}, API: {}, App: {}, console };
+    // UI.secretReveal draws the master admin's Show token button (components.js).
+    const sandbox = { window: {}, document: {}, API: {}, App: {}, UI: { secretReveal: () => '<button class="secret-reveal-btn">Show token</button>' }, console };
     vm.createContext(sandbox);
     vm.runInContext(src, sandbox);
     const ML = sandbox.window.ModelLinks;
@@ -4902,6 +4903,7 @@ async function runModelSiteTests() {
     assert(form.includes('https://www.thingiverse.com/apps/create') && /license/i.test(form), 'The settings form lacks the note on where the token comes from and on licenses');
     const empty = ML.settingsForm({ thingiverse_enabled: false, thingiverse_token_set: false });
     assert(!empty.includes('Remove token') && empty.includes('No token is saved yet'), 'The settings form with no token is wrong');
+    assert(form.includes('Show token') && !empty.includes('Show token'), 'The Show token button belongs beside a saved token only');
   });
 
   await check('Add from link: Thingiverse\'s answer is mapped to name, plain-text description, creator, license, tags, pictures (main one first) and files, and odd fields are left out', () => {
@@ -7252,6 +7254,140 @@ async function runResetToStockTests() {
   }
 }
 
+// ─── SHOW A SAVED KEY (MASTER ADMIN ONLY) ───────────────────────────────────
+
+async function runSavedSecretTests() {
+  console.log('\n\x1b[1m[Secrets] Saved API keys, tokens and passwords: shown only to the master admin, with their password\x1b[0m');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-secrets-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  const register = (base, username, email) => fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, email, password: 'Password123!' }) });
+  const SECRETS = {
+    gemini: 'sk-gemini-secret-0123456789abcdef',
+    thingiverse: 'tv-secret-token-0123456789',
+    printer: 'moonraker-secret-key-0123',
+    smtp: 'smtp-secret-password-0123',
+    oidc: 'oidc-secret-client-0123'
+  };
+  const server = await startTestServer({ dataDir, libDir });
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const base = server.baseUrl;
+    assert([200, 201].includes((await register(base, 'sk_master', 'skmaster@test.local')).status), 'Registering the master admin failed');
+    const master = await loginSession(base, 'sk_master', 'Password123!');
+    const api = (endpoint, opts) => sessionFetch(base, master, endpoint, opts);
+    await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+    await register(base, 'sk_second_admin', 'skadmin@test.local');
+    await register(base, 'sk_uploader', 'skup@test.local');
+    const users = (await api('/api/users')).data;
+    const secondId = users.find(u => u.username === 'sk_second_admin').id;
+    assert((await api(`/api/users/${secondId}/role`, { method: 'PUT', body: { role: 'admin' } })).status === 200, 'Making a second admin failed');
+    const secondAdmin = await loginSession(base, 'sk_second_admin', 'Password123!');
+    const uploader = await loginSession(base, 'sk_uploader', 'Password123!');
+
+    // One of each kind of saved secret.
+    assert((await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: SECRETS.gemini } } } })).status === 200, 'Saving the AI key failed');
+    assert((await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: SECRETS.thingiverse } })).status === 200, 'Saving the Thingiverse token failed');
+    const printers = [
+      { id: 'p1', name: 'Keyed Printer', url: 'http://127.0.0.1:9', api_key: SECRETS.printer },
+      { id: 'p2', name: 'Plain Printer', url: 'http://127.0.0.1:10', api_key: '' }
+    ];
+    assert((await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(printers), oidc_client_secret: SECRETS.oidc } })).status === 200, 'Saving the printers failed');
+    assert((await api('/api/settings/smtp', { method: 'POST', body: { smtp_pass: SECRETS.smtp } })).status === 200, 'Saving the SMTP password failed');
+    const reveal = (session, body) => sessionFetch(base, session, '/api/system/secrets/reveal', { method: 'POST', body });
+    const savedPrinters = async () => JSON.parse((await api('/api/settings/system')).data.printers || '[]');
+
+    await check('Secrets: the Settings answers never hold a saved key, token or password', async () => {
+      const answers = await Promise.all(['/api/settings/system', '/api/settings/smtp', '/api/ai/settings', '/api/model-sites/settings'].map(e => api(e)));
+      const text = JSON.stringify(answers.map(a => a.data));
+      for (const [what, value] of Object.entries(SECRETS)) assert(!text.includes(value), `The ${what} secret was sent to the browser`);
+      const list = await savedPrinters();
+      assert(list.find(p => p.id === 'p1').has_api_key === true && !('api_key' in list.find(p => p.id === 'p1')), `The keyed printer should say has_api_key only: ${JSON.stringify(list)}`);
+      assert(!list.find(p => p.id === 'p2').has_api_key, 'The printer without a key should not say it has one');
+    });
+
+    await check('Secrets: only the master admin can show a saved key, and only with their password', async () => {
+      let r = await fetch(`${base}/api/system/secrets/reveal`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: 'smtp', password: 'Password123!' }) });
+      assert(r.status === 401, `A guest should be turned away, got ${r.status}`);
+      r = await reveal(uploader, { secret: 'smtp', password: 'Password123!' });
+      assert(r.status === 403 && !JSON.stringify(r.data).includes(SECRETS.smtp), `An uploader should be turned away, got ${r.status}`);
+      // Another admin is turned away even with the master admin's password.
+      r = await reveal(secondAdmin, { secret: 'smtp', password: 'Password123!' });
+      assert(r.status === 403 && /master admin/.test(r.data.error) && !JSON.stringify(r.data).includes(SECRETS.smtp), `Another admin should be turned away: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await reveal(master, { secret: 'smtp' });
+      assert(r.status === 400 && !r.data.value, `No password should be asked for: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await reveal(master, { secret: 'smtp', password: 'NotThePassword1' });
+      assert(r.status === 403 && r.data.error === 'That password is not right' && !r.data.value, `A wrong password should show nothing: ${r.status} ${JSON.stringify(r.data)}`);
+    });
+
+    await check('Secrets: with the right password the master admin sees each saved key, and the browser is told not to keep it', async () => {
+      const want = { 'ai:gemini': SECRETS.gemini, thingiverse: SECRETS.thingiverse, 'printer:p1': SECRETS.printer, smtp: SECRETS.smtp, oidc: SECRETS.oidc };
+      for (const [secret, value] of Object.entries(want)) {
+        const r = await reveal(master, { secret, password: 'Password123!' });
+        assert(r.status === 200 && r.data.value === value, `${secret}: expected the saved value, got ${r.status} ${JSON.stringify(r.data && r.data.error)}`);
+        assert(/no-store/.test(r.headers.get('cache-control') || ''), `${secret}: the answer should not be cached`);
+      }
+      for (const secret of ['printer:p2', 'ai:groq', 'ai:ollama', 'printer:nope', 'jwt_secret', '']) {
+        const r = await reveal(master, { secret, password: 'Password123!' });
+        assert(r.status === 404 && !r.data.value, `${secret || '(empty)'}: nothing should be shown, got ${r.status} ${JSON.stringify(r.data)}`);
+      }
+    });
+
+    await check('Secrets: a printer saved from the page keeps its key, a new key replaces it and an empty one removes it', async () => {
+      const show = async id => (await reveal(master, { secret: `printer:${id}`, password: 'Password123!' })).data.value;
+      // The page sends back what it got: has_api_key, no key.
+      let list = await savedPrinters();
+      list = list.map(p => (p.id === 'p1' ? { ...p, name: 'Renamed Printer' } : p));
+      await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(list) } });
+      assert(await show('p1') === SECRETS.printer, 'The key should be kept when the page sends the printer without it');
+      assert((await savedPrinters()).find(p => p.id === 'p1').name === 'Renamed Printer', 'The rename should be saved');
+      list = (await savedPrinters()).map(p => (p.id === 'p1' ? { ...p, api_key: 'moonraker-new-key-4567' } : p));
+      await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(list) } });
+      assert(await show('p1') === 'moonraker-new-key-4567', 'A new key should replace the saved one');
+      list = (await savedPrinters()).map(p => (p.id === 'p1' ? { ...p, api_key: '' } : p));
+      await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(list) } });
+      assert(!(await savedPrinters()).find(p => p.id === 'p1').has_api_key, 'An empty key should remove the saved one');
+      // Deleting one printer from the page keeps the other's key.
+      list = (await savedPrinters()).map(p => (p.id === 'p2' ? { ...p, api_key: 'second-printer-key-890' } : p));
+      await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(list) } });
+      await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify((await savedPrinters()).filter(p => p.id !== 'p1')) } });
+      assert(await show('p2') === 'second-printer-key-890', 'Deleting another printer should keep this key');
+      assert((await savedPrinters()).every(p => !('api_key' in p)), 'The page should never get a printer\'s key');
+    });
+
+    await check('Secrets: no saved key, token or password is written to the logs', async () => {
+      await new Promise(r => setTimeout(r, 300));
+      const logs = server.logs() + JSON.stringify((await api('/api/system/logs')).data || '');
+      for (const [what, value] of Object.entries(SECRETS)) assert(!logs.includes(value), `The ${what} secret is in the logs`);
+      assert(!logs.includes('moonraker-new-key-4567') && !logs.includes('second-printer-key-890'), 'A printer key is in the logs');
+      assert(/showed the saved SMTP password/.test(server.logs()), 'Showing a key should be noted in the server log (without the key)');
+    });
+
+    await check('Secrets: the Show buttons are drawn for the master admin only', () => {
+      const code = ['components.js', 'ai-tags.js', 'model-links.js'].map(f => fs.readFileSync(path.join(ROOT_DIR, 'public/js', f), 'utf8')).join('\n');
+      for (const secret of ["`ai:${p.id}`", "'thingiverse'", "`printer:${e.id}`", "'smtp'", "'oidc'"]) {
+        assert(code.includes(`secretReveal(${secret}`), `No Show button for ${secret}`);
+      }
+      const ctx = vm.createContext({ console });
+      vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8')}\nthis.UI = UI;`, ctx);
+      const UI = ctx.UI;
+      ctx.App = { currentUser: { id: 1, role: 'admin' } };
+      assert(/secret-reveal-btn/.test(UI.secretReveal('smtp', 'password')) && /Show password/.test(UI.secretReveal('smtp', 'password')), 'The master admin should get a Show button');
+      ctx.App = { currentUser: { id: 2, role: 'admin' } };
+      assert(UI.secretReveal('smtp', 'password') === '', 'Another admin should get no Show button');
+      ctx.App = { currentUser: null };
+      assert(UI.secretReveal('smtp', 'password') === '', 'A guest should get no Show button');
+    });
+  } catch (e) {
+    fail('Secrets: server tests', e);
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 (async () => {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
@@ -7263,6 +7399,7 @@ async function runResetToStockTests() {
   await runAiTests();
   await runBackupTests();
   await runResetToStockTests();
+  await runSavedSecretTests();
   await runE2ETests();
   await runModelSiteTests();
   await runUpdateScriptTests();

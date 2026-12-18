@@ -121,6 +121,30 @@ test('an uploader can only change the models their account added, and admins can
   await expect(uploader.locator('.detail-actions').getByRole('button', { name: 'Edit' })).toBeVisible();
   expect((await api(uploader, 'POST', '/api/browse/bulk-category', { paths: [adminPath], category_id: otherCategoryId })).status).toBe(200);
 
+  // Saved keys: only the master admin gets the Show button. The admin saves an AI key
+  // and makes the uploader an admin too; that admin sees the key is saved, but gets no
+  // Show button, and the server turns them away even with their own right password.
+  const sharedKey = 'AIza_e2e_FAKE_other_admin_key_0000';
+  expect((await api(page, 'PUT', '/api/ai/settings', { providers: { gemini: { api_key: sharedKey } } })).status).toBe(200);
+  try {
+    expect((await api(page, 'PUT', `/api/users/${uploaderId}/role`, { role: 'admin' })).status).toBe(200);
+    // A reload reads the new role from the server, then Settings opens as an admin.
+    await uploader.reload();
+    await expect(uploader.locator('.detail-title')).toHaveText('E2E Lock Admin Model');
+    await uploader.goto('/#/settings?tab=ai');
+    const geminiState = uploader.locator('#ai-provider-list .ai-provider-row[data-provider="gemini"] .ai-key-state');
+    await expect(geminiState).toContainText('Saved key:');
+    await expect(geminiState.getByRole('button', { name: 'Remove key' })).toBeVisible();
+    await expect(uploader.locator('.secret-reveal-btn')).toHaveCount(0);
+    const refused = await api(uploader, 'POST', '/api/system/secrets/reveal', { secret: 'ai:gemini', password: UPLOADER.password });
+    expect(refused.status).toBe(403);
+    expect(JSON.stringify(refused.body)).not.toContain(sharedKey);
+    expect(await uploader.content()).not.toContain(sharedKey);
+  } finally {
+    await api(page, 'PUT', `/api/users/${uploaderId}/role`, { role: 'uploader' });
+    await api(page, 'PUT', '/api/ai/settings', { providers: { gemini: { remove_key: true } } });
+  }
+
   expectNoBrowserErrors(uploader);
   await uploaderContext.close();
 

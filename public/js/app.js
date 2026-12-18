@@ -2147,6 +2147,76 @@ const App = {
       .catch(err => { const el = document.getElementById('backup-storage-info'); if (el) el.innerHTML = UI.storageInfo({ error: err.message || 'unknown error' }); });
   },
 
+  // ─── Show a saved key (master admin only) ──────────────────────────────
+  // The Show button beside a saved API key, token or password (UI.secretReveal) asks
+  // for the master admin's password in place, then shows the key in a read-only box
+  // with Copy and Hide. Nothing here has a name, so it is never sent with the form
+  // around it, and the key is only in the page until Hide or the next redraw.
+
+  startSecretReveal(button) {
+    const box = button && button.closest('.secret-reveal');
+    if (!box) return;
+    const what = box.dataset.what || 'key';
+    box.innerHTML = `<span class="secret-reveal-ask">
+        <input type="password" class="form-input secret-reveal-password" autocomplete="current-password" placeholder="Your password" aria-label="Your password, to show the saved ${UI.esc(what)}">
+        <button type="button" class="btn btn-secondary btn-xs secret-reveal-confirm">Show</button>
+        <button type="button" class="btn btn-ghost btn-xs secret-reveal-cancel">Cancel</button>
+      </span>`;
+    const input = box.querySelector('.secret-reveal-password');
+    // Enter shows the key instead of sending the settings form around it; Escape cancels
+    // instead of closing the dialog the printer form is in.
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); this.confirmSecretReveal(box); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.hideSecret(box); }
+    });
+    box.querySelector('.secret-reveal-confirm').addEventListener('click', () => this.confirmSecretReveal(box));
+    box.querySelector('.secret-reveal-cancel').addEventListener('click', () => this.hideSecret(box));
+    input.focus();
+  },
+
+  async confirmSecretReveal(box) {
+    const input = box.querySelector('.secret-reveal-password');
+    const button = box.querySelector('.secret-reveal-confirm');
+    if (!input || (button && button.disabled)) return;
+    const what = box.dataset.what || 'key';
+    if (!input.value) {
+      input.focus();
+      return this.toast(`Enter your password to show the saved ${what}`, 'error');
+    }
+    if (button) button.disabled = true;
+    try {
+      const res = await API.revealSecret(box.dataset.secret, input.value);
+      this.showSecret(box, res && typeof res.value === 'string' ? res.value : '');
+    } catch (err) {
+      this.toast(err.message || `The saved ${what} could not be shown`, 'error');
+      if (!box.isConnected) return;
+      input.value = '';
+      if (button) button.disabled = false;
+      input.focus();
+    }
+  },
+
+  showSecret(box, value) {
+    if (!box.isConnected) return;
+    const what = box.dataset.what || 'key';
+    box.innerHTML = `<span class="secret-reveal-shown">
+        <input type="text" class="form-input secret-reveal-value" readonly spellcheck="false" autocomplete="off" aria-label="The saved ${UI.esc(what)}">
+        <button type="button" class="btn btn-secondary btn-xs secret-reveal-copy">Copy</button>
+        <button type="button" class="btn btn-ghost btn-xs secret-reveal-hide">Hide</button>
+      </span>`;
+    const field = box.querySelector('.secret-reveal-value');
+    field.value = value;
+    box.querySelector('.secret-reveal-copy').addEventListener('click', () => this.copyToClipboard(field.value, `Copied the saved ${what}`));
+    box.querySelector('.secret-reveal-hide').addEventListener('click', () => this.hideSecret(box));
+    field.focus();
+    field.select();
+  },
+
+  hideSecret(box) {
+    if (!box.isConnected) return;
+    box.innerHTML = UI.secretRevealButton(box.dataset.what || 'key');
+  },
+
   /** Opens the reset to stock dialog (master admin only; the server checks too). */
   openResetToStock() {
     if (!this.currentUser || this.currentUser.id !== 1) return;

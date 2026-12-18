@@ -123,7 +123,7 @@ const ModelLinks = {
             <input type="password" name="thingiverse_token" id="thingiverse-token" class="form-input" style="width:100%" autocomplete="off" spellcheck="false"
               placeholder="${s.thingiverse_token_set ? '•••••••• (saved, paste a new one to replace it)' : 'Paste the App Token here'}">
             <span id="thingiverse-token-state" style="${note}">${s.thingiverse_token_set
-              ? 'A token is saved. It stays on this server and is never shown again.'
+              ? `A token is saved. It stays on this server and is only shown to the master admin. ${UI.secretReveal('thingiverse', 'token')}`
               : 'No token is saved yet.'}</span>
             <span style="${note}">
               Get one by creating a free app at
