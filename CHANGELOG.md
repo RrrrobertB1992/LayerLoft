@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.2 (December 18, 2026): Logins that work no longer count toward the login limit
+
+- **Logins that work no longer count toward the login limit ([#174](https://github.com/RrrrobertB1992/LayerLoft/pull/174), fixes [#173](https://github.com/RrrrobertB1992/LayerLoft/issues/173)):** logging in is limited to 5 tries in 15 minutes from one address, and logins that worked counted too, so signing in a sixth time (from the phone and the computer behind the same router, or logging out and in again) was turned away with "Too many login attempts". Now only refused logins count (a wrong user name or password), so you can log in as often as you like, and the 6th wrong password in 15 minutes still locks the address. A good login doesn't wipe the wrong ones before it, so one working account can't be used to keep guessing at another.
+- **Blocked IP Addresses list and Unblock fixed (same PR):** in Settings > Security, a locked address only showed up after it had been turned away 3 more times, and **Unblock** only took it off the list, so it stayed locked until the 15 minutes were up. Now the address shows as soon as it is locked, with its number of refused logins and when the lock ends, and Unblock lets it log in again straight away.
+
 ### 4.6.1 (December 18, 2026): Categories: a clearer color picker
 
 - **Categories: a clearer color picker ([#167](https://github.com/RrrrobertB1992/LayerLoft/pull/167)):** a category's color is now chosen in LayerLoft's own picker instead of the browser's. It shows 18 preset colors; the chosen one gets a ring around it and a check mark that is dark or light to stand out on that color (before, the white check mark blended into most colors). A **Custom color** button above the presets swaps them for **Hue**, **Saturation** and **Lightness** sliders and a **Hex code** box, set to the color that was chosen; the button then reads **Preset colors** to go back. The top of the picker shows the chosen color with its name and code. A category whose color isn't a preset opens with Custom color already showing. In the **Add** box, the color button opens the same picker under the box. It works with the keyboard (arrow keys move along the presets) and on a phone, in every theme.
