@@ -1210,7 +1210,7 @@ async function runStaticAndUiChecks() {
       assert(tag, `${c.name}: the card has no 3D preview target`);
       const attr = name => { const m = tag.match(new RegExp(`${name}="([^"]*)"`)); return m ? m[1] : undefined; };
       if (c.stl_file_type) assert(attr('data-file-type') === c.stl_file_type, `${c.name}: expected data-file-type="${c.stl_file_type}" on the card, got ${attr('data-file-type')}`);
-      return { want: c.want, name: c.name, classList: { remove: () => {} }, dataset: { stlUrl: attr('data-stl-url'), fileType: attr('data-file-type') } };
+      return { want: c.want, name: c.name, isConnected: true, classList: { remove: () => {} }, dataset: { stlUrl: attr('data-stl-url'), fileType: attr('data-file-type') } };
     });
 
     const used = [];

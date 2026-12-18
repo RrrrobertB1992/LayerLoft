@@ -4,6 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.3 (December 18, 2026): A model page that loads late no longer covers the next page, and two flaky browser tests fixed
+
+- **A model page that loads late no longer covers the page opened after it ([#177](https://github.com/RrrrobertB1992/LayerLoft/pull/177), fixes [#142](https://github.com/RrrrobertB1992/LayerLoft/issues/142)):** when you left a model page while it was still loading (for example right after saving an Edit), it finished anyway and drew itself over the next page, so the Models page showed the model again with none of its own buttons. A model page, the Collections page, a collection's page and a shared model's page now draw nothing once another page is open. This was the browser test that sometimes waited a whole minute for the Folders View button.
+- **The 3D viewer stops when you leave a model page (same PR):** it kept drawing the model in the background for as long as the tab was open, using the computer's or phone's graphics for nothing. It now stops and frees its graphics memory as soon as its page or dialog is gone. A model page you left before its viewer started no longer saves a card picture, and the Models page no longer draws and saves the same card picture twice when its cards are drawn again while the pictures are still being made.
+- **Settings browser test steadied (same PR, fixes [#156](https://github.com/RrrrobertB1992/LayerLoft/issues/156)):** LayerLoft scrolls smoothly, so the test that scrolled to the bottom of Backup & Data Protection sometimes read the page's place before it had moved. The tests now scroll at once and check again until the page has moved.
+- **PRs get labels (same PR):** AGENTS.md now says every pull request gets a `bug` or `enhancement` label and its `area: ...` label, like issues.
+
 ### 4.6.2 (December 18, 2026): Logins that work no longer count toward the login limit
 
 - **Logins that work no longer count toward the login limit ([#174](https://github.com/RrrrobertB1992/LayerLoft/pull/174), fixes [#173](https://github.com/RrrrobertB1992/LayerLoft/issues/173)):** logging in is limited to 5 tries in 15 minutes from one address, and logins that worked counted too, so signing in a sixth time (from the phone and the computer behind the same router, or logging out and in again) was turned away with "Too many login attempts". Now only refused logins count (a wrong user name or password), so you can log in as often as you like, and the 6th wrong password in 15 minutes still locks the address. A good login doesn't wipe the wrong ones before it, so one working account can't be used to keep guessing at another.
