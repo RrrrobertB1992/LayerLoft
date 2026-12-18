@@ -3347,6 +3347,27 @@ async function runHashLibraryTests() {
       assert(dl.status === 200 && (await dl.text()) === makeStl('dragon', 14), 'File from the folder view is not served');
     });
 
+    await check('Folders: a file card inside a model\'s folder gets its picture from the store, like the model folder (#185)', async () => {
+      const imported = await importFiles([['folder-picture.3mf', make3mf('folder-picture')]], { name: 'Folder Picture' });
+      assert(imported.data.status === 'imported', JSON.stringify(imported.data));
+      const modelId = imported.data.model_id;
+      const top = await browse();
+      let folder = null;
+      for (const c of top.data.folders) {
+        const cat = await browse(c.path);
+        folder = (cat.data.folders || []).find(f => f.model_id === modelId);
+        if (folder) break;
+      }
+      assert(folder && folder.thumbnails.length === 1 && folder.thumbnails[0].startsWith('/store-files/'), `Model folder picture wrong: ${JSON.stringify(folder)}`);
+      const inside = await browse(folder.path);
+      const file = inside.data.files.find(f => f.name === 'folder-picture.3mf');
+      assert(file && file.thumbnailUrl, `The 3MF should have a picture: ${JSON.stringify(inside.data.files)}`);
+      assert(file.thumbnailUrl === folder.thumbnails[0], `File card picture ${file.thumbnailUrl} should be the store's ${folder.thumbnails[0]}`);
+      const pic = await fetch(base + file.thumbnailUrl, { headers: { Cookie: session.cookie } });
+      assert(pic.status === 200, `The file card's picture is not served: ${pic.status}`);
+      await api(`/api/models/${modelId}?deleteDisk=true`, { method: 'DELETE' });
+    });
+
     await check('Folders: model and category folders carry size, dates, prints and creator for sorting', async () => {
       const top = await browse();
       const mini = top.data.folders.find(f => f.name === 'Miniatures & Figures');
