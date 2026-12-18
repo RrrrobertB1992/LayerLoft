@@ -1,6 +1,6 @@
 // The saved API keys, tokens and passwords that Settings shows only as dots, and
-// how the master admin reads one back (POST /api/system/secrets/reveal). Nothing
-// here sends a secret anywhere: the route checks the master admin and their
+// how the Owner reads one back (POST /api/system/secrets/reveal). Nothing
+// here sends a secret anywhere: the route checks the Owner and their
 // password first, and only then asks for the one secret named.
 //
 // A secret is named by a short id:

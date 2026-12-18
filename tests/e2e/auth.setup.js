@@ -27,14 +27,14 @@ test('register the first account, which becomes admin, and log in', async ({ pag
   await dialog.locator('input[name="password"]').fill('WrongPass999');
   await dialog.getByRole('button', { name: 'Login' }).click();
   await expect(toasts(page).locator('.toast.error')).toBeVisible();
-  await expect(page.locator('#sidebar-user-role')).not.toHaveText(/admin/i);
+  await expect(page.locator('#sidebar-user-role')).not.toHaveText('Owner');
 
-  // The right one logs in, as admin.
+  // The right one logs in, as the Owner (the first account).
   await dialog.locator('input[name="password"]').fill(ADMIN.password);
   await dialog.getByRole('button', { name: 'Login' }).click();
   await expect(toasts(page)).toContainText(`Welcome back, ${ADMIN.username}`);
   await expect(page.locator('#sidebar-username')).toHaveText(ADMIN.username);
-  await expect(page.locator('#sidebar-user-role')).toHaveText(/admin/i);
+  await expect(page.locator('#sidebar-user-role')).toHaveText('Owner');
   await expect(page.locator('#nav-settings')).toBeVisible();
 
   expectNoBrowserErrors(page);

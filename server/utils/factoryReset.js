@@ -1,5 +1,5 @@
-// Reset to stock: takes LayerLoft back to a new install, keeping only the master
-// admin (user id 1). Only what LayerLoft manages itself is removed: the database,
+// Reset to stock: takes LayerLoft back to a new install, keeping only the Owner
+// (the first account). Only what LayerLoft manages itself is removed: the database,
 // the store, the uploads folder and the Thingiverse settings file in the data folder,
 // and, when asked, LayerLoft's own backups. Your own folders (the Import Folder's
 // sources and the old library folder) are never touched, and neither are the sorting
@@ -11,7 +11,6 @@ const path = require('path');
 const db = require('../database');
 const config = require('../config');
 
-const MASTER_ADMIN_ID = 1;
 // What the person types in the dialog, checked again here.
 const CONFIRM_WORD = 'RESET';
 
@@ -107,8 +106,8 @@ async function resetToStock({ deleteBackups = false } = {}) {
 async function runReset({ deleteBackups }) {
   checkNothingRunning();
 
-  const master = db.get('SELECT * FROM users WHERE id = ?', [MASTER_ADMIN_ID]);
-  if (!master) throw Object.assign(new Error('There is no master admin account (user ID 1) to keep.'), { status: 500 });
+  const owner = db.get("SELECT * FROM users WHERE role = 'owner' ORDER BY id LIMIT 1");
+  if (!owner) throw Object.assign(new Error('There is no Owner account to keep.'), { status: 500 });
 
   const backups = require('./backups');
   // Read where the backups are before the settings are reset.
@@ -129,11 +128,11 @@ async function runReset({ deleteBackups }) {
 
   const modelsRemoved = (db.get('SELECT COUNT(*) AS c FROM models') || {}).c || 0;
 
-  // 1. The database: a new, empty one, as a new install makes, with only the master
-  //    admin. Its username, email and password stay; a password reset link it had
+  // 1. The database: a new, empty one, as a new install makes, with only the Owner.
+  //    Its username, email and password stay; a password reset link it had
   //    stops working, and the new database has a new login secret, so every login
   //    and API key made before the reset stops working too.
-  const keepUser = { ...master, role: 'admin', password_reset_token: null, password_reset_expires: null };
+  const keepUser = { ...owner, role: 'owner', password_reset_token: null, password_reset_expires: null };
   await db.resetDatabase(keepUser);
   if (keptBackupFolder) {
     // The backups stay, so LayerLoft keeps looking for them where they are.
@@ -178,4 +177,4 @@ async function runReset({ deleteBackups }) {
   return { modelsRemoved, storeEntriesRemoved, uploadsRemoved, backupsRemoved, errors };
 }
 
-module.exports = { resetToStock, MASTER_ADMIN_ID, CONFIRM_WORD, checkClearable, databaseSafetyCopies };
+module.exports = { resetToStock, CONFIRM_WORD, checkClearable, databaseSafetyCopies };

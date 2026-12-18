@@ -4,6 +4,7 @@
 // tags for new uploads" on, when a new model has its picture), and only when an
 // admin has turned a provider on. Suggestions are kept for the model's page; a tag
 // or category is only given to the model when someone accepts it here.
+const { isAdmin } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 
@@ -117,7 +118,7 @@ router.post('/models/:id/suggestions/accept', authenticate, (req, res) => {
       let cat = get('SELECT id, name FROM categories WHERE lower(name) = lower(?)', [name]);
       if (!cat) {
         // Only an admin adds categories, as in Settings.
-        if (req.user.role !== 'admin') return res.status(403).json({ error: `Only an admin can add the new category "${name}".` });
+        if (!isAdmin(req.user)) return res.status(403).json({ error: `Only an admin can add the new category "${name}".` });
         run('INSERT INTO categories (name) VALUES (?)', [name]);
         cat = get('SELECT id, name FROM categories WHERE name = ?', [name]);
       }

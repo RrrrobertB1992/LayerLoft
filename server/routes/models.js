@@ -1,3 +1,4 @@
+const { isAdmin } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const path = require('path');
@@ -47,7 +48,7 @@ router.get('/', (req, res) => {
     // A private collection's models are listed only for its owner and admins, as its page is.
     if (req.query.project_id) {
       const collection = get('SELECT visibility, user_id FROM projects WHERE id=?', [Number(req.query.project_id)]);
-      if (collection && collection.visibility === 'private' && !(req.user && (req.user.role === 'admin' || collection.user_id === req.user.id))) {
+      if (collection && collection.visibility === 'private' && !(req.user && (isAdmin(req.user) || collection.user_id === req.user.id))) {
         return res.status(403).json({ error: 'Forbidden: Private project' });
       }
     }
@@ -96,7 +97,7 @@ router.get('/', (req, res) => {
 
       // Someone else's private collections are left out, as on the model page.
       const allProjects = all(`SELECT pm.model_id, p.id, p.name, p.visibility, p.user_id FROM projects p JOIN project_models pm ON pm.project_id=p.id WHERE pm.model_id IN (${placeholders})`, modelIds)
-        .filter(p => p.visibility === 'public' || (req.user && (req.user.role === 'admin' || p.user_id === req.user.id)));
+        .filter(p => p.visibility === 'public' || (req.user && (isAdmin(req.user) || p.user_id === req.user.id)));
       allProjects.forEach(p => {
         if (!projectsByModel[p.model_id]) projectsByModel[p.model_id] = [];
         projectsByModel[p.model_id].push({ id: p.id, name: p.name, visibility: p.visibility });
@@ -193,7 +194,7 @@ router.get('/:id', (req, res) => {
     const privateProjects = all('SELECT p.id, p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="private"', [id]);
     const publicProjects = all('SELECT p.id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="public"', [id]);
     if (privateProjects.length > 0 && publicProjects.length === 0) {
-      if (!req.user || (req.user.role !== 'admin' && !privateProjects.some(p => p.user_id === req.user.id) && model.user_id !== req.user.id)) {
+      if (!req.user || (!isAdmin(req.user) && !privateProjects.some(p => p.user_id === req.user.id) && model.user_id !== req.user.id)) {
         return res.status(403).json({ error: 'Access denied to private model' });
       }
     }
@@ -218,7 +219,7 @@ router.get('/:id', (req, res) => {
     model.prints = all('SELECT ph.*,mat.name as material_name, u.username as printer_name FROM print_history ph LEFT JOIN materials mat ON ph.material_id=mat.id LEFT JOIN users u ON ph.user_id=u.id WHERE ph.model_id=? ORDER BY ph.printed_at DESC', [model.id]);
     model.tags = all('SELECT t.id,t.name FROM tags t JOIN model_tags mt ON mt.tag_id=t.id WHERE mt.model_id=?', [model.id]);
     model.projects = all('SELECT p.id, p.name, p.visibility, p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=?', [model.id])
-      .filter(p => p.visibility === 'public' || (req.user && (req.user.role === 'admin' || p.user_id === req.user.id)));
+      .filter(p => p.visibility === 'public' || (req.user && (isAdmin(req.user) || p.user_id === req.user.id)));
     model.has_printed = model.prints.length > 0;
     
     // Versions (Issue #87)
@@ -266,7 +267,7 @@ router.get('/:id/download', (req, res) => {
       const privateProjects = all('SELECT p.id, p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="private"', [id]);
       const publicProjects = all('SELECT p.id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="public"', [id]);
       if (privateProjects.length > 0 && publicProjects.length === 0) {
-        if (!req.user || (req.user.role !== 'admin' && !privateProjects.some(p => p.user_id === req.user.id) && model.user_id !== req.user.id)) {
+        if (!req.user || (!isAdmin(req.user) && !privateProjects.some(p => p.user_id === req.user.id) && model.user_id !== req.user.id)) {
           return res.status(403).json({ error: 'Access denied to private model' });
         }
       }
@@ -966,10 +967,10 @@ router.put('/:id/projects', authenticate, (req, res) => {
 
     // Only the collections this user may change are touched: the model stays in
     // other people's collections (which they may not even see), and is not added to them.
-    const isAdmin = req.user.role === 'admin';
+    const userIsAdmin = isAdmin(req.user);
     const mayChange = pid => {
       const p = get('SELECT user_id FROM projects WHERE id=?', [Number(pid)]);
-      return !!p && (isAdmin || p.user_id === req.user.id);
+      return !!p && (userIsAdmin || p.user_id === req.user.id);
     };
     const current = all('SELECT project_id FROM project_models WHERE model_id=?', [modelId]).map(r => r.project_id);
     const wanted = new Set(project_ids.map(Number));

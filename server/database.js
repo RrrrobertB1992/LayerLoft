@@ -281,8 +281,12 @@ async function initDatabase({ fresh = false } = {}) {
 
   // ─── Startup maintenance (runs on every start, not a schema change) ─────
   try {
-    // Make the very first user (id 1) an admin to prevent lockout when roles are enforced
-    db.run("UPDATE users SET role = 'admin' WHERE id = 1 AND role != 'admin'");
+    // The first account is the Owner, with no limits, and is the only one. Before this
+    // the first account (ID 1) was the "master admin", an admin with a few extra rights;
+    // this turns it into the Owner on the first start. An Owner role found on any other
+    // account (from a database changed by hand) goes back to Admin.
+    db.run("UPDATE users SET role = 'admin' WHERE role = 'owner' AND id != (SELECT MIN(id) FROM users)");
+    db.run("UPDATE users SET role = 'owner' WHERE id = (SELECT MIN(id) FROM users) AND role != 'owner'");
 
     // Self-heal any orphaned rows created when sql.js db.export() reset PRAGMA foreign_keys (#74)
     db.run('DELETE FROM files WHERE model_id NOT IN (SELECT id FROM models)');
@@ -338,7 +342,7 @@ async function initDatabase({ fresh = false } = {}) {
 
 /**
  * Reset to stock: replaces the database with a new, empty one, as a new install
- * makes, holding only the user row given (the master admin, id 1). The new file is
+ * makes, holding only the user row given (the Owner). The new file is
  * written through a temporary file, so the database on disk is either the old one
  * or the new one, never half of each. If anything fails, the old database stays open
  * and on disk as it was. Returns nothing; throws on failure.

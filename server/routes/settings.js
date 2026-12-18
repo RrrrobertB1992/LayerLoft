@@ -1,3 +1,4 @@
+const { isAdmin, isOwner, ROLES_AN_ADMIN_CAN_GIVE } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const path = require('path');
@@ -85,7 +86,7 @@ router.get('/system/public-config', (req, res) => {
 // System & Storage page. Paths are the ones the server really uses (DATA_DIR,
 // STORE_PATH), so the page is right when they are set to other folders.
 router.get('/system/storage', authenticate, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { storeUsage } = require('../utils/store');
     let databaseBytes = 0;
@@ -111,7 +112,7 @@ router.get('/system/storage', authenticate, async (req, res) => {
 // the store live in the store folder with the model, so the store backup holds them.
 // The saved backups (#56) are made by the same function, so they are the same.
 router.get('/system/backup', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const zipBuffer = backups.buildBackupZip();
     const dateStr = new Date().toISOString().slice(0, 10);
@@ -145,7 +146,7 @@ async function restoreAndAnswer(req, res, buffer, mode, what) {
 }
 
 router.post('/system/restore', authenticate, restoreUpload.single('backup'), async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   if (!req.file || !req.file.buffer) {
     return res.status(400).json({ error: 'No backup file uploaded' });
   }
@@ -160,7 +161,7 @@ router.post('/system/restore', authenticate, restoreUpload.single('backup'), asy
 // or "Back Up Now", each with a readable copy of the organizing info (#54). Only
 // files with the names LayerLoft gives its backups are listed, sent or deleted.
 router.get('/system/backups', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     res.json({ settings: backups.scheduleSettings(), intervals: backups.INTERVAL_CHOICES, maxKeep: backups.MAX_KEEP, backups: backups.listBackups() });
   } catch (err) {
@@ -170,7 +171,7 @@ router.get('/system/backups', authenticate, (req, res) => {
 });
 
 router.put('/system/backups/settings', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   const body = req.body || {};
   const enabled = body.enabled === true || body.enabled === 'true';
   const hours = Number(body.hours);
@@ -198,7 +199,7 @@ router.put('/system/backups/settings', authenticate, (req, res) => {
 });
 
 router.post('/system/backups', authenticate, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const saved = await runBackupNow({ reason: 'manual' });
     logger.info('Backup', `Admin "${req.user.username}" saved a backup: ${saved.name}`);
@@ -209,14 +210,14 @@ router.post('/system/backups', authenticate, async (req, res) => {
 });
 
 router.get('/system/backups/:name', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   const file = backups.backupPath(req.params.name);
   if (!file) return res.status(404).json({ error: 'Backup not found' });
   res.download(file, path.basename(file));
 });
 
 router.post('/system/backups/:name/restore', authenticate, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   const name = String(req.params.name || '');
   const file = backups.BACKUP_RE.test(name) ? backups.backupPath(name) : null;
   if (!file) return res.status(404).json({ error: 'Backup not found' });
@@ -227,7 +228,7 @@ router.post('/system/backups/:name/restore', authenticate, async (req, res) => {
 });
 
 router.delete('/system/backups/:name', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   const name = String(req.params.name || '');
   try {
     if (!backups.deleteBackup(name)) return res.status(404).json({ error: 'Backup not found' });
@@ -239,13 +240,13 @@ router.delete('/system/backups/:name', authenticate, (req, res) => {
 });
 
 // ─── RESET TO STOCK ─────────────────────────────────────────────────────────
-// Takes LayerLoft back to a new install, keeping only the master admin (user ID 1).
-// Only the master admin may do it, with the word RESET and their own password, so a
+// Takes LayerLoft back to a new install, keeping only the Owner (the first account).
+// Only the Owner may do it, with the word RESET and their own password, so a
 // stolen login alone can't. Your own folders are never touched (server/utils/factoryReset.js).
 router.post('/system/reset-to-stock', authLimiter, authenticate, async (req, res) => {
   const factoryReset = require('../utils/factoryReset');
-  if (req.user.id !== factoryReset.MASTER_ADMIN_ID || req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Only the master admin can reset LayerLoft' });
+  if (!isOwner(req.user)) {
+    return res.status(403).json({ error: 'Only the Owner can reset LayerLoft' });
   }
   const { password, confirm } = req.body || {};
   if (String(confirm || '') !== factoryReset.CONFIRM_WORD) {
@@ -253,8 +254,8 @@ router.post('/system/reset-to-stock', authLimiter, authenticate, async (req, res
   }
   if (!password) return res.status(400).json({ error: 'Enter your password to reset LayerLoft' });
   try {
-    const master = get('SELECT password_hash FROM users WHERE id = ?', [factoryReset.MASTER_ADMIN_ID]);
-    if (!master || !(await bcrypt.compare(String(password), master.password_hash || ''))) {
+    const owner = get('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
+    if (!owner || !(await bcrypt.compare(String(password), owner.password_hash || ''))) {
       logger.warn('Reset', `A reset to stock was refused for "${req.user.username}": wrong password`);
       return res.status(403).json({ error: 'That password is not right' });
     }
@@ -277,27 +278,26 @@ router.post('/system/reset-to-stock', authLimiter, authenticate, async (req, res
 });
 
 // ─── SHOW A SAVED KEY ───────────────────────────────────────────────────────
-// Settings shows saved API keys, tokens and passwords only as dots. The master
-// admin (user ID 1) can read one back with the Show button beside it, after
+// Settings shows saved API keys, tokens and passwords only as dots. The Owner
+// (the first account) can read one back with the Show button beside it, after
 // typing their own password, so a stolen login alone can't. The secret is only
 // in this answer: it is never logged, and the browser is told not to keep it.
 router.post('/system/secrets/reveal', revealLimiter, authenticate, async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const { MASTER_ADMIN_ID } = require('../utils/factoryReset');
-  if (req.user.id !== MASTER_ADMIN_ID || req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Only the master admin can show saved keys' });
+  if (!isOwner(req.user)) {
+    return res.status(403).json({ error: 'Only the Owner can show saved keys' });
   }
   const { secret, password } = req.body || {};
   if (!password) return res.status(400).json({ error: 'Enter your password to show the saved key' });
   try {
-    const master = get('SELECT password_hash FROM users WHERE id = ?', [MASTER_ADMIN_ID]);
-    if (!master || !(await bcrypt.compare(String(password), master.password_hash || ''))) {
+    const owner = get('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
+    if (!owner || !(await bcrypt.compare(String(password), owner.password_hash || ''))) {
       logger.warn('Secrets', `Showing a saved key was refused for "${req.user.username}": wrong password`);
       return res.status(403).json({ error: 'That password is not right' });
     }
     const found = require('../utils/savedSecrets').readSecret(secret);
     if (!found) return res.status(404).json({ error: 'Nothing is saved there' });
-    logger.info('Secrets', `The master admin "${req.user.username}" showed the saved ${found.label}`);
+    logger.info('Secrets', `The Owner "${req.user.username}" showed the saved ${found.label}`);
     res.json({ secret: String(secret), label: found.label, value: found.value });
   } catch (err) {
     logger.error('Secrets', `Showing a saved key failed: ${err.message}`);
@@ -309,7 +309,7 @@ router.post('/system/secrets/reveal', revealLimiter, authenticate, async (req, r
 // The organizing info (categories, tags, materials, collections and each model's
 // info) as a readable JSON file. Only database info: model files are never changed.
 router.get('/system/info-export', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const body = Buffer.from(JSON.stringify(infoExport.buildInfoExport(), null, 2) + '\n');
     const filename = `layerloft-info-${new Date().toISOString().slice(0, 10)}.json`;
@@ -327,7 +327,7 @@ router.get('/system/info-export', authenticate, (req, res) => {
 // Without apply=true this only answers what the import would do. With it, a backup
 // of the database is saved in the backups folder first, then the info is imported.
 router.post('/system/info-import', authenticate, infoUpload.single('info'), (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   if (!req.file || !req.file.buffer) return res.status(400).json({ error: 'No info file uploaded' });
   const mode = req.body && req.body.mode ? String(req.body.mode) : 'merge';
   const apply = req.body && String(req.body.apply) === 'true';
@@ -365,7 +365,7 @@ router.post('/system/info-import', authenticate, infoUpload.single('info'), (req
 
 // ─── SYSTEM SETTINGS ────────────────────────────────────────────────────────
 router.get('/settings/system', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   // SMTP has its own route; the AI settings (with their API keys) have /api/ai/settings.
   const settings = all("SELECT * FROM system_settings WHERE key NOT LIKE 'smtp_%' AND substr(key, 1, 3) <> 'ai_'");
   const config = {};
@@ -384,7 +384,7 @@ router.get('/settings/system', authenticate, (req, res) => {
 });
 
 router.post('/settings/system', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const config = req.body;
     if (config.support_url !== undefined) {
@@ -463,12 +463,12 @@ router.get('/printers', (req, res) => {
 
 // ─── BLOCKED IPS ────────────────────────────────────────────────────────────
 router.get('/system/blocked-ips', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   res.json(getBlockedIPs());
 });
 
 router.post('/system/unblock-ip', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   const { ip } = req.body;
   if (!ip) return res.status(400).json({ error: 'IP address required' });
   unblockIP(ip);
@@ -477,7 +477,7 @@ router.post('/system/unblock-ip', authenticate, (req, res) => {
 
 // ─── DUPLICATES SCANNER ─────────────────────────────────────────────────────
 router.get('/system/duplicates', authenticate, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   const startTime = Date.now();
   try {
     logger.info('Duplicates', 'Starting scan for duplicate files...');
@@ -553,7 +553,7 @@ router.get('/system/duplicates', authenticate, async (req, res) => {
 
 // ─── SMTP SETTINGS ──────────────────────────────────────────────────────────
 router.get('/settings/smtp', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   const settings = all('SELECT * FROM system_settings WHERE key LIKE "smtp_%"');
   const config = {};
   settings.forEach(s => {
@@ -568,7 +568,7 @@ router.get('/settings/smtp', authenticate, (req, res) => {
 });
 
 router.post('/settings/smtp', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const config = req.body;
     for (const [key, value] of Object.entries(config)) {
@@ -585,7 +585,7 @@ router.post('/settings/smtp', authenticate, (req, res) => {
 });
 
 router.post('/settings/smtp/test', authenticate, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { email } = req.body;
     if (!email) return res.status(400).json({ error: 'Email is required' });
@@ -600,7 +600,7 @@ router.post('/settings/smtp/test', authenticate, async (req, res) => {
 
 // ─── USERS MANAGEMENT ───────────────────────────────────────────────────────
 router.get('/users', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     res.json(all('SELECT id, username, email, role FROM users ORDER BY username ASC'));
   } catch (e) {
@@ -610,12 +610,15 @@ router.get('/users', authenticate, (req, res) => {
 });
 
 router.put('/users/:id/role', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   const userId = parseInt(req.params.id, 10);
   const { role } = req.body;
   
-  if (userId === 1) return res.status(400).json({ error: 'Cannot change the role of the master admin (User ID 1)' });
-  if (!['admin', 'uploader', 'viewer'].includes(role)) return res.status(400).json({ error: 'Invalid role' });
+  // The Owner's role never changes, and nobody else can be made the Owner.
+  const target = get('SELECT role FROM users WHERE id = ?', [userId]);
+  if (!target) return res.status(404).json({ error: 'That account no longer exists' });
+  if (isOwner(target)) return res.status(400).json({ error: 'The Owner\'s role can\'t be changed' });
+  if (!ROLES_AN_ADMIN_CAN_GIVE.includes(role)) return res.status(400).json({ error: 'Invalid role' });
   
   try {
     run('UPDATE users SET role = ? WHERE id = ?', [role, userId]);
@@ -627,10 +630,10 @@ router.put('/users/:id/role', authenticate, (req, res) => {
 });
 
 router.delete('/users/:id', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   const userId = parseInt(req.params.id, 10);
   
-  if (userId === 1) return res.status(400).json({ error: 'Cannot delete the master admin (User ID 1)' });
+  if (isOwner(get('SELECT role FROM users WHERE id = ?', [userId]))) return res.status(400).json({ error: 'The Owner can\'t be deleted' });
   if (userId === req.user.id) return res.status(400).json({ error: 'Cannot delete yourself' });
   
   try {
@@ -725,7 +728,7 @@ router.get('/system/release-notes', (req, res) => {
 
 // ─── SYSTEM LOGS ────────────────────────────────────────────────────────────
 router.get('/system/logs', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     res.json(all('SELECT * FROM system_logs ORDER BY created_at DESC LIMIT 100'));
   } catch (e) {
@@ -734,7 +737,7 @@ router.get('/system/logs', authenticate, (req, res) => {
 });
 
 router.delete('/system/logs', authenticate, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     run('DELETE FROM system_logs');
     res.json({ success: true });
@@ -774,7 +777,7 @@ router.get('/stats', (req, res) => {
 
 // ─── OIDC SETTINGS TEST (Discussion #65) ──────────────────────────────────
 router.post('/settings/oidc/test', authenticate, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { issuer_url } = req.body;
     const url = issuer_url || get('SELECT value FROM system_settings WHERE key = "oidc_issuer_url"')?.value;
