@@ -92,6 +92,8 @@ test('Invite opens a pop-up, and without email set up it gives the link to send'
 test('the Owner adds, changes and deletes a role, and a deleted role\'s accounts become Viewers', async ({ page }) => {
   const NAME = 'E2E Print crew';
   const person = 'e2e-role-person';
+  // The api() helper reads the login from the page, so open one first.
+  await page.goto('/#/dashboard');
   const invite = await api(page, 'POST', '/api/auth/invite', { email: `${person}@example.test` });
   expect(invite.status).toBe(200);
   const reg = await api(page, 'POST', '/api/auth/register', { username: person, email: `${person}@example.test`, password: 'RolePerson123', invite_token: invite.body.token });
