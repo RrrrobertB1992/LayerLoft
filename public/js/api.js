@@ -286,10 +286,12 @@ const API = {
 
   getTags() { return this.request('/api/tags'); },
   createTag(data) { return this.request('/api/tags', { method: 'POST', body: JSON.stringify(data) }); },
+  updateTag(id, data) { return this.request(`/api/tags/${id}`, { method: 'PUT', body: JSON.stringify(data) }); },
   deleteTag(id) { return this.request(`/api/tags/${id}`, { method: 'DELETE' }); },
 
   getMaterials() { return this.request('/api/materials'); },
   createMaterial(data) { return this.request('/api/materials', { method: 'POST', body: JSON.stringify(data) }); },
+  updateMaterial(id, data) { return this.request(`/api/materials/${id}`, { method: 'PUT', body: JSON.stringify(data) }); },
   deleteMaterial(id) { return this.request(`/api/materials/${id}`, { method: 'DELETE' }); },
 
   // Projects / Collections

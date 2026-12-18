@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- ✏️ **Rename categories, tags and materials:** Settings > Categories, Tags and Materials have an **Edit** button on each row to rename it (and recolor a category); models keep it under the new name, and each row shows how many models use it.
 - 📌 **Settings menu stays in view:** on a long Settings tab the menu stays on screen and scrolls on its own, so every tab is a click away.
 - 🔑 **Show a saved key:** the master admin can show any saved API key, token or password in Settings (AI keys, the Thingiverse token, printer API keys, SMTP password, single sign-on secret) after typing their password. Other admins see only that a key is saved.
 - 🗂️ **Settings menu grouped:** the Settings tabs are sorted into six groups (Library, Appearance, Connections, Storage & Data, Accounts & Security, About), and on a phone the menu is one dropdown, so the open tab starts right under it.

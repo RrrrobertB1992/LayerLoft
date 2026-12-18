@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.5.0 (December 18, 2026): Categories, Tags and Materials: rename and edit in place
+
+- **Categories, Tags and Materials: rename and edit in place ([#164](https://github.com/RrrrobertB1992/LayerLoft/pull/164)):** each row in **Settings > Categories**, **Tags** and **Materials** now has an **Edit** button that opens a small window to rename it, and for a category to change its color. Models keep their tags and category under the new name, and the model info files in the store follow. Each row says how many models use it (for materials, how many logged prints), the tab header shows the count, and a long list gets a **Find** box. Adding with Enter or the **Add** button keeps your place and the cursor in the box, so you can add several in a row, and a name that's already taken says so, also when only its capital letters differ (before, "PLA" and "pla" could both be added). Deleting asks first and says how many models it touches; the models themselves stay. Materials that come with LayerLoft are marked **Built in** and can't be renamed or deleted. The Add box says "New category name" instead of "Add new categorie..." (fixes [#148](https://github.com/RrrrobertB1992/LayerLoft/issues/148)).
+
 ### 4.4.9 (December 18, 2026): Settings menu stays in view on long tabs
 
 - **Settings menu stays in view on long tabs ([#163](https://github.com/RrrrobertB1992/LayerLoft/pull/163)):** on a computer, the Settings menu was taller than the window, so on a long tab such as **User Interface** you had to scroll to the end of that tab to reach the lower menu items like **Security**. The menu now stays in view while the tab scrolls, and when it doesn't fit in the window it scrolls on its own. Opening a tab near the end of the menu, for example after a reload, scrolls the menu to show that tab. The phone dropdown is unchanged.

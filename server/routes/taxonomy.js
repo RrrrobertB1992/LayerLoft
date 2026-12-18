@@ -22,6 +22,8 @@ router.post('/categories', authenticate, (req, res) => {
   try {
     const { name, color } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    // Names differ only in capital letters count as the same name, as when renaming.
+    if (get('SELECT id FROM categories WHERE name=? COLLATE NOCASE', [name.trim()])) return res.status(409).json({ error: 'Already exists' });
     const r = run('INSERT INTO categories (name,color) VALUES (?,?)', [name.trim(), color || '#8b5cf6']);
     res.status(201).json(get('SELECT * FROM categories WHERE id=?', [r.lastId]));
   } catch (e) {
@@ -32,12 +34,19 @@ router.post('/categories', authenticate, (req, res) => {
 router.put('/categories/:id', authenticate, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
-    const { name, color } = req.body;
-    run('UPDATE categories SET name=COALESCE(?,name),color=COALESCE(?,color) WHERE id=?', [name ?? null, color ?? null, Number(req.params.id)]);
-    if (name) store.syncMetaForModels(store.storedModelIdsWhere('category', Number(req.params.id)));
-    res.json(get('SELECT * FROM categories WHERE id=?', [Number(req.params.id)]));
+    const id = Number(req.params.id);
+    if (!get('SELECT id FROM categories WHERE id=?', [id])) return res.status(404).json({ error: 'Not found' });
+    const name = req.body.name === undefined ? null : String(req.body.name ?? '').trim();
+    if (name === '') return res.status(400).json({ error: 'Name is required' });
+    const color = req.body.color ?? null;
+    if (name && get('SELECT id FROM categories WHERE name=? COLLATE NOCASE AND id<>?', [name, id])) {
+      return res.status(409).json({ error: 'A category with that name already exists' });
+    }
+    run('UPDATE categories SET name=COALESCE(?,name),color=COALESCE(?,color) WHERE id=?', [name, color, id]);
+    if (name) store.syncMetaForModels(store.storedModelIdsWhere('category', id));
+    res.json(get('SELECT * FROM categories WHERE id=?', [id]));
   } catch (e) {
-    res.status(500).json({ error: 'Failed' });
+    res.status(e.message?.includes('UNIQUE') ? 409 : 500).json({ error: e.message?.includes('UNIQUE') ? 'A category with that name already exists' : 'Failed' });
   }
 });
 
@@ -67,10 +76,31 @@ router.post('/tags', authenticate, (req, res) => {
   try {
     const { name } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    // Names differ only in capital letters count as the same name, as when renaming.
+    if (get('SELECT id FROM tags WHERE name=? COLLATE NOCASE', [name.trim()])) return res.status(409).json({ error: 'Already exists' });
     const r = run('INSERT INTO tags (name) VALUES (?)', [name.trim()]);
     res.status(201).json(get('SELECT * FROM tags WHERE id=?', [r.lastId]));
   } catch (e) {
     res.status(e.message?.includes('UNIQUE') ? 409 : 500).json({ error: e.message?.includes('UNIQUE') ? 'Already exists' : 'Failed' });
+  }
+});
+
+// Renames a tag. Every model with the tag keeps it, under the new name.
+router.put('/tags/:id', authenticate, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  try {
+    const id = Number(req.params.id);
+    if (!get('SELECT id FROM tags WHERE id=?', [id])) return res.status(404).json({ error: 'Not found' });
+    const name = String(req.body.name ?? '').trim();
+    if (!name) return res.status(400).json({ error: 'Name is required' });
+    if (get('SELECT id FROM tags WHERE name=? COLLATE NOCASE AND id<>?', [name, id])) {
+      return res.status(409).json({ error: 'A tag with that name already exists' });
+    }
+    run('UPDATE tags SET name=? WHERE id=?', [name, id]);
+    store.syncMetaForModels(store.storedModelIdsWhere('tag', id));
+    res.json(get('SELECT * FROM tags WHERE id=?', [id]));
+  } catch (e) {
+    res.status(e.message?.includes('UNIQUE') ? 409 : 500).json({ error: e.message?.includes('UNIQUE') ? 'A tag with that name already exists' : 'Failed' });
   }
 });
 
@@ -100,10 +130,31 @@ router.post('/materials', authenticate, (req, res) => {
   try {
     const { name } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    // Names differ only in capital letters count as the same name, as when renaming.
+    if (get('SELECT id FROM materials WHERE name=? COLLATE NOCASE', [name.trim()])) return res.status(409).json({ error: 'Already exists' });
     const r = run('INSERT INTO materials (name,is_preset) VALUES (?,0)', [name.trim()]);
     res.status(201).json(get('SELECT * FROM materials WHERE id=?', [r.lastId]));
   } catch (e) {
     res.status(e.message?.includes('UNIQUE') ? 409 : 500).json({ error: e.message?.includes('UNIQUE') ? 'Already exists' : 'Failed' });
+  }
+});
+
+// Renames a material you added. The materials that come with LayerLoft keep their names.
+router.put('/materials/:id', authenticate, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  try {
+    const m = get('SELECT * FROM materials WHERE id=?', [Number(req.params.id)]);
+    if (!m) return res.status(404).json({ error: 'Not found' });
+    if (m.is_preset) return res.status(403).json({ error: 'Materials that come with LayerLoft can\'t be renamed' });
+    const name = String(req.body.name ?? '').trim();
+    if (!name) return res.status(400).json({ error: 'Name is required' });
+    if (get('SELECT id FROM materials WHERE name=? COLLATE NOCASE AND id<>?', [name, m.id])) {
+      return res.status(409).json({ error: 'A material with that name already exists' });
+    }
+    run('UPDATE materials SET name=? WHERE id=?', [name, m.id]);
+    res.json(get('SELECT * FROM materials WHERE id=?', [m.id]));
+  } catch (e) {
+    res.status(e.message?.includes('UNIQUE') ? 409 : 500).json({ error: e.message?.includes('UNIQUE') ? 'A material with that name already exists' : 'Failed' });
   }
 });
 
