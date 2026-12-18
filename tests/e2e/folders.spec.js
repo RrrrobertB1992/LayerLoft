@@ -80,3 +80,23 @@ test('Tag Items in the Folders view adds the tags, and new or deleted categories
   await expect(page.locator('#sidebar-categories-list')).not.toContainText(name);
   expectNoBrowserErrors(page);
 });
+
+test('the Folder Explorer landing page opens the Models page in the Folders view', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  const before = (await api(page, 'GET', '/api/system/public-config')).body;
+  const saved = await api(page, 'POST', '/api/settings/system', { default_landing_page: 'browse' });
+  expect(saved.status).toBe(200);
+  try {
+    // A fresh start at the address with no page opens the landing page.
+    await page.evaluate(() => localStorage.removeItem('layerloft_library_view'));
+    await page.goto('/');
+    await expect(page).toHaveURL(/#\/models$/);
+    await expect(page.locator('#browse-content')).toBeVisible();
+    await expect(page.locator('#browse-counter')).toBeVisible();
+    await expect(page.locator('#nav-models')).toHaveClass(/active/);
+    await expect(page.locator('.page-title')).toHaveText('Models');
+  } finally {
+    await api(page, 'POST', '/api/settings/system', { default_landing_page: (before && before.default_landing_page) || 'dashboard' });
+  }
+  expectNoBrowserErrors(page);
+});
