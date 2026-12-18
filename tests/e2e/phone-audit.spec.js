@@ -154,6 +154,23 @@ test('phone audit, portrait and landscape', async ({ page: firstPage }) => {
     await S('list', async () => { await page.goto('/#/models'); await settle(page); await page.locator('#view-mode-list').click(); await settle(page); await shot(page, 'models-list'); });
     await S('folders', async () => { await page.locator('#view-mode-folders').click(); await settle(page); await shot(page, 'folders'); });
     await S('folders-in', async () => { await page.locator('#browse-content .model-card[data-path]').first().click({ force: true }); await settle(page); await shot(page, 'folders-inside'); });
+    await S('file popup', async () => {
+      // Into a model folder, then open its 3D file.
+      await page.locator('#browse-content .model-card[data-path]').first().click({ force: true }); await settle(page);
+      await shot(page, 'folders-model-folder');
+      await page.locator('#browse-content .model-card-name', { hasText: /\.(stl|3mf|obj)$/i }).first().click({ force: true });
+      await expect(page.locator('#browse-file-viewer-container canvas')).toBeVisible({ timeout: 20000 });
+      await page.waitForTimeout(1500);
+      await shot(page, 'file-popup', { full: false });
+      await page.locator('#modal').getByRole('button', { name: 'Full Screen' }).click({ force: true });
+      await expect(page.locator('#full-preview-viewer canvas')).toBeVisible({ timeout: 20000 });
+      await page.waitForTimeout(1500);
+      await shot(page, 'file-popup-fullscreen', { full: false });
+      const r = await page.evaluate(() => { const o = document.getElementById('preview-file-overlay'); const b = o && o.getBoundingClientRect(); return b && [b.left, b.top, b.width, b.height]; });
+      console.log('@@FS overlay rect ' + JSON.stringify(r));
+      await page.locator('#preview-file-overlay .modal-close').click({ force: true });
+      await closeModal(page);
+    });
     await S('grid back', async () => { await page.evaluate(() => App.setViewMode('grid')); });
     await S('search', async () => { await page.goto('/#/models'); await page.locator('#topbar-search-input').fill('Phone'); await page.waitForTimeout(1000); await shot(page, 'search', { full: false }); await page.locator('#topbar-search-input').fill(''); await page.waitForTimeout(1500); });
     await S('model', async () => { await page.goto(`/#/models/${a}`); await settle(page); await page.waitForTimeout(2000); await shot(page, 'model-page'); });
