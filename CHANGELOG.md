@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.6.6 (December 18, 2026): File cards in a model's folder show their picture again
+### 4.6.7 (December 18, 2026): File cards in a model's folder show their picture again
 
 - **File cards in a model's folder show their picture again ([#187](https://github.com/RrrrobertB1992/LayerLoft/pull/187)):** in the Folders view, opening a model's folder showed a broken picture on its 3MF or G-code file, on phone and desktop alike. The card looked for the picture next to the file instead of in the model's own picture folder in the store, so it asked for an address that doesn't exist. It now shows the same picture as the model's folder card (issue [#185](https://github.com/RrrrobertB1992/LayerLoft/issues/185)).
+
+### 4.6.6 (December 18, 2026): update.sh loads several pull requests at once
+
+- **update.sh loads several pull requests at once ([#185](https://github.com/RrrrobertB1992/LayerLoft/pull/186)):** `./update.sh 25 27 31` merges each pull request on top of the latest main, in the order given, on a local branch named after the numbers (`prs-25-27-31`), so they can be tried together. If two of them change the same lines, nothing is changed and the script says which pull requests clash and in which files. The version number and the notes in `CHANGELOG.md` and `README.md`, which every pull request changes, are combined by themselves. Loading one pull request (`./update.sh 25`) works as before.
 
 ### 4.6.5 (December 18, 2026): The Folder Explorer landing page opens the Folders view
 
