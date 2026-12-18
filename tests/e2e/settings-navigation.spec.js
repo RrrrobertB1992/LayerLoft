@@ -19,8 +19,8 @@ test('the System tab buttons and the menu open a tab at its top, and a reload or
   await page.goto('/#/settings?tab=system');
   await loaded(page, 'System & Storage');
 
-  // Configure MCP & View Guides sits low on the System tab (#137).
-  const mcpButton = page.getByRole('button', { name: /Configure MCP & View Guides/ });
+  // Open MCP Server sits low on the System tab (#137).
+  const mcpButton = page.getByRole('button', { name: 'Open MCP Server' });
   await mcpButton.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
   await mcpButton.click();
