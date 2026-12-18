@@ -51,7 +51,7 @@ test('names with HTML in them show as plain text and run nothing', async ({ page
 
   // Settings > Users & Roles: the username shows as text.
   await page.goto('/#/settings?tab=users');
-  await expect(page.locator('#settings-content td', { hasText: USER.username }).first()).toHaveText(USER.username);
+  await expect(page.locator('#settings-content .user-name', { hasText: USER.username }).first()).toHaveText(USER.username);
   await expectNothingRan(page);
 
   // Settings > Categories and Tags list both names as text.

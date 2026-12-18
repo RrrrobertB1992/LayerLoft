@@ -52,26 +52,29 @@ router.post('/register', authLimiter, async (req, res) => {
 router.post('/invite', authenticate, async (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   try {
-    const { email } = req.body;
+    const email = String(req.body.email ?? '').trim();
     if (!email) return res.status(400).json({ error: 'Email is required' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address' });
     
     // Check if user exists
-    const existing = get('SELECT id FROM users WHERE email=?', [email]);
+    const existing = get('SELECT id FROM users WHERE email=? COLLATE NOCASE', [email]);
     if (existing) return res.status(400).json({ error: 'User already exists' });
 
     const token = crypto.randomBytes(20).toString('hex');
     run("INSERT OR REPLACE INTO user_invites (token, email, expires_at) VALUES (?, ?, datetime('now', '+7 days'))", [token, email]);
     
     let emailSent = false;
+    let emailError = null;
     try {
       const { sendInviteEmail } = require('../utils/email');
       await sendInviteEmail(email, token, req);
       emailSent = true;
     } catch (mailErr) {
-      // SMTP not configured or failed - allow admin to use/copy the invite token
+      // SMTP not configured or failed: the admin gets the link to pass on themselves.
+      emailError = mailErr && mailErr.message ? String(mailErr.message).slice(0, 200) : 'Email failed';
     }
     
-    res.json({ message: emailSent ? 'Invitation sent' : 'Invitation created (SMTP not configured)', token });
+    res.json({ message: emailSent ? 'Invitation sent' : 'Invitation created (SMTP not configured)', token, emailSent, emailError });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: e.message || 'Failed to send invitation' });

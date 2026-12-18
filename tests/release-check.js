@@ -425,6 +425,10 @@ async function runStaticAndUiChecks() {
       ['UI.taxonomyList (empty)', () => UI.taxonomyList('tags', [], { isAdmin: true })],
       ['UI.taxonomyForm (category)', () => UI.taxonomyForm('categories', { id: 1, name: 'Toys', color: '#22c55e', model_count: 1 })],
       ['UI.taxonomyForm (material)', () => UI.taxonomyForm('materials', { id: 9, name: 'Mine', usage_count: 0 })],
+      ['UI.usersTab', () => UI.usersTab([{ id: 2, username: 'b <i>', email: 'b@example.test', role: 'viewer' }, { id: 1, username: 'owner', email: 'o@example.test', role: 'admin' }], { meId: 1 })],
+      ['UI.usersList (empty)', () => UI.usersList([], { meId: 1 })],
+      ['UI.inviteForm', () => UI.inviteForm()],
+      ['UI.inviteLinkPanel', () => UI.inviteLinkPanel('a@example.test', 'http://x/#/register?token=abc', 'Connection <refused>')],
       ['UI.uiSettingsForm', () => UI.uiSettingsForm({ default_landing_page: 'models', enable_categories: 'true', default_view_mode: 'grid' })],
       ['UI.systemSettingsForm', () => UI.systemSettingsForm({ scan_zip_archives: 'true', scan_method: 'folder' })],
       ['UI.backupSettingsForm (loading)', () => UI.backupSettingsForm(null)],
@@ -5937,6 +5941,10 @@ async function runE2ETests() {
       });
       assert(inviteRes.status === 200 && inviteRes.data.token, `Invite creation failed: ${JSON.stringify(inviteRes.data)}`);
       const inviteToken = inviteRes.data.token;
+      // No SMTP here: the answer says no email went out, so Settings can show the link instead.
+      assert(inviteRes.data.emailSent === false && inviteRes.data.emailError, `Invite should say no email went out: ${JSON.stringify(inviteRes.data)}`);
+      const badEmail = await apiReq('/api/auth/invite', { method: 'POST', session: adminSession, body: { email: 'not an email' } });
+      assert(badEmail.status === 400, `Expected 400 for an invite to a wrong email address, got ${badEmail.status}`);
 
       // 4. Registration with mismatched email fails
       const wrongEmail = await apiReq('/api/auth/register', {

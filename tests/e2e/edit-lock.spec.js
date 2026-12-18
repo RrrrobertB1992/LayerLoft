@@ -152,9 +152,9 @@ test('an uploader can only change the models their account added, and admins can
   // change them, and Change Owner says so and can give them an owner again.
   page.once('dialog', d => d.accept());
   await page.goto('/#/settings?tab=users');
-  const row = page.locator('#settings-content tr').filter({ has: page.locator('td', { hasText: new RegExp(`^${UPLOADER.username}$`) }) });
+  const row = page.locator('#settings-content .user-item').filter({ has: page.locator('.user-name', { hasText: new RegExp(`^${UPLOADER.username}$`) }) });
   await row.getByRole('button', { name: 'Delete' }).click();
-  await expect(toasts(page)).toContainText('User deleted successfully');
+  await expect(toasts(page)).toContainText(`Account "${UPLOADER.username}" deleted`);
   expect((await api(page, 'GET', `/api/models/${ownModel}`)).body.user_id).toBeNull();
 
   await page.goto(`/#/models/${ownModel}`);

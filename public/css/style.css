@@ -1085,6 +1085,29 @@ select option{background:var(--bg-card);color:var(--text-primary)}
   gap: 10px;
 }
 
+/* ─── Settings > Users & Roles ────────────────────────────────────────────── */
+.users-panel .panel-title { display: flex; align-items: center; gap: 8px; }
+.users-roles-guide { list-style: none; margin: 0 0 16px; padding: 0 0 14px; border-bottom: 1px solid var(--border); display: grid; gap: 4px; font-size: 0.8rem; color: var(--text-secondary); }
+.users-roles-guide strong { color: var(--text-primary); font-weight: 600; }
+.user-item { gap: 12px; }
+.user-avatar { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85rem; font-weight: 700; color: var(--text-primary); background: color-mix(in srgb, var(--accent-cyan) 18%, transparent); border: 1px solid color-mix(in srgb, var(--accent-cyan) 35%, transparent); }
+.user-item-main { flex: 1; min-width: 0; }
+.user-item-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 0.875rem; font-weight: 600; color: var(--text-primary); }
+.user-name { overflow-wrap: anywhere; }
+.user-item-name .printer-chip { font-size: 0.7rem; font-weight: 600; }
+.user-chip-master { color: var(--accent-cyan); border-color: color-mix(in srgb, var(--accent-cyan) 40%, transparent); }
+.user-item-email { margin-top: 2px; font-size: 0.775rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.user-item-actions { flex-shrink: 0; gap: 6px; align-items: center; }
+.user-role-select { width: auto; min-width: 118px; padding: 5px 30px 5px 10px; font-size: 0.82rem; }
+.user-role-fixed { min-width: 118px; padding: 5px 10px; font-size: 0.82rem; color: var(--text-secondary); }
+.invite-result-text { margin: 0 0 12px; font-size: 0.875rem; line-height: 1.5; color: var(--text-secondary); }
+.invite-link-row { display: flex; gap: 8px; align-items: center; }
+.invite-link-row .form-input { flex: 1; min-width: 0; font-family: var(--font-mono, monospace); font-size: 0.8rem; }
+@media (max-width: 600px) {
+  .user-item { flex-wrap: wrap; }
+  .user-item-actions { width: 100%; justify-content: flex-end; }
+}
+
 /* ─── Settings > Categories, Tags and Materials ───────────────────────────── */
 /* The Find box hides rows with the hidden attribute; the rows' own display must not show them again. */
 .taxonomy-item[hidden], .taxonomy-empty[hidden] { display: none !important; }
