@@ -3,9 +3,9 @@
 const zlib = require('zlib');
 const { test, expect, preparePage, selectCard, modal, api, createModel, expectViewerLoaded, BASE_URL } = require('./support/test');
 
-const PORTRAIT = { width: 384, height: 832 };
-const LANDSCAPE = { width: 832, height: 384 };
-test.use({ viewport: PORTRAIT, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+const PORTRAIT = { width: 360, height: 780 };
+const LANDSCAPE = { width: 780, height: 360 };
+test.use({ viewport: PORTRAIT, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
 test.setTimeout(15 * 60 * 1000);
 
 async function audit(page) {
@@ -131,7 +131,7 @@ test('phone audit, portrait and landscape', async ({ page: firstPage }) => {
   const mainPage = page;
   for (const orientation of ['portrait', 'landscape']) {
     if (orientation === 'landscape') {
-      const lctx = await mainPage.context().browser().newContext({ baseURL: BASE_URL, storageState: await mainPage.context().storageState(), viewport: LANDSCAPE, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      const lctx = await mainPage.context().browser().newContext({ baseURL: BASE_URL, storageState: await mainPage.context().storageState(), viewport: LANDSCAPE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
       page = await preparePage(await lctx.newPage());
       page.setDefaultTimeout(8000);
     } else {
@@ -190,7 +190,7 @@ test('phone audit, portrait and landscape', async ({ page: firstPage }) => {
 
   // A guest: login and register.
   await S('guest', async () => {
-    const ctx = await mainPage.context().browser().newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, viewport: PORTRAIT, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const ctx = await mainPage.context().browser().newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, viewport: PORTRAIT, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
     const guest = await preparePage(await ctx.newPage());
     guest.setDefaultTimeout(8000);
     await guest.goto('/#/dashboard'); await settle(guest); await shot(guest, 'guest-dashboard');
