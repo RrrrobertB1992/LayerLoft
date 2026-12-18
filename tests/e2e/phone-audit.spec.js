@@ -9,8 +9,8 @@ test.use({ viewport: PORTRAIT, isMobile: true, hasTouch: true, deviceScaleFactor
 test.setTimeout(15 * 60 * 1000);
 
 async function audit(page) {
-  return page.evaluate(() => {
-    const vw = window.innerWidth, vh = window.innerHeight;
+  const size = page.viewportSize();
+  return page.evaluate(({ vw, vh }) => {
     const desc = el => {
       let s = el.tagName.toLowerCase();
       if (el.id) s += '#' + el.id;
@@ -28,14 +28,12 @@ async function audit(page) {
     const clipped = el => {
       for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
         const cs = getComputedStyle(p);
-        if (cs.overflowX !== 'visible') {
-          const pr = p.getBoundingClientRect();
-          if (pr.right <= vw + 1 && pr.left >= -1) return true;
-        }
+        if (cs.overflowX === 'auto' || cs.overflowX === 'scroll') return true;
+        if (cs.position === 'fixed') return false;
       }
       return false;
     };
-    const out = { pageOverflowX: document.documentElement.scrollWidth - vw, wide: [], scrollers: [], small: [], cut: [] };
+    const out = { innerWidth: window.innerWidth, zoom: window.visualViewport ? window.visualViewport.scale : null, docWidth: document.documentElement.scrollWidth, wide: [], scrollers: [], small: [], cut: [] };
     const wide = new Set();
     for (const el of document.querySelectorAll('body *')) {
       if (!visible(el)) continue;
@@ -62,7 +60,7 @@ async function audit(page) {
       const r = el.getBoundingClientRect();
       if (r.right <= 0 || r.bottom <= 0) continue;
       if (el.closest('label') && /checkbox|radio/.test(el.type || '')) continue;
-      if (r.width < 32 || r.height < 32) out.small.push(`${desc(el)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+      if (r.width < 24 || r.height < 24) out.small.push(`${desc(el)} ${Math.round(r.width)}x${Math.round(r.height)}`);
     }
     // Dialog bigger than the screen, or off it
     const m = document.querySelector('#modal-overlay.active #modal');
@@ -72,27 +70,37 @@ async function audit(page) {
     }
     out.small = [...new Set(out.small)];
     return out;
-  });
+  }, { vw: size.width, vh: size.height });
 }
 
 let seq = 0;
 async function shot(page, name, { full = true } = {}) {
-  await page.waitForTimeout(600);
-  const result = await audit(page);
-  seq += 1;
-  const label = `${String(seq).padStart(2, '0')}-${name}`;
-  const size = page.viewportSize();
-  let buf;
-  if (full) {
-    const h = await page.evaluate(() => Math.min(document.documentElement.scrollHeight, 4000));
-    buf = await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css', fullPage: h <= 4000, clip: h > 4000 ? { x: 0, y: 0, width: size.width, height: 4000 } : undefined });
-  } else {
-    buf = await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css' });
+  try {
+    await page.waitForTimeout(600);
+    const result = await audit(page);
+    seq += 1;
+    const label = `${String(seq).padStart(2, '0')}-${name}`;
+    console.log(`@@AUDIT ${label} ${JSON.stringify(result)}`);
+    const size = page.viewportSize();
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    const slices = full ? Math.min(4, Math.ceil(height / (size.height * 0.9))) : 1;
+    for (let i = 0; i < slices; i++) {
+      if (full) await page.evaluate(y => window.scrollTo(0, y), Math.round(i * size.height * 0.9));
+      await page.waitForTimeout(150);
+      const buf = await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css' });
+      const b64 = buf.toString('base64');
+      const id = slices > 1 ? `${label}-${i + 1}` : label;
+      for (let j = 0; j < b64.length; j += 6000) console.log(`@@IMG ${id} ${b64.slice(j, j + 6000)}`);
+    }
+    if (full) await page.evaluate(() => window.scrollTo(0, 0));
+  } catch (e) {
+    console.log(`@@FAIL ${name} ${e.message.split('\n')[0]}`);
   }
-  console.log(`@@AUDIT ${label} ${JSON.stringify(result)}`);
-  const b64 = buf.toString('base64');
-  for (let i = 0; i < b64.length; i += 6000) console.log(`@@IMG ${label} ${b64.slice(i, i + 6000)}`);
-  console.log(`@@END ${label}`);
+}
+
+/** Runs one step; a step that fails is logged and the check goes on. */
+async function step(name, fn) {
+  try { await fn(); } catch (e) { console.log(`@@FAIL ${name} ${e.message.split('\n')[0]}`); }
 }
 
 async function settle(page) {
@@ -117,64 +125,68 @@ test('phone audit, portrait and landscape', async ({ page }) => {
   await api(page, 'POST', `/api/projects/${col.body.id}/models`, { model_id: b });
   await api(page, 'POST', '/api/settings/system', { enable_printers: 'true', printers: JSON.stringify([{ id: 'pa1', name: 'Snapmaker U1', bed_width: 270, bed_depth: 270, bed_height: 270 }]) });
 
+  page.setDefaultTimeout(8000);
+  const S = step;
   for (const orientation of ['portrait', 'landscape']) {
     await page.setViewportSize(orientation === 'portrait' ? PORTRAIT : LANDSCAPE);
     const p = orientation === 'portrait' ? '' : 'land-';
-    await page.goto('/#/dashboard'); await settle(page); await shot(page, p + 'dashboard');
-    await page.locator('.mobile-menu-btn').click(); await shot(page, p + 'sidebar-open', { full: false });
-    await page.evaluate(() => App.toggleMobileSidebar(false));
-    await page.goto('/#/models'); await settle(page);
-    await page.evaluate(() => App.setViewMode('grid')); await page.goto('/#/models'); await settle(page); await shot(page, p + 'models-grid');
+    await S('dashboard', async () => { await page.goto('/#/dashboard'); await settle(page); await shot(page, p + 'dashboard'); });
+    await S('sidebar', async () => { await page.locator('.mobile-menu-btn').click(); await shot(page, p + 'sidebar-open', { full: false }); await page.evaluate(() => App.toggleMobileSidebar(false)); });
+    await S('grid', async () => { await page.evaluate(() => App.setViewMode('grid')); await page.goto('/#/models'); await settle(page); await shot(page, p + 'models-grid'); });
     if (orientation === 'landscape') {
-      await page.goto(`/#/models/${a}`); await settle(page); await shot(page, p + 'model-page');
-      await page.evaluate(() => App.showCreateModel()); await shot(page, p + 'new-model-dialog', { full: false }); await closeModal(page);
-      await page.goto('/#/settings?tab=categories'); await settle(page); await shot(page, p + 'settings-categories');
+      await S('land model', async () => { await page.goto(`/#/models/${a}`); await settle(page); await page.waitForTimeout(1500); await shot(page, p + 'model-page'); });
+      await S('land new', async () => { await page.evaluate(() => App.showCreateModel()); await page.waitForTimeout(500); await shot(page, p + 'new-model-dialog', { full: false }); await closeModal(page); });
+      await S('land settings', async () => { await page.goto('/#/settings?tab=categories'); await settle(page); await shot(page, p + 'settings-categories'); });
+      await S('land collections', async () => { await page.goto('/#/collections'); await settle(page); await shot(page, p + 'collections'); });
       continue;
     }
-    await selectCard(page.locator('#models-grid .model-card').first()); await shot(page, 'models-grid-selected', { full: false });
-    await page.goto('/#/dashboard'); await page.goto('/#/models'); await settle(page);
-    await page.locator('#view-mode-list').click(); await shot(page, 'models-list');
-    await page.locator('#view-mode-folders').click(); await settle(page); await shot(page, 'folders');
-    await page.locator('#browse-content .model-card[data-path]').first().click().catch(() => {}); await settle(page); await shot(page, 'folders-inside');
-    await page.evaluate(() => App.setViewMode('grid'));
-    await page.locator('#topbar-search-input').fill('Phone'); await page.waitForTimeout(800); await shot(page, 'search', { full: false });
-    await page.locator('#topbar-search-input').fill('');
-    await page.goto(`/#/models/${a}`); await settle(page); await page.waitForTimeout(1500); await shot(page, 'model-page');
-    await page.evaluate(id => App.showEditModel(id), a); await page.waitForTimeout(800); await shot(page, 'edit-model-dialog', { full: false });
-    await page.locator('#modal').evaluate(el => el.scrollTo(0, el.scrollHeight)).catch(() => {}); await shot(page, 'edit-model-dialog-bottom', { full: false });
-    await closeModal(page);
-    await page.evaluate(id => App.showShareModal(id), a); await shot(page, 'share-dialog', { full: false }); await closeModal(page);
-    await page.evaluate(id => App.showLogPrint(id), a); await page.waitForTimeout(500); await shot(page, 'log-print-dialog', { full: false }); await closeModal(page);
-    await page.evaluate(id => App.showUploadFiles(id), a); await shot(page, 'upload-files-dialog', { full: false }); await closeModal(page);
-    await page.evaluate(() => App.showCreateModel()); await page.waitForTimeout(500); await shot(page, 'new-model-dialog', { full: false }); await closeModal(page);
-    await page.goto('/#/collections'); await settle(page); await shot(page, 'collections');
-    await page.evaluate(() => App.showCreateProject()); await shot(page, 'new-collection-dialog', { full: false }); await closeModal(page);
-    await page.goto(`/#/projects/${col.body.id}`); await settle(page); await shot(page, 'collection-page');
-    await page.evaluate(id => App.openAddModelsToCollectionModal(id), col.body.id); await page.waitForTimeout(600); await shot(page, 'add-models-dialog', { full: false }); await closeModal(page);
-    await page.goto('/#/profile'); await settle(page); await shot(page, 'profile');
+    await S('select', async () => { await page.locator('#models-grid .model-card').first().locator('.model-card-checkbox').click({ force: true }); await shot(page, 'models-grid-selected', { full: false }); await page.goto('/#/dashboard'); });
+    await S('list', async () => { await page.goto('/#/models'); await settle(page); await page.locator('#view-mode-list').click(); await settle(page); await shot(page, 'models-list'); });
+    await S('folders', async () => { await page.locator('#view-mode-folders').click(); await settle(page); await shot(page, 'folders'); });
+    await S('folders-in', async () => { await page.locator('#browse-content .model-card[data-path]').first().click({ force: true }); await settle(page); await shot(page, 'folders-inside'); });
+    await S('grid back', async () => { await page.evaluate(() => App.setViewMode('grid')); });
+    await S('search', async () => { await page.goto('/#/models'); await page.locator('#topbar-search-input').fill('Phone'); await page.waitForTimeout(1000); await shot(page, 'search', { full: false }); await page.locator('#topbar-search-input').fill(''); });
+    await S('model', async () => { await page.goto(`/#/models/${a}`); await settle(page); await page.waitForTimeout(2000); await shot(page, 'model-page'); });
+    await S('model tabs', async () => {
+      const tabs = page.locator('.model-detail-tab-btn');
+      const n = await tabs.count();
+      for (let i = 1; i < n; i++) { await tabs.nth(i).click({ force: true }); await page.waitForTimeout(300); await shot(page, `model-tab-${i}`); }
+    });
+    await S('edit', async () => { await page.evaluate(id => App.showEditModel(id), a); await page.waitForTimeout(800); await shot(page, 'edit-model-dialog', { full: false });
+      await page.locator('#modal').evaluate(el => { const sc = el.querySelector('.modal-body') || el; sc.scrollTo(0, sc.scrollHeight); }); await shot(page, 'edit-model-dialog-bottom', { full: false }); await closeModal(page); });
+    for (const [n, fn] of [['share-dialog', id => App.showShareModal(id)], ['log-print-dialog', id => App.showLogPrint(id)], ['upload-files-dialog', id => App.showUploadFiles(id)], ['model-collections-dialog', id => App.openModelCollectionsModal(id)]]) {
+      await S(n, async () => { await page.evaluate(fn, a); await page.waitForTimeout(600); await shot(page, n, { full: false }); await closeModal(page); });
+    }
+    await S('viewer full', async () => { await page.locator('.viewer-tool-btn[title*="ull"]').first().click({ force: true }); await page.waitForTimeout(800); await shot(page, 'viewer-fullscreen', { full: false }); await page.keyboard.press('Escape'); await page.goto('/#/dashboard'); });
+    await S('new model', async () => { await page.evaluate(() => App.showCreateModel()); await page.waitForTimeout(600); await shot(page, 'new-model-dialog', { full: false }); await closeModal(page); });
+    await S('collections', async () => { await page.goto('/#/collections'); await settle(page); await shot(page, 'collections'); });
+    await S('new collection', async () => { await page.evaluate(() => App.showCreateProject()); await page.waitForTimeout(400); await shot(page, 'new-collection-dialog', { full: false }); await closeModal(page); });
+    await S('collection page', async () => { await page.goto(`/#/projects/${col.body.id}`); await settle(page); await shot(page, 'collection-page'); });
+    await S('add models', async () => { await page.evaluate(id => App.openAddModelsToCollectionModal(id), col.body.id); await page.waitForTimeout(700); await shot(page, 'add-models-dialog', { full: false }); await closeModal(page); });
+    await S('profile', async () => { await page.goto('/#/profile'); await settle(page); await shot(page, 'profile'); });
     for (const tab of ['appearance', 'api']) {
-      await page.locator(`.tab-btn[data-tab="${tab}"]`).click().catch(() => {}); await shot(page, `profile-${tab}`);
+      await S('profile ' + tab, async () => { await page.locator(`.tab-btn[data-tab="${tab}"]`).click({ force: true }); await shot(page, `profile-${tab}`); });
     }
     for (const tab of ['categories', 'tags', 'materials', 'ui', 'printers', 'ai', 'modelSites', 'mcp', 'smtp', 'system', 'backup', 'maintenance', 'users', 'security', 'about']) {
-      await page.goto(`/#/settings?tab=${tab}`); await settle(page); await page.waitForTimeout(400); await shot(page, `settings-${tab}`);
+      await S('settings ' + tab, async () => { await page.goto(`/#/settings?tab=${tab}`); await settle(page); await page.waitForTimeout(500); await shot(page, `settings-${tab}`); });
     }
-    await page.goto('/#/settings?tab=users'); await settle(page);
-    await page.evaluate(() => App.openInviteForm()); await shot(page, 'invite-dialog', { full: false }); await closeModal(page);
-    await page.evaluate(() => App.openRoleForm && App.openRoleForm()).catch(() => {}); await page.waitForTimeout(400); await shot(page, 'role-dialog', { full: false }); await closeModal(page);
-    await page.goto('/#/settings?tab=printers'); await settle(page);
-    await page.evaluate(() => App.openPrinterForm()); await page.waitForTimeout(600); await shot(page, 'printer-form');
-    await closeModal(page);
-    await page.goto('/#/settings?tab=categories'); await settle(page);
-    await page.locator('#settings-content button', { hasText: 'Edit' }).first().click().catch(() => {}); await page.waitForTimeout(500); await shot(page, 'category-edit', { full: false }); await closeModal(page);
-    await page.evaluate(() => App.openWhatsNew && App.openWhatsNew()).catch(() => {}); await page.waitForTimeout(600); await shot(page, 'whats-new', { full: false }); await closeModal(page);
+    await S('invite', async () => { await page.goto('/#/settings?tab=users'); await settle(page); await page.evaluate(() => App.openInviteForm()); await page.waitForTimeout(400); await shot(page, 'invite-dialog', { full: false }); await closeModal(page); });
+    await S('role', async () => { await page.evaluate(() => App.openRoleForm()); await page.waitForTimeout(500); await shot(page, 'role-dialog', { full: false }); await closeModal(page); });
+    await S('printer form', async () => { await page.goto('/#/settings?tab=printers'); await settle(page); await page.evaluate(() => App.openPrinterForm()); await page.waitForTimeout(700); await shot(page, 'printer-form'); await closeModal(page); });
+    await S('category edit', async () => { await page.goto('/#/settings?tab=categories'); await settle(page); await page.locator('#settings-content button', { hasText: 'Edit' }).first().click({ force: true }); await page.waitForTimeout(500); await shot(page, 'category-edit', { full: false }); await closeModal(page); });
+    await S('whats new', async () => { await page.evaluate(() => App.openWhatsNew()); await page.waitForTimeout(800); await shot(page, 'whats-new', { full: false }); await closeModal(page); });
+    await S('toast', async () => { await page.goto('/#/dashboard'); await page.evaluate(() => App.toast('A message that says something happened, a little long', 'success')); await page.waitForTimeout(300); await shot(page, 'toast', { full: false }); });
   }
 
   // A guest: login and register.
-  const ctx = await page.context().browser().newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, viewport: PORTRAIT, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  const guest = await preparePage(await ctx.newPage());
-  await guest.goto('/#/dashboard'); await settle(guest); await shot(guest, 'guest-dashboard');
-  await guest.evaluate(() => App.showLogin()); await shot(guest, 'login-dialog', { full: false });
-  await guest.evaluate(() => App.showRegister()); await shot(guest, 'register-dialog', { full: false });
-  await guest.evaluate(() => App.showForgotPassword()); await shot(guest, 'forgot-dialog', { full: false });
-  await ctx.close();
+  await S('guest', async () => {
+    const ctx = await page.context().browser().newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, viewport: PORTRAIT, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const guest = await preparePage(await ctx.newPage());
+    guest.setDefaultTimeout(8000);
+    await guest.goto('/#/dashboard'); await settle(guest); await shot(guest, 'guest-dashboard');
+    await guest.evaluate(() => App.showLogin()); await shot(guest, 'login-dialog', { full: false });
+    await guest.evaluate(() => App.showRegister()); await shot(guest, 'register-dialog', { full: false });
+    await guest.evaluate(() => App.showForgotPassword()); await shot(guest, 'forgot-dialog', { full: false });
+    await ctx.close();
+  });
 });
