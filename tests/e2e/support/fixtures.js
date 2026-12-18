@@ -37,7 +37,7 @@ function obj(mtlName, variant) {
 
 const MTL = 'newmtl red\nKd 0.9 0.1 0.1\n';
 
-function threeMf(variant) {
+function threeMf(variant, picture = false) {
   const zip = new AdmZip();
   zip.addFile('[Content_Types].xml', Buffer.from(
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -58,6 +58,8 @@ function threeMf(variant) {
     `<resources><object id="1" type="model"><mesh><vertices>${vertices}</vertices><triangles>${triangles}</triangles></mesh></object></resources>` +
     '<build><item objectid="1"/></build></model>'));
   if (variant) zip.addFile('Metadata/variant.txt', Buffer.from(variant));
+  // A slicer's plate picture: a 1x1 PNG, where PrusaSlicer and OrcaSlicer put it.
+  if (picture) zip.addFile('Metadata/thumbnail.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
   return zip.toBuffer();
 }
 
@@ -233,6 +235,7 @@ function step(variant) {
 const MAKERS = {
   'cube.stl': variant => stl(`cube${variant ? '-' + variant : ''}`),
   'cube.3mf': variant => threeMf(variant),
+  'cube-picture.3mf': variant => threeMf(variant, true),
   'cube.obj': variant => obj('cube.mtl', variant),
   'cube.mtl': () => MTL,
   'cube-pack.zip': variant => zipPack(variant),

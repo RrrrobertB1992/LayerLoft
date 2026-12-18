@@ -142,6 +142,14 @@ function modelFolder(m, categoryPath) {
   };
 }
 
+// Where a file's thumbnail value is relative to. In the hash store a file sits in
+// <hash>/files/ and its thumbnail in <hash>/thumbs/, so the value "thumbs/<name>" is
+// relative to the model's hash folder, not to the file's own folder (#185).
+function thumbBase(f) {
+  if (!f.library_path) return null;
+  return store.hashDirOf(f.library_path) || path.dirname(f.library_path);
+}
+
 function fileEntry(f, folderPath) {
   let metadata = null;
   if (f.metadata) { try { metadata = JSON.parse(f.metadata); } catch (e) { /* ignore */ } }
@@ -154,7 +162,7 @@ function fileEntry(f, folderPath) {
     type: f.file_type === 'other' && ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext) ? 'image' : f.file_type,
     ext,
     url: getFileUrl(f),
-    thumbnailUrl: f.thumbnail ? getThumbUrl(f.thumbnail, f.library_path && path.dirname(f.library_path)) : null,
+    thumbnailUrl: f.thumbnail ? getThumbUrl(f.thumbnail, thumbBase(f)) : null,
     metadata,
     folderPath,
     model_id: f.model_id,
