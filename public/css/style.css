@@ -1085,6 +1085,22 @@ select option{background:var(--bg-card);color:var(--text-primary)}
   gap: 10px;
 }
 
+/* ─── Settings > Categories, Tags and Materials ───────────────────────────── */
+.taxonomy-count { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); }
+.taxonomy-default { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.taxonomy-default .form-select { max-width: 260px; }
+.taxonomy-add { margin: 0 0 14px; }
+.taxonomy-color { width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; overflow: hidden; border: 2px solid var(--border); position: relative; cursor: pointer; }
+.taxonomy-color input { width: 150%; height: 150%; position: absolute; top: -25%; left: -25%; border: none; background: none; cursor: pointer; }
+.taxonomy-color-input { width: 56px; height: 36px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); cursor: pointer; }
+.taxonomy-filter { margin-bottom: 12px; }
+.taxonomy-item { gap: 12px; }
+.taxonomy-item-main { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.taxonomy-item .settings-item-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.taxonomy-item .settings-item-name > span:not(.color-dot):not(.printer-chip) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.taxonomy-uses { font-size: 0.775rem; color: var(--text-muted); white-space: nowrap; }
+.taxonomy-empty { color: var(--text-muted); font-size: 0.875rem; padding: 8px 0; }
+
 /* ─── Settings > 3D Printers ─────────────────────────────────────────────── */
 .printers-toggle { margin-bottom: 16px; }
 .printers-off-note { font-size: 0.8rem; color: var(--warning-text); margin: -6px 0 16px; }

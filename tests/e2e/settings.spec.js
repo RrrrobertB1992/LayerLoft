@@ -34,12 +34,12 @@ test('adding and deleting tags, materials and printers stays on their tab', asyn
   await expect(page.locator('#add-tags-input')).toBeVisible();
   await page.locator('#add-tags-input').fill('e2e-settings-tag');
   await page.locator('#add-tags-input').press('Enter');
-  await expect(toasts(page)).toContainText('tag added');
+  await expect(toasts(page)).toContainText('Tag "e2e-settings-tag" added');
   await expect(activeTab).toHaveAttribute('data-tab', 'tags');
   const tagRow = content.locator('.settings-item', { hasText: 'e2e-settings-tag' });
   await expect(tagRow).toBeVisible();
-  await tagRow.locator('button').click();
-  await expect(toasts(page)).toContainText('tag deleted');
+  await tagRow.getByRole('button', { name: 'Delete' }).click();
+  await expect(toasts(page)).toContainText('Tag "e2e-settings-tag" deleted');
   await expect(activeTab).toHaveAttribute('data-tab', 'tags');
   await expect(content.locator('#add-tags-input')).toBeVisible();
   await expect(tagRow).toHaveCount(0);
@@ -49,7 +49,7 @@ test('adding and deleting tags, materials and printers stays on their tab', asyn
   await expect(page.locator('#add-materials-input')).toBeVisible();
   await page.locator('#add-materials-input').fill('E2E-MAT');
   await content.locator('.add-inline').getByRole('button', { name: 'Add' }).click();
-  await expect(toasts(page)).toContainText('material added');
+  await expect(toasts(page)).toContainText('Material "E2E-MAT" added');
   await expect(activeTab).toHaveAttribute('data-tab', 'materials');
   await expect(content.locator('.settings-item-name', { hasText: 'E2E-MAT' })).toBeVisible();
 

@@ -4081,15 +4081,9 @@ const App = {
       if (fromUser && keepScroll === null) this.scrollSettingsIntoView(settingsContent);
 
       try {
-        if (tab === 'categories') {
-          const cats = await API.getCategories();
-          content.innerHTML = `<div class="settings-grid">${UI.settingsPanel('Categories', cats, 'categories')}</div>`;
-        } else if (tab === 'tags') {
-          const tags = await API.getTags();
-          content.innerHTML = `<div class="settings-grid">${UI.settingsPanel('Tags', tags, 'tags')}</div>`;
-        } else if (tab === 'materials') {
-          const mats = await API.getMaterials();
-          content.innerHTML = `<div class="settings-grid">${UI.settingsPanel('Materials', mats, 'materials')}</div>`;
+        if (tab === 'categories' || tab === 'tags' || tab === 'materials') {
+          const items = await this.fetchTaxonomy(tab);
+          content.innerHTML = UI.taxonomyTab(tab, items, { isAdmin });
         } else if (tab === 'printers') {
           const config = await API.getSystemSettings();
           let printers = [];
@@ -4694,37 +4688,131 @@ const App = {
     } catch (e) { this.toast(e.message, 'error'); }
   },
 
-  // ── Settings Items ──
+  // ── Settings > Categories, Tags and Materials ──
+  fetchTaxonomy(type) {
+    if (type === 'categories') return API.getCategories();
+    if (type === 'tags') return API.getTags();
+    return API.getMaterials();
+  },
+
+  /**
+   * Draws the list of the open Categories, Tags or Materials tab again, without
+   * redrawing the tab, so the page keeps its place and the Add box keeps its focus.
+   */
+  async refreshTaxonomyTab(type) {
+    const items = await this.fetchTaxonomy(type);
+    await this.loadCache();
+    const panel = document.querySelector(`.taxonomy-panel[data-taxonomy="${type}"]`);
+    if (!panel) return items;
+    const isAdmin = this.currentUser?.role === 'admin';
+    panel.querySelector('.taxonomy-list-box').innerHTML = UI.taxonomyList(type, items, { isAdmin });
+    panel.querySelector('.taxonomy-count').textContent = String(items.length);
+    const select = panel.querySelector('#default-material-select');
+    if (select) {
+      const picked = select.value;
+      select.innerHTML = items.map(m => `<option value="${UI.escapeHtml(m.id)}">${UI.esc(m.name)}</option>`).join('');
+      if (items.some(m => String(m.id) === picked)) select.value = picked;
+    }
+    const filter = panel.querySelector('.taxonomy-filter');
+    if (filter && filter.value) this.filterTaxonomyList(filter);
+    return items;
+  },
+
+  /** The Find box on a long Categories, Tags or Materials list. */
+  filterTaxonomyList(input) {
+    const panel = input.closest('.taxonomy-panel');
+    if (!panel) return;
+    const q = input.value.trim().toLowerCase();
+    let shown = 0;
+    panel.querySelectorAll('.taxonomy-item').forEach(row => {
+      const match = !q || row.dataset.name.includes(q);
+      row.hidden = !match;
+      if (match) shown++;
+    });
+    const none = panel.querySelector('[data-filter-empty]');
+    if (none) none.hidden = shown > 0;
+  },
+
   async addSettingsItem(type) {
     const input = document.getElementById(`add-${type}-input`);
     const name = input?.value?.trim();
-    if (!name) return;
-
+    const w = UI.TAXONOMY_WORDS[type];
+    if (!name) {
+      if (input) input.focus();
+      return this.toast(`Type a name for the new ${w.one}.`, 'error');
+    }
     try {
       const data = { name };
       if (type === 'categories') {
         data.color = document.getElementById(`add-${type}-color`)?.value || '#8b5cf6';
-      }
-      if (type === 'categories') await API.createCategory(data);
-      else if (type === 'tags') await API.createTag(data);
-      else if (type === 'materials') await API.createMaterial(data);
+        await API.createCategory(data);
+      } else if (type === 'tags') await API.createTag(data);
+      else await API.createMaterial(data);
+      input.value = '';
+      this.toast(`${w.one[0].toUpperCase()}${w.one.slice(1)} "${name}" added`);
+      await this.refreshTaxonomyTab(type);
+      input.focus();
+    } catch (e) {
+      this.toast(e.message === 'Already exists' ? `There is already a ${w.one} called "${name}".` : e.message, 'error');
+    }
+  },
 
-      this.toast(`${type.slice(0,-1)} added`);
-      await this.loadCache();
-      this.renderSettings(type);
+  async editSettingsItem(type, id) {
+    try {
+      const items = await this.fetchTaxonomy(type);
+      const item = items.find(i => Number(i.id) === Number(id));
+      const w = UI.TAXONOMY_WORDS[type];
+      if (!item) {
+        this.toast(`That ${w.one} was deleted.`, 'error');
+        return this.refreshTaxonomyTab(type);
+      }
+      this.openModal(`Edit ${w.one}`, UI.taxonomyForm(type, item));
+      setTimeout(() => document.getElementById('taxonomy-name')?.select(), 60);
     } catch (e) { this.toast(e.message, 'error'); }
   },
 
-  async deleteSettingsItem(type, id, name) {
-    if (!confirm(`Delete "${name}"?`)) return;
+  async handleSaveSettingsItem(event, type, id) {
+    event.preventDefault();
+    const form = event.target;
+    const w = UI.TAXONOMY_WORDS[type];
+    const nameInput = form.elements.namedItem('name');
+    const name = nameInput.value.trim();
+    if (!name) {
+      nameInput.focus();
+      return this.toast(`Give the ${w.one} a name.`, 'error');
+    }
+    const data = { name };
+    const colorInput = form.elements.namedItem('color');
+    if (type === 'categories' && colorInput) data.color = colorInput.value;
+    const button = form.querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
     try {
+      if (type === 'categories') await API.updateCategory(id, data);
+      else if (type === 'tags') await API.updateTag(id, data);
+      else await API.updateMaterial(id, data);
+      this.initialModalFormSnapshot = null;
+      this.closeModal();
+      this.toast(`${w.one[0].toUpperCase()}${w.one.slice(1)} saved`);
+      await this.refreshTaxonomyTab(type);
+    } catch (e) {
+      if (button) button.disabled = false;
+      this.toast(e.message, 'error');
+    }
+  },
+
+  async deleteSettingsItem(type, id) {
+    const w = UI.TAXONOMY_WORDS[type];
+    try {
+      const items = await this.fetchTaxonomy(type);
+      const item = items.find(i => Number(i.id) === Number(id));
+      if (!item) return this.refreshTaxonomyTab(type);
+      const n = Number(type === 'materials' ? item.usage_count : item.model_count) || 0;
+      if (!confirm(`Delete the ${w.one} "${item.name}"? ${w.deleteNote(n)}`)) return;
       if (type === 'categories') await API.deleteCategory(id);
       else if (type === 'tags') await API.deleteTag(id);
-      else if (type === 'materials') await API.deleteMaterial(id);
-
-      this.toast(`${type.slice(0,-1)} deleted`);
-      await this.loadCache();
-      this.renderSettings(type);
+      else await API.deleteMaterial(id);
+      this.toast(`${w.one[0].toUpperCase()}${w.one.slice(1)} "${item.name}" deleted`);
+      await this.refreshTaxonomyTab(type);
     } catch (e) { this.toast(e.message, 'error'); }
   },
 

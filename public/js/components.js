@@ -1524,61 +1524,112 @@ const UI = {
   },
 
   // ── Settings panels ──
-  settingsPanel(title, items, type) {
-    const listHtml = items.map(item => {
-      const color = item.color ? `<span class="color-dot" style="background:${this.esc(item.color)}"></span>` : '';
-      const preset = item.is_preset ? '<span class="badge" style="font-size:0.65rem;padding:2px 6px;border-radius:4px;background:color-mix(in srgb, var(--tint) 6%, transparent);color:var(--text-muted);font-weight:600;margin-left:6px;border:1px solid color-mix(in srgb, var(--tint) 8%, transparent);letter-spacing:0.04em">PRESET</span>' : '';
-      const count = item.model_count != null ? `<span style="font-size:.75rem;color:var(--text-muted)">${item.model_count || item.usage_count || 0}</span>` : '';
-      const canDelete = type === 'materials' ? !item.is_preset : true;
-      const isAdmin = App.currentUser?.role === 'admin';
-      return `<div class="settings-item">
-        <span class="settings-item-name">${color} ${this.esc(item.name)}${preset}</span>
-        <div class="settings-item-actions">
-          ${count}
-          ${canDelete && isAdmin ? `<button class="btn btn-ghost btn-xs" style="color:var(--error);padding:4px" onclick="App.deleteSettingsItem(${this.jsArg(type)},${item.id},${this.jsArg(item.name)})"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg></button>` : ''}
-        </div>
-      </div>`;
-    }).join('');
+  /** Words for the Categories, Tags and Materials tabs, by tab. */
+  TAXONOMY_WORDS: {
+    categories: { title: 'Categories', one: 'category', none: 'No categories yet.', uses: n => `${n} ${n === 1 ? 'model' : 'models'}`, usesNone: 'No models', deleteNote: n => n ? `${n} ${n === 1 ? 'model loses' : 'models lose'} this category and ${n === 1 ? 'goes' : 'go'} back to no category. The models stay.` : 'No model uses it.' },
+    tags: { title: 'Tags', one: 'tag', none: 'No tags yet.', uses: n => `${n} ${n === 1 ? 'model' : 'models'}`, usesNone: 'No models', deleteNote: n => n ? `It is taken off ${n} ${n === 1 ? 'model' : 'models'}. The models stay.` : 'No model uses it.' },
+    materials: { title: 'Materials', one: 'material', none: 'No materials yet.', uses: n => `Used in ${n} ${n === 1 ? 'print' : 'prints'}`, usesNone: 'Not used yet', deleteNote: n => n ? `${n} logged ${n === 1 ? 'print keeps' : 'prints keep'} their entry, without a material.` : 'No logged print uses it.' }
+  },
 
-    const colorInput = type === 'categories' ? `
-      <div style="width:36px;height:36px;border-radius:50%;overflow:hidden;border:2px solid var(--border);position:relative">
-        <input type="color" id="add-${type}-color" value="#8b5cf6" style="width:150%;height:150%;position:absolute;top:-25%;left:-25%;border:none;background:none;cursor:pointer">
-      </div>` : '';
-
+  /**
+   * The Categories, Tags or Materials tab: a header with the count and (for admins) an
+   * Add box, then the list with Edit and Delete on each row. `type` is the tab's name.
+   */
+  taxonomyTab(type, items = [], { isAdmin = false } = {}) {
+    const w = this.TAXONOMY_WORDS[type];
     const iconMap = {
-      categories: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="opacity:.6"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>',
-      tags: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="opacity:.6"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
-      materials: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="opacity:.6"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>'
+      categories: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>',
+      tags: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
+      materials: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>'
     };
-
-    const defaultMatBlock = type === 'materials' ? `
-      <div style="margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--border)">
-        <label class="form-label" style="margin-bottom:6px">Default Print Material</label>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <select class="form-select" id="default-material-select" onchange="App.setDefaultMaterial(this.value)" style="max-width:220px">
+    const colorInput = type === 'categories' ? `
+          <label class="taxonomy-color" title="Color for the new category">
+            <input type="color" id="add-${type}-color" value="#8b5cf6" aria-label="Color for the new category">
+          </label>` : '';
+    const def = (() => { try { return localStorage.getItem('gv_default_material') || 'PLA'; } catch (e) { return 'PLA'; } })();
+    const defaultMat = type === 'materials' ? `
+        <div class="form-group taxonomy-default">
+          <label class="form-label" for="default-material-select">Default material for new prints</label>
+          <select class="form-select" id="default-material-select" onchange="App.setDefaultMaterial(this.value)">
             ${items.map(m => {
-              const def = localStorage.getItem('gv_default_material') || 'PLA';
-              const isSel = (String(m.id) === String(def) || m.name.toLowerCase() === def.toLowerCase());
-              return `<option value="${m.id}" ${isSel ? 'selected' : ''}>${this.esc(m.name)}</option>`;
+              const isSel = String(m.id) === String(def) || String(m.name).toLowerCase() === String(def).toLowerCase();
+              return `<option value="${this.escapeHtml(m.id)}" ${isSel ? 'selected' : ''}>${this.esc(m.name)}</option>`;
             }).join('')}
           </select>
-          <span style="font-size:0.75rem;color:var(--text-muted)">Pre-selected when logging new prints</span>
+          <p class="form-hint">Picked first when you log a print. Saved in this browser.</p>
+        </div>` : '';
+    const filter = items.length > 8 ? `
+        <input type="search" class="form-input taxonomy-filter" id="filter-${type}-input" placeholder="Find a ${w.one}" aria-label="Find a ${w.one}" oninput="App.filterTaxonomyList(this)">` : '';
+    return `
+      <div class="glass-panel taxonomy-panel" data-taxonomy="${type}">
+        <div class="panel-header">
+          <div class="panel-title">${iconMap[type] || ''}${w.title}</div>
+          <span class="taxonomy-count">${items.length}</span>
         </div>
-      </div>` : '';
+        <div class="panel-body">
+          ${defaultMat}
+          ${isAdmin ? `
+          <div class="add-inline taxonomy-add">
+            <input class="form-input" id="add-${type}-input" maxlength="100" placeholder="New ${w.one} name" aria-label="New ${w.one} name" onkeydown="if (event.key === 'Enter') { event.preventDefault(); App.addSettingsItem('${type}'); }">
+            ${colorInput}
+            <button type="button" class="btn btn-primary btn-sm" onclick="App.addSettingsItem('${type}')">Add</button>
+          </div>` : ''}
+          ${filter}
+          <div class="taxonomy-list-box">${this.taxonomyList(type, items, { isAdmin })}</div>
+        </div>
+      </div>`;
+  },
 
-    return `<div class="glass-panel">
-      <div class="panel-header"><div class="panel-title">${iconMap[type] || ''} ${title}</div></div>
-      <div class="panel-body">
-        ${defaultMatBlock}
-        ${listHtml ? `<div class="settings-list">${listHtml}</div>` : '<div style="color:var(--text-muted);font-size:.875rem;padding:8px 0">None yet</div>'}
-        ${App.currentUser?.role === 'admin' ? `
-        <div class="add-inline" style="margin-top:14px">
-          <input class="form-input" id="add-${type}-input" placeholder="Add new ${type.slice(0,-1)}..." onkeydown="if (event.key === 'Enter') { event.preventDefault(); App.addSettingsItem('${type}'); }">
-          ${colorInput}
-          <button class="btn btn-primary btn-sm" onclick="App.addSettingsItem('${type}')">Add</button>
+  /** The rows of the Categories, Tags or Materials tab. */
+  taxonomyList(type, items = [], { isAdmin = false } = {}) {
+    const w = this.TAXONOMY_WORDS[type];
+    if (!items.length) return `<div class="taxonomy-empty">${w.none}${isAdmin ? ` Add one above.` : ''}</div>`;
+    const rows = items.map(item => {
+      const n = Number(type === 'materials' ? item.usage_count : item.model_count) || 0;
+      const color = type === 'categories' ? `<span class="color-dot" style="background:${this.esc(item.color || '#8b5cf6')}"></span>` : '';
+      const preset = item.is_preset ? '<span class="printer-chip" title="Comes with LayerLoft">Built in</span>' : '';
+      const canChange = isAdmin && !(type === 'materials' && item.is_preset);
+      return `
+        <div class="settings-item taxonomy-item" data-id="${this.escapeHtml(item.id)}" data-name="${this.escapeHtml(String(item.name).toLowerCase())}">
+          <div class="taxonomy-item-main">
+            <span class="settings-item-name">${color}<span>${this.esc(item.name)}</span>${preset}</span>
+            <span class="taxonomy-uses">${n ? w.uses(n) : w.usesNone}</span>
+          </div>
+          ${canChange ? `
+          <div class="settings-item-actions printer-item-actions">
+            <button type="button" class="btn btn-secondary btn-sm" title="Edit ${this.escapeHtml(item.name)}" onclick="App.editSettingsItem('${type}', ${Number(item.id)})">Edit</button>
+            <button type="button" class="btn btn-ghost btn-sm printer-delete-btn" title="Delete ${this.escapeHtml(item.name)}" onclick="App.deleteSettingsItem('${type}', ${Number(item.id)})">Delete</button>
+          </div>` : ''}
+        </div>`;
+    }).join('');
+    return `<div class="settings-list taxonomy-list">${rows}</div><div class="taxonomy-empty" data-filter-empty hidden>No match.</div>`;
+  },
+
+  /** The Edit pop-up for a category, tag or material. */
+  taxonomyForm(type, item) {
+    const w = this.TAXONOMY_WORDS[type];
+    const n = Number(type === 'materials' ? item.usage_count : item.model_count) || 0;
+    const note = type === 'materials'
+      ? (n ? `The ${n} logged ${n === 1 ? 'print' : 'prints'} that use it show the new name.` : '')
+      : (n ? `The ${n} ${n === 1 ? 'model' : 'models'} with this ${w.one} keep it, under the new name.` : '');
+    const rulesNote = type === 'materials' ? '' : ' Automatic sorting rules that name the old name keep using it until you change them.';
+    return `
+      <form id="taxonomy-form" class="taxonomy-form" onsubmit="App.handleSaveSettingsItem(event, '${type}', ${Number(item.id)})" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="taxonomy-name">Name</label>
+          <input id="taxonomy-name" type="text" name="name" required maxlength="100" class="form-input" value="${this.escapeHtml(item.name)}">
+        </div>
+        ${type === 'categories' ? `
+        <div class="form-group">
+          <label class="form-label" for="taxonomy-color">Color</label>
+          <input id="taxonomy-color" type="color" name="color" class="taxonomy-color-input" value="${this.escapeHtml(item.color || '#8b5cf6')}">
         </div>` : ''}
-      </div>
-    </div>`;
+        ${note || rulesNote ? `<p class="form-hint">${note}${rulesNote}</p>` : ''}
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>`;
   },
 
   // ── Dashboard sections ──
