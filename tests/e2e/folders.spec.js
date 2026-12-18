@@ -123,6 +123,8 @@ test('closing the Full Screen preview keeps the file dialog\'s 3D viewer, and cl
   await page.locator('#modal-close-btn').click();
   await expect(page.locator('#modal-overlay')).not.toHaveClass(/active/);
   await expect.poll(viewers).toEqual([]);
+  expectNoBrowserErrors(page);
+});
 
 test('the Folder Explorer landing page opens the Models page in the Folders view', async ({ page }) => {
   await page.goto('/#/dashboard');
