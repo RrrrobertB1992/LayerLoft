@@ -3,7 +3,7 @@
 const { test, expect, expectNoBrowserErrors, api } = require('./support/test');
 const { PHONE, expectFitsScreen, expectInsideScreen } = require('./support/phone');
 
-test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
 
 const TABS = ['categories', 'tags', 'materials', 'ui', 'printers', 'ai', 'modelSites', 'mcp', 'smtp', 'system', 'backup', 'maintenance', 'users', 'security', 'about'];
 
