@@ -861,6 +861,8 @@ const App = {
     const modal = document.getElementById('modal');
     if (modal) {
       modal.className = 'modal';
+      // A closed dialog stays in the page, hidden, so its 3D viewer is stopped here.
+      if (typeof Viewer !== 'undefined') Viewer.releaseIn(modal);
     }
     this.initialModalFormSnapshot = null;
     // A login dialog closed without logging in doesn't open anything later.
@@ -4239,8 +4241,9 @@ const App = {
 
   closePreviewFileModal(e) {
     if (e && e.stopPropagation) e.stopPropagation();
-    if (typeof Viewer !== 'undefined') Viewer.cleanup();
     const el = document.getElementById('preview-modal-container');
+    // Only the full screen preview's own viewer stops; the one in the file dialog under it keeps going (#178).
+    if (typeof Viewer !== 'undefined') Viewer.releaseIn(el);
     if (el) el.remove();
     if (this.previewKeyHandler) {
       document.removeEventListener('keydown', this.previewKeyHandler);

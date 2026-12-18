@@ -81,6 +81,49 @@ test('Tag Items in the Folders view adds the tags, and new or deleted categories
   expectNoBrowserErrors(page);
 });
 
+// Issue #178: closing the Full Screen preview stopped every 3D viewer, also the one in
+// the file dialog under it. Now it stops only its own, and closing the file dialog
+// stops the dialog's viewer.
+test('closing the Full Screen preview keeps the file dialog\'s 3D viewer, and closing the dialog stops it', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  const id = await createModel(page, { name: 'E2E Full Screen Model', files: ['cube.stl'], variant: 'fullscreen' });
+  const category = (await api(page, 'GET', `/api/models/${id}`)).body.category_name;
+  expect(category, 'the model was sorted into a category').toBeTruthy();
+  const viewers = () => page.evaluate(() => Viewer.activeViewers.map(v => v.container && v.container.id));
+  /** How many frames the file dialog's viewer draws in half a second. */
+  const dialogFrames = () => page.evaluate(() => new Promise(resolve => {
+    const v = Viewer.activeViewers.find(x => x.container && x.container.id === 'browse-file-viewer-container');
+    if (!v) return resolve(0);
+    let frames = 0;
+    const draw = v.renderer.render.bind(v.renderer);
+    v.renderer.render = (...args) => { frames++; return draw(...args); };
+    setTimeout(() => { v.renderer.render = draw; resolve(frames); }, 500);
+  }));
+
+  // The model's file, from the Folders view.
+  await page.goto('/#/models');
+  await page.locator('#view-mode-folders').click();
+  await page.locator('#browse-content .model-card[data-path]').filter({ has: page.locator('.model-card-name', { hasText: category }) }).first().click();
+  await page.locator('#browse-content .model-card[data-path]').filter({ has: page.locator('.model-card-name', { hasText: 'E2E Full Screen Model' }) }).click();
+  await page.locator('#browse-content .model-card-name', { hasText: 'cube-fullscreen.stl' }).click();
+  const dialog = modal(page);
+  await expect(dialog.locator('#browse-file-viewer-container canvas')).toBeVisible({ timeout: 20000 });
+  await expect.poll(viewers).toEqual(['browse-file-viewer-container']);
+
+  // Full Screen opens a second viewer; closing it leaves the dialog's viewer drawing.
+  await dialog.getByRole('button', { name: 'Full Screen' }).click();
+  await expect(page.locator('#full-preview-viewer canvas')).toBeVisible({ timeout: 20000 });
+  await expect.poll(viewers).toEqual(['browse-file-viewer-container', 'full-preview-viewer']);
+  await page.locator('#preview-file-overlay .modal-close').click();
+  await expect(page.locator('#preview-modal-container')).toHaveCount(0);
+  await expect.poll(viewers).toEqual(['browse-file-viewer-container']);
+  expect(await dialogFrames(), 'the file dialog\'s viewer still draws').toBeGreaterThan(0);
+
+  // Closing the file dialog stops its viewer too.
+  await page.locator('#modal-close-btn').click();
+  await expect(page.locator('#modal-overlay')).not.toHaveClass(/active/);
+  await expect.poll(viewers).toEqual([]);
+
 test('the Folder Explorer landing page opens the Models page in the Folders view', async ({ page }) => {
   await page.goto('/#/dashboard');
   const before = (await api(page, 'GET', '/api/system/public-config')).body;
