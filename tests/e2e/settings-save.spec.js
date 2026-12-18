@@ -31,7 +31,7 @@ test('a switch on User Interface waits for Save, and Save keeps it', async ({ pa
   await expect(status).toHaveText('You have unsaved changes');
   await expect(save).toBeEnabled();
   await expect(discard).toBeEnabled();
-  expect((await savedSettings(page)).show_card_file_count === 'false').toBe(before);
+  expect((await savedSettings(page)).show_card_file_count !== 'false').toBe(before);
 
   // Flipping it back means nothing is unsaved again.
   await box.locator('xpath=ancestor::label[contains(@class,"toggle-card")][1]').click();
@@ -110,7 +110,7 @@ test('leaving a tab with unsaved changes asks first', async ({ page }) => {
   page.once('dialog', d => d.accept());
   await page.locator('.settings-nav-btn[data-tab="security"]').click();
   await expect(page.locator('#settings-content form[data-settings-form="Security"]')).toBeVisible();
-  expect((await savedSettings(page)).show_card_print_status === 'false').toBe(before);
+  expect((await savedSettings(page)).show_card_print_status !== 'false').toBe(before);
   expectNoBrowserErrors(page);
 });
 
