@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.6 (December 18, 2026): update.sh loads several pull requests at once
+
+- **update.sh loads several pull requests at once ([#185](https://github.com/RrrrobertB1992/LayerLoft/pull/185)):** `./update.sh 25 27 31` merges each pull request on top of the latest main, in the order given, on a local branch named after the numbers (`prs-25-27-31`), so they can be tried together. If two of them change the same lines, nothing is changed and the script says which pull requests clash and in which files. The version number and the notes in `CHANGELOG.md` and `README.md`, which every pull request changes, are combined by themselves. Loading one pull request (`./update.sh 25`) works as before.
+
 ### 4.6.5 (December 18, 2026): The Folder Explorer landing page opens the Folders view
 
 - **The Folder Explorer landing page opens the Folders view ([#184](https://github.com/RrrrobertB1992/LayerLoft/pull/184)):** with **Default Landing Page** set to **Folder Explorer** in **Settings > User Interface**, opening LayerLoft went to an address with no page behind it, so it showed the Dashboard. It now opens the Models page in the Folders view.
