@@ -517,6 +517,9 @@ Object.assign(App, {
       this.toast(`Suggest tags for new uploads ${checked ? 'turned on' : 'turned off'}`);
       this.loadAiStatus({ force: true });
     } catch (e) {
+      // The switch goes back to what is saved (#159).
+      const box = document.getElementById('ai-suggest-new-uploads');
+      if (box) box.checked = !checked;
       this.toast(e.message || 'Failed to save the setting', 'error');
     }
   }

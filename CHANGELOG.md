@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.4.6 (December 18, 2026): Settings: clearer errors on tabs and switches
+
+- **Settings: clearer errors on tabs and switches ([#160](https://github.com/RrrrobertB1992/LayerLoft/pull/160)):** a Settings tab that can't load its settings, for example because LayerLoft stopped or the login ran out, now says so with the reason and a **Try again** button, instead of showing the grey loading box forever ([#158](https://github.com/RrrrobertB1992/LayerLoft/issues/158)). A switch that saves as soon as it is flipped (the feature switches on **User Interface**, **Security**, **System & Storage**, **3D Printers** and **AI**) goes back to the saved position when the save fails, so it never shows the opposite of what is saved ([#159](https://github.com/RrrrobertB1992/LayerLoft/issues/159)).
+
 ### 4.4.5 (December 18, 2026): Printer presets brought up to date
 
 - **Printer presets brought up to date ([#157](https://github.com/RrrrobertB1992/LayerLoft/pull/157)):** the **Fill in from a common printer** list on the printer form now groups printers by maker and adds current models: Bambu Lab P2S, H2D and H2S, Prusa MK4S, Core One L and XL, Creality Ender-3 V3 SE and K2 Plus, Elegoo Centauri Carbon, Anycubic Kobra S1, and Flashforge Adventurer 5M, Adventurer 5M Pro, AD5X, Creator 5 and Creator 5 Pro. Every size comes from the maker's own spec page. Older models such as the Bambu Lab X1C and P1S, Prusa MK4 and the original Ender 3 stay in the list, since people still own them. Saved printers don't change.
