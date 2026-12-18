@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.5.4 (December 18, 2026): Security no longer says unsaved changes when nothing changed
+
+- **Security no longer says unsaved changes when nothing changed ([#170](https://github.com/RrrrobertB1992/LayerLoft/pull/170)):** opening **Settings > Security** could show **You have unsaved changes** right away. A browser's password manager can take the single sign-on **Client ID** and **Client Secret** boxes for a login and fill in your LayerLoft username and password, which also means a Save could store your password as the sign-on secret. These boxes, and the SMTP username and password, now tell the browser not to fill them, and anything a browser fills in by itself on User Interface, System & Storage or Security goes back to what is saved.
+
 ### 4.5.3 (December 18, 2026): Owner role in place of Master Admin
 
 - **Owner role in place of Master Admin ([#169](https://github.com/RrrrobertB1992/LayerLoft/pull/169)):** the first account is now the **Owner**, a role of its own instead of an Admin with a "Master Admin" badge. The Owner can do everything with no limits, including showing saved keys and **Reset LayerLoft to stock**; it can't be deleted, its role can't be changed, and nobody else can be made the Owner. **Admin** stays as it was: everything except what only the Owner can do. On the first start after updating, the existing first account becomes the Owner by itself, so nothing needs doing. **Settings > Users & Roles** shows the Owner first with an **Owner** badge, the role guide explains it, and the sidebar under your name says Owner. The first account made on a new install, also through single sign-on, is the Owner, and a single sign-on group can't change it.

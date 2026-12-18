@@ -149,3 +149,25 @@ test('System & Storage and Security save the same way, each with its own message
   });
   expectNoBrowserErrors(page);
 });
+
+test('opening User Interface, System & Storage or Security shows nothing unsaved', async ({ page }) => {
+  // Open each tab from the menu, as you would, and give the page a moment to settle.
+  await page.goto('/#/settings?tab=ui');
+  for (const tab of ['ui', 'system', 'security', 'ui', 'security']) {
+    await page.locator(`.settings-nav-btn[data-tab="${tab}"]`).click();
+    const form = page.locator('#settings-content form[data-settings-form]');
+    await expect(page.locator('.settings-nav-btn.active')).toHaveAttribute('data-tab', tab);
+    await expect(form.locator('[data-save-status]')).toHaveText('No unsaved changes');
+    await page.waitForTimeout(1000);
+    await form.locator('[data-save-status]').click(); // a click reveals what a browser filled in
+    await expect(form.locator('[data-save-status]')).toHaveText('No unsaved changes');
+    await expect(form.getByRole('button', { name: /^Save / })).toBeDisabled();
+  }
+
+  // A browser's password manager isn't offered Security's sign-on fields as a login,
+  // so it can't fill your LayerLoft password into Client Secret.
+  const form = page.locator('#settings-content form[data-settings-form="Security"]');
+  await expect(form.locator('input[name="oidc_client_id"]')).toHaveAttribute('autocomplete', 'off');
+  await expect(form.locator('input[name="oidc_client_secret"]')).toHaveAttribute('autocomplete', 'new-password');
+  expectNoBrowserErrors(page);
+});

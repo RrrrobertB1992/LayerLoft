@@ -1569,6 +1569,13 @@ async function runStaticAndUiChecks() {
     }
     assert(!systemSettingsHtml.includes('MCP Protocol Server Active') && !systemSettingsHtml.includes('Serving 6 tools'), 'System & Storage should not claim a fixed MCP server status');
     assert(typeof App.watchSettingsForm === 'function' && typeof App.discardSettingsForm === 'function' && typeof App.confirmLeaveSettingsForm === 'function', 'Expected the Settings save-bar helpers in app.js');
+    // A browser's password manager shouldn't take Security's or SMTP's sign-on fields for a
+    // login: filling them made Security say it had unsaved changes, and a Save would store
+    // the LayerLoft password as the secret.
+    assert(/name="oidc_client_id" autocomplete="off"/.test(securitySettingsHtml) && /name="oidc_client_secret" autocomplete="new-password"/.test(securitySettingsHtml), 'Security\'s Client ID and Client Secret should tell a password manager not to fill them');
+    const smtpSettingsHtml = UI.smtpSettingsForm({});
+    assert(/name="smtp_user" autocomplete="off"/.test(smtpSettingsHtml) && /name="smtp_pass" autocomplete="new-password"/.test(smtpSettingsHtml), 'The SMTP username and password should tell a password manager not to fill them');
+    assert(typeof App.undoSettingsAutofill === 'function', 'Expected App.undoSettingsAutofill, which puts back a field a browser filled in by itself');
     // The backup and restore moved to their own tab, Backup & Data Protection (#55).
     const backupHtml = UI.backupSettingsForm(null);
     assert(systemSettingsHtml.includes("App.switchSettingsTab('backup')") && !systemSettingsHtml.includes('/api/system/backup"'), 'System & Storage should point to the Backup & Data Protection tab instead of holding the backup');
