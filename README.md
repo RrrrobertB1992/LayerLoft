@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🖨️ **3D Printers settings rebuilt:** **Settings > 3D Printers** now matches the other tabs: a printer list with a connection dot and an **Add printer** button, Add and Edit in a pop-up with a **Test connection** button, and the printers' on/off switch on the same tab.
 - 🌡️ **Every nozzle, or no temperatures, in the sidebar:** each printer in **Settings > 3D Printers** has one **Temperatures in the sidebar** choice: the first nozzle and the bed (as before), every nozzle (N1 to N4 on a Snapmaker U1), or hidden, showing only whether it is connected.
 - 🧹 **Reset LayerLoft to stock:** the master admin can clear every model and everything in the database except their own account, to start over without test models, from **Settings > Backup & Data Protection**. See [Reset to stock](#reset-to-stock).
 - 🎨 **Themes set every color:** each color theme now sets all of the page's colors in one place, which fixes a few spots in the Light theme that were hard to read and makes adding a new theme a single block in the stylesheet.

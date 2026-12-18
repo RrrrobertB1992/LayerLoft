@@ -1059,6 +1059,48 @@ select option{background:var(--bg-card);color:var(--text-primary)}
   gap: 10px;
 }
 
+/* ─── Settings > 3D Printers ─────────────────────────────────────────────── */
+.printers-toggle { margin-bottom: 16px; }
+.printers-off-note { font-size: 0.8rem; color: var(--warning-text); margin: -6px 0 16px; }
+.printers-list { margin-bottom: 0; }
+.printer-item { gap: 12px; }
+.printer-item-main { flex: 1; min-width: 0; }
+.printer-item-name { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; font-weight: 600; color: var(--text-primary); }
+.printer-item-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.printer-item-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 4px 0 0 16px; font-size: 0.775rem; color: var(--text-muted); }
+.printer-url { overflow-wrap: anywhere; margin-right: 2px; }
+.printer-chip { padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); background: color-mix(in srgb, var(--tint) 4%, transparent); color: var(--text-secondary); white-space: nowrap; }
+.printer-item-actions { flex-shrink: 0; gap: 6px; }
+.printer-delete-btn { color: var(--error-text); }
+.printer-delete-btn:hover { color: var(--error-text); background: color-mix(in srgb, var(--error) 10%, transparent); }
+.printer-status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; background: var(--text-muted); opacity: 0.6; }
+.printer-status-dot[data-state="none"] { background: transparent; border: 1px solid var(--text-muted); }
+.printer-status-dot[data-state="online"] { background: var(--success); opacity: 1; }
+.printer-status-dot[data-state="offline"] { background: var(--error); opacity: 1; }
+.printers-empty { text-align: center; padding: 28px 20px; border: 1px dashed var(--border); border-radius: var(--radius-md); background: var(--bg-secondary); color: var(--text-muted); font-size: 0.85rem; }
+.printers-empty-title { font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
+.printers-empty p { margin: 0 0 14px; }
+.form-section { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.form-section:last-of-type { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+.form-section-title { margin: 0 0 4px; font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+.form-section .form-group:last-child { margin-bottom: 0; }
+.form-hint { font-size: 0.75rem; color: var(--text-muted); margin: 4px 0 12px; }
+.form-group .form-hint { margin-bottom: 0; }
+.printer-bed-fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.printer-bed-fields .form-label { margin-bottom: 4px; }
+.printer-connection-fields { margin-top: 16px; }
+.printer-connection-fields[hidden] { display: none; }
+.printer-remove-key { margin-top: 8px; font-size: 0.8rem; color: var(--text-secondary); }
+.printer-test-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.printer-test-result { font-size: 0.8rem; color: var(--text-muted); }
+.printer-test-result[data-state="ok"] { color: var(--success-text); }
+.printer-test-result[data-state="error"] { color: var(--error-text); }
+@media (max-width: 640px) {
+  .printer-item { flex-wrap: wrap; }
+  .printer-item-actions { margin-left: 16px; }
+  .printer-bed-fields { grid-template-columns: 1fr; }
+}
+
 .color-dot {
   width: 12px;
   height: 12px;

@@ -425,6 +425,7 @@ const App = {
           wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
           const ws = new WebSocket(wsUrl.toString());
           this.printerSockets[p.id] = ws;
+          this.setPrinterStatus(p.id, 'connecting');
           // What this connection knows: the nozzle heaters shown and each heater's temperature.
           ws.layerloft = { extruders: ['extruder'], temps: {} };
 
@@ -471,6 +472,7 @@ const App = {
           };
           
           ws.onclose = () => {
+            if (this.printerSockets[p.id] === ws) this.setPrinterStatus(p.id, 'offline');
             const widget = document.getElementById(`printer-widget-${p.id}`);
             if(widget) {
               const dot = widget.querySelector('.status-dot');
@@ -489,6 +491,7 @@ const App = {
 
   /** Shows a printer's sidebar widget as connected, with its temperatures if it has them. */
   markPrinterConnected(id) {
+    this.setPrinterStatus(id, 'online');
     const widget = document.getElementById(`printer-widget-${id}`);
     if (!widget) return;
     const dot = widget.querySelector('.status-dot');
@@ -514,6 +517,25 @@ const App = {
     ws.onmessage = null;
     try { ws.close(); } catch(e) {}
     delete this.printerSockets[id];
+    if (this.printerStatus) delete this.printerStatus[id];
+  },
+
+  /**
+   * Notes whether a printer's sidebar connection is 'connecting', 'online' or 'offline',
+   * and shows it on the printer's row in Settings > 3D Printers when that is open.
+   */
+  setPrinterStatus(id, status) {
+    this.printerStatus = this.printerStatus || {};
+    this.printerStatus[id] = status;
+    const row = [...document.querySelectorAll('.printer-item')].find(el => el.dataset.printerId === String(id));
+    const dot = row && row.querySelector('.printer-status-dot');
+    if (dot && dot.dataset.state !== 'none') dot.outerHTML = UI.printerStatusHtml(this.printerConnected(id));
+  },
+
+  /** Whether a printer's sidebar connection is open (true), closed (false) or not known yet (null). */
+  printerConnected(id) {
+    const status = this.printerStatus && this.printerStatus[id];
+    return status === 'online' ? true : status === 'offline' ? false : null;
   },
 
   async checkUpdates() {
@@ -1886,6 +1908,7 @@ const App = {
   },
 
   // Add a printer, or save the one being edited under its own id (issues #57 and #58).
+  // The form is in a pop-up; saving closes it and redraws only the printer list.
   async handleSavePrinter(e) {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -1894,17 +1917,27 @@ const App = {
     const url = String(fd.get('url') || '').trim().replace(/\/+$/, '');
     const newKey = String(fd.get('api_key') || '');
     const sizes = ['bed_width', 'bed_depth', 'bed_height'].map(k => String(fd.get(k) || '').trim());
-    if (!name) return this.toast('Give the printer a name.', 'error');
+    if (!name) {
+      e.target.elements.name.focus();
+      return this.toast('Give the printer a name.', 'error');
+    }
     const filled = sizes.filter(v => v !== '').length;
     if (filled > 0 && filled < 3) return this.toast('Fill in the bed width, depth and max height, or leave all three empty.', 'error');
     const bed = sizes.map(Number);
     if (filled === 3 && bed.some(v => !Number.isFinite(v) || v <= 0)) return this.toast('The bed size has to be numbers above 0 mm.', 'error');
-    if (!url && filled === 0) return this.toast('Add a Moonraker URL, a bed size, or both.', 'error');
+    if (!url && filled === 0) return this.toast('Add a Moonraker address, a bed size, or both.', 'error');
+    if (url && !/^https?:\/\/[^\s/]+/i.test(url)) return this.toast('The Moonraker address has to start with http:// or https://', 'error');
 
+    const button = e.target.querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
     try {
       const printers = await this.loadPrinters();
       const old = id ? printers.find(p => String(p.id) === id) : null;
-      if (id && !old) return this.toast('That printer was removed. Add it again.', 'error');
+      if (id && !old) {
+        this.closeModal();
+        this.refreshPrintersList(printers);
+        return this.toast('That printer was removed. Add it again.', 'error');
+      }
       const printer = old ? { ...old } : { id: Date.now().toString() };
       printer.name = name;
       printer.url = url;
@@ -1924,26 +1957,107 @@ const App = {
       }
       const next = old ? printers.map(p => (String(p.id) === id ? printer : p)) : [...printers, printer];
       await API.saveSystemSettings({ printers: JSON.stringify(next) });
+      this.closeModal();
       // Reconnect the edited printer's sidebar widget, in case its address changed.
       if (old) this.closePrinterSocket(old.id);
+      this.refreshPrintersList(next);
       this.initPrinters();
       this.toast(old ? 'Printer saved' : 'Printer added');
       this.loadPrinterBeds();
-      this.renderSettings('printers');
-    } catch(err) { this.toast(err.message, 'error'); }
+    } catch(err) {
+      this.toast(err.message, 'error');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  },
+
+  /** Opens the Add printer form, or the Edit form of the printer with this id, in a pop-up. */
+  async openPrinterForm(id = null) {
+    try {
+      let editing = null;
+      if (id !== null && id !== undefined) {
+        const printers = await this.loadPrinters();
+        editing = printers.find(p => String(p.id) === String(id)) || null;
+        if (!editing) {
+          this.refreshPrintersList(printers);
+          return this.toast('That printer was removed.', 'error');
+        }
+      }
+      this.openModal(editing ? `Edit ${editing.name}` : 'Add printer', UI.printerForm(editing));
+      const name = document.querySelector('#printer-form input[name="name"]');
+      if (name) name.focus();
+    } catch (err) { this.toast(err.message, 'error'); }
   },
 
   editPrinter(id) {
-    this.renderSettings('printers', { editPrinterId: id }).then(() => {
-      const box = document.getElementById('printer-form-box');
-      if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      const nameInput = document.querySelector('#printer-form input[name="name"]');
-      if (nameInput) nameInput.focus();
-    });
+    return this.openPrinterForm(id);
   },
 
-  cancelEditPrinter() {
-    this.renderSettings('printers');
+  /** Redraws the printer list in Settings > 3D Printers, if it is open. */
+  refreshPrintersList(printers) {
+    const box = document.getElementById('printers-list-box');
+    if (!box) return;
+    box.innerHTML = UI.printersList(printers, { isConnected: id => this.printerConnected(id) });
+  },
+
+  /** The temperature, API key and Test fields only matter with an address, so they show with one. */
+  updatePrinterFormConnection(form) {
+    if (!form) return;
+    const fields = form.querySelector('.printer-connection-fields');
+    if (fields) fields.hidden = !String(form.elements.url.value || '').trim();
+    const result = form.querySelector('.printer-test-result');
+    if (result) { result.textContent = ''; result.removeAttribute('data-state'); }
+  },
+
+  /**
+   * Tries the address in the form the way the sidebar does: a WebSocket to Moonraker
+   * from this browser, then asks Klipper for its nozzles. Nothing is saved.
+   */
+  testPrinterConnection(form) {
+    const result = form && form.querySelector('.printer-test-result');
+    if (!result) return;
+    const show = (state, text) => { result.dataset.state = state; result.textContent = text; };
+    const address = String(form.elements.url.value || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/[^\s/]+/i.test(address)) return show('error', 'Type an address that starts with http:// or https:// first.');
+    if (this.printerTestSocket) { try { this.printerTestSocket.close(); } catch (e) {} }
+
+    let ws;
+    try {
+      const wsUrl = new URL('/websocket', address);
+      wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(wsUrl.toString());
+    } catch (e) {
+      return show('error', 'This browser won\'t open that address. Check it, and that LayerLoft and the printer both use http or both use https.');
+    }
+    this.printerTestSocket = ws;
+    show('pending', 'Connecting…');
+    let done = false;
+    let timer = null;
+    const finish = (state, text) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+      try { ws.close(); } catch (e) {}
+      if (this.printerTestSocket === ws) this.printerTestSocket = null;
+      // The form may have closed or moved on to another address since.
+      if (result.isConnected) show(state, text);
+    };
+    timer = setTimeout(() => finish('error', 'No answer after 8 seconds. Check the address and that Moonraker is running.'), 8000);
+    ws.onopen = () => {
+      show('pending', 'Connected, asking the printer…');
+      ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'printer.objects.list', id: 2 }));
+    };
+    ws.onmessage = (event) => {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch (e) { return; }
+      if (msg.id !== 2) return;
+      if (msg.error) return finish('ok', 'Connected to Moonraker, but Klipper isn\'t ready yet.');
+      const nozzles = UI.printerExtruders(msg.result && msg.result.objects).length;
+      finish('ok', `Connected. Klipper reports ${nozzles === 1 ? '1 nozzle' : `${nozzles || 'no'} nozzles`}.`);
+    };
+    ws.onerror = () => finish('error', 'Couldn\'t connect. Check the address and that Moonraker is running.');
+    ws.onclose = () => finish('error', 'Couldn\'t connect. Check the address and that Moonraker is running.');
   },
 
   // Fills in the bed size (and the name, if it is empty) from a printer preset.
@@ -1958,18 +2072,28 @@ const App = {
   },
 
   async deletePrinter(id) {
-    if (!confirm('Remove this printer?')) return;
     try {
       let printers = await this.loadPrinters();
+      const printer = printers.find(p => String(p.id) === String(id));
+      if (!printer) return this.refreshPrintersList(printers);
+      if (!confirm(`Delete ${printer.name}? Its address and bed size are removed from LayerLoft.`)) return;
       printers = printers.filter(p => String(p.id) !== String(id));
-      const keepEditing = this.editingPrinterId && this.editingPrinterId !== String(id) ? this.editingPrinterId : null;
       await API.saveSystemSettings({ printers: JSON.stringify(printers) });
       this.closePrinterSocket(id);
+      this.refreshPrintersList(printers);
       this.initPrinters();
       this.toast('Printer removed');
       this.loadPrinterBeds();
-      this.renderSettings('printers', { editPrinterId: keepEditing });
     } catch(err) { this.toast(err.message, 'error'); }
+  },
+
+  /** The on/off switch on the 3D Printers tab (the enable_printers setting). */
+  async handleTogglePrinters(enabled) {
+    await this.handleToggleSystemSetting('enable_printers', enabled, 'Printers');
+    const note = document.querySelector('.printers-off-note');
+    if (note) note.hidden = this.isFeatureEnabled('enable_printers');
+    // The bed check and the Fits on filter read the printers only while this is on.
+    this.loadPrinterBeds();
   },
 
   async handleBackupRestore(e) {
@@ -3768,10 +3892,8 @@ const App = {
     }
   },
 
-  // editPrinterId opens the 3D Printers tab with that printer's form filled in (issue #57).
-  async renderSettings(initialTab = 'categories', { editPrinterId = null } = {}) {
+  async renderSettings(initialTab = 'categories') {
     const isAdmin = this.currentUser?.role === 'admin';
-    this.editingPrinterId = editPrinterId ? String(editPrinterId) : null;
 
     this.el.innerHTML = `
       <div class="page-header" style="margin-bottom:20px">
@@ -3909,14 +4031,12 @@ const App = {
           const mats = await API.getMaterials();
           content.innerHTML = `<div class="settings-grid">${UI.settingsPanel('Materials', mats, 'materials')}</div>`;
         } else if (tab === 'printers') {
-          const printers = await this.loadPrinters();
-          const editing = this.editingPrinterId ? printers.find(p => String(p.id) === this.editingPrinterId) || null : null;
-          if (!editing) this.editingPrinterId = null;
-          content.innerHTML = `
-            <div class="glass-panel">
-              <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>3D Printers</div></div>
-              <div class="panel-body">${UI.printersSettingsForm(printers, editing)}</div>
-            </div>`;
+          const config = await API.getSystemSettings();
+          let printers = [];
+          try { if (config.printers) printers = JSON.parse(config.printers) || []; } catch(e){}
+          if (!Array.isArray(printers)) printers = [];
+          const enabled = !(config.enable_printers === 'false' || config.enable_printers === false);
+          content.innerHTML = UI.printersSettingsTab(printers, { enabled, isConnected: id => this.printerConnected(id) });
         } else if (tab === 'security') {
           const config = await API.getSystemSettings();
           this.cachedSystemSettings = config;
@@ -4046,7 +4166,7 @@ const App = {
       if (keepScroll !== null && content.isConnected) window.scrollTo(0, keepScroll);
     };
 
-    navBtns.forEach(btn => btn.addEventListener('click', () => { this.editingPrinterId = null; switchTab(btn.dataset.tab, { fromUser: true }); }));
+    navBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab, { fromUser: true })));
     await switchTab(initialTab);
   },
 
