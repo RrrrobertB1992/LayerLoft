@@ -2220,6 +2220,7 @@ form.is-dirty .settings-save-status {
   /* Titles wrap instead of being cut off with "...". */
   .toggle-card-title { white-space: normal; overflow-wrap: anywhere; }
   .taxonomy-item .settings-item-name > span:not(.color-dot):not(.printer-chip) { white-space: normal; overflow-wrap: anywhere; }
+  .printer-item-name > span:last-child { white-space: normal; overflow-wrap: anywhere; }
   /* An AI provider's arrows and On box stay beside its name; the note goes under it. */
   .ai-provider-note { order: 2; flex-basis: 100%; padding-left: 2px; }
 }

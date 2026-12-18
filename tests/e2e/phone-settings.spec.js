@@ -37,6 +37,19 @@ test('on a phone the save bar is slim and titles wrap instead of being cut off',
     await api(page, 'DELETE', `/api/categories/${long.body.id}`);
   }
 
+  // A printer with a long name, to see it whole.
+  const system = (await api(page, 'GET', '/api/settings/system')).body;
+  const printers = system.printers || '[]';
+  const longPrinter = { id: 'e2e-phone-long', name: 'E2E Snapmaker U1 Phone Printer', bed_width: 270, bed_depth: 270, bed_height: 270 };
+  await api(page, 'POST', '/api/settings/system', { enable_printers: 'true', printers: JSON.stringify([...JSON.parse(printers), longPrinter]) });
+  try {
+    await openTab(page, 'printers');
+    await expect(page.locator('.printer-item-name').filter({ hasText: longPrinter.name })).toBeVisible();
+    expect(await cutTitles(page, '.printer-item-name > span:last-child'), 'printer names cut off').toEqual([]);
+  } finally {
+    await api(page, 'POST', '/api/settings/system', { printers, enable_printers: String(system.enable_printers ?? 'false') });
+  }
+
   await openTab(page, 'ui');
   const form = page.locator('form[data-tab="ui"]');
   const bar = form.locator('.settings-save-bar');
