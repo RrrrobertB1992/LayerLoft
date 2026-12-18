@@ -123,9 +123,9 @@ test('the Settings menu is grouped, and on a phone it is one dropdown that follo
   await expect.poll(() => tabTop(page)).toBeGreaterThanOrEqual(bar);
   await expect(page.locator('#settings-content .panel-title').first()).toBeInViewport();
 
-  // Back goes to the tab before, and the dropdown follows it.
-  await page.goBack();
-  await loaded(page, 'System & Storage');
-  await expect(select).toHaveValue('system');
+  // A reload keeps that tab, and the dropdown still shows it.
+  await page.reload();
+  await loaded(page, 'Model Context Protocol (MCP) Server');
+  await expect(select).toHaveValue('mcp');
   expectNoBrowserErrors(page);
 });
