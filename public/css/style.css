@@ -1380,7 +1380,8 @@ html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
   .dashboard-panels{grid-template-columns:1fr 1fr}
 }
 @media(max-width:768px){
-  .dashboard-panels{grid-template-columns:1fr}
+  .dashboard-panels{grid-template-columns:minmax(0,1fr)}
+  .dashboard-panels > *{min-width:0}
   .navbar{padding:0 16px}
   .nav-links .nav-link span{display:none}
   .nav-link{padding:8px 10px}
