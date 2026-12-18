@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.4 (December 18, 2026): Settings fit a phone
+
+- **Settings fit a phone ([#PRNUM](https://github.com/RrrrobertB1992/LayerLoft/pull/PRNUM), part of [#175](https://github.com/RrrrobertB1992/LayerLoft/issues/175)):** on a phone, switch titles (such as **List Files Inside ZIP Archives** or **Save Backups on a Schedule**) and category, tag and material names wrap instead of being cut off with "...". The save bar on **User Interface**, **System & Storage** and **Security** is one slim row with **Discard** and **Save** (about 50 px tall instead of 130 px with three-line buttons); screen readers still hear the full names. The store and data folder lines on **System & Storage** and **Backup & Data Protection** break at spaces and slashes, not in the middle of words ("3 m odels"), and go under their label when there's no room. The theme dropdown on User Interface stays inside its box, the **Issuer Discovery URL** box on Security gets a line of its own above **Test Discovery** when needed, and on **AI** each provider's arrows and **On** box stay beside its name. Boxes laid out in columns throughout the app (on Settings tabs, in the AI suggestions and elsewhere) are never wider than the space they're in.
+
 ### 4.6.3 (December 18, 2026): A model page that loads late no longer covers the next page, and two flaky browser tests fixed
 
 - **A model page that loads late no longer covers the page opened after it ([#177](https://github.com/RrrrobertB1992/LayerLoft/pull/177), fixes [#142](https://github.com/RrrrobertB1992/LayerLoft/issues/142)):** when you left a model page while it was still loading (for example right after saving an Edit), it finished anyway and drew itself over the next page, so the Models page showed the model again with none of its own buttons. A model page, the Collections page, a collection's page and a shared model's page now draw nothing once another page is open. This was the browser test that sometimes waited a whole minute for the Folders View button.
