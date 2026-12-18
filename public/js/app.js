@@ -3977,6 +3977,20 @@ const App = {
       navBtns.forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === tab);
       });
+      // The menu scrolls on its own, so bring the open tab's button into it.
+      const activeBtn = this.el.querySelector(`.settings-nav-btn[data-tab="${tab}"]`);
+      const sidebar = activeBtn && activeBtn.closest('.settings-nav-sidebar');
+      if (sidebar && sidebar.scrollHeight > sidebar.clientHeight) {
+        const sideTop = sidebar.getBoundingClientRect().top;
+        const btnTop = activeBtn.getBoundingClientRect().top - sideTop + sidebar.scrollTop;
+        // At the top of the page the menu's end can be below the window, so count
+        // only the part of the menu that is on the screen.
+        const shown = Math.max(80, Math.min(sidebar.clientHeight, window.innerHeight - sideTop - 16));
+        if (btnTop < sidebar.scrollTop) sidebar.scrollTop = Math.max(0, btnTop - 40);
+        else if (btnTop + activeBtn.offsetHeight > sidebar.scrollTop + shown) {
+          sidebar.scrollTop = btnTop + activeBtn.offsetHeight - shown + 16;
+        }
+      }
       if (navSelect && navSelect.value !== tab) navSelect.value = tab;
       // The address names the open tab, so a reload or Back opens it again.
       if (location.hash.startsWith('#/settings') && location.hash !== `#/settings?tab=${tab}`) {

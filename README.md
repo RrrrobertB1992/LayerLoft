@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 📌 **Settings menu stays in view:** on a long Settings tab the menu stays on screen and scrolls on its own, so every tab is a click away.
 - 🗂️ **Settings menu grouped:** the Settings tabs are sorted into six groups (Library, Appearance, Connections, Storage & Data, Accounts & Security, About), and on a phone the menu is one dropdown, so the open tab starts right under it.
 - ⚠️ **Settings says when something fails:** a Settings tab that can't load shows why, with a **Try again** button, and a switch whose save fails goes back to the saved position.
 - 📋 **Printer presets brought up to date:** the printer form's preset list is grouped by maker and adds current Bambu Lab, Prusa, Creality, Elegoo, Anycubic and Flashforge printers, with sizes from each maker's site.
