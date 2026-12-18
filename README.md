@@ -13,6 +13,7 @@
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
 - 🎨 **A clearer category color picker:** preset colors with a ring and an easy-to-see check on the chosen one, and a **Custom color** button above them that swaps the presets for sliders and a hex code box, set to the chosen color.
+- 🔒 **Security without false warnings:** opening Settings > Security no longer says you have unsaved changes when your browser fills in its sign-on boxes.
 - 👑 **Owner role:** the first account is the **Owner**, with no limits; it replaces the Master Admin, and Admin stays as it was.
 - 💾 **One Save button on User Interface, System and Security:** nothing on these tabs saves until you press **Save** in the bar at the bottom, with **Discard changes** next to it, and leaving with unsaved changes asks first.
 - 👥 **Users & Roles tidied up:** accounts in rows with a role guide, **Invite** in a pop-up, and an invite link to copy when email isn't set up.

@@ -3090,12 +3090,12 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
 
               <div>
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Client ID</label>
-                <input type="text" name="oidc_client_id" value="${this.esc(config.oidc_client_id || '')}" placeholder="layerloft-client" class="form-input" style="width: 100%">
+                <input type="text" name="oidc_client_id" autocomplete="off" value="${this.esc(config.oidc_client_id || '')}" placeholder="layerloft-client" class="form-input" style="width: 100%">
               </div>
 
               <div>
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Client Secret</label>
-                <input type="password" name="oidc_client_secret" placeholder="${config.oidc_has_secret ? '•••••••• (Secret Configured)' : 'Enter client secret'}" class="form-input" style="width: 100%">
+                <input type="password" name="oidc_client_secret" autocomplete="new-password" placeholder="${config.oidc_has_secret ? '•••••••• (Secret Configured)' : 'Enter client secret'}" class="form-input" style="width: 100%">
                 ${config.oidc_has_secret ? `<div style="margin-top: 6px;">${this.secretReveal('oidc', 'secret')}</div>` : ''}
               </div>
 
@@ -3374,12 +3374,12 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
 
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">SMTP Username</label>
-              <input type="text" name="smtp_user" value="${this.esc(config.smtp_user || '')}" placeholder="user@example.com" class="form-input" style="width: 100%">
+              <input type="text" name="smtp_user" autocomplete="off" value="${this.esc(config.smtp_user || '')}" placeholder="user@example.com" class="form-input" style="width: 100%">
             </div>
 
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">SMTP Password</label>
-              <input type="password" name="smtp_pass" value="${this.esc(config.smtp_pass || '')}" placeholder="••••••••" class="form-input" style="width: 100%">
+              <input type="password" name="smtp_pass" autocomplete="new-password" value="${this.esc(config.smtp_pass || '')}" placeholder="••••••••" class="form-input" style="width: 100%">
               ${config.smtp_has_pass ? `<div style="margin-top: 6px;">${this.secretReveal('smtp', 'password')}</div>` : ''}
             </div>
 

@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.5.4 (December 18, 2026): Categories: a clearer color picker
+### 4.5.5 (December 18, 2026): Categories: a clearer color picker
 
 - **Categories: a clearer color picker ([#167](https://github.com/RrrrobertB1992/LayerLoft/pull/167)):** a category's color is now chosen in LayerLoft's own picker instead of the browser's. It shows 18 preset colors; the chosen one gets a ring around it and a check mark that is dark or light to stand out on that color (before, the white check mark blended into most colors). A **Custom color** button above the presets swaps them for **Hue**, **Saturation** and **Lightness** sliders and a **Hex code** box, set to the color that was chosen; the button then reads **Preset colors** to go back. The top of the picker shows the chosen color with its name and code. A category whose color isn't a preset opens with Custom color already showing. In the **Add** box, the color button opens the same picker under the box. It works with the keyboard (arrow keys move along the presets) and on a phone, in every theme.
+
+### 4.5.4 (December 18, 2026): Security no longer says unsaved changes when nothing changed
+
+- **Security no longer says unsaved changes when nothing changed ([#170](https://github.com/RrrrobertB1992/LayerLoft/pull/170)):** opening **Settings > Security** could show **You have unsaved changes** right away. A browser's password manager can take the single sign-on **Client ID** and **Client Secret** boxes for a login and fill in your LayerLoft username and password, which also means a Save could store your password as the sign-on secret. These boxes, and the SMTP username and password, now tell the browser not to fill them, and anything a browser fills in by itself on User Interface, System & Storage or Security goes back to what is saved.
 
 ### 4.5.3 (December 18, 2026): Owner role in place of Master Admin
 
