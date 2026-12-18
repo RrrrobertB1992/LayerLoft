@@ -48,8 +48,10 @@ test('on a touch screen the card tick box shows and ticks without opening the mo
   await expect(card).toHaveClass(/selected/);
   await expect(page).toHaveURL(/#\/models$/);
   await expect(page.locator('#bulk-action-bar-container .bulk-action-bar.active')).toBeVisible();
-  await page.locator('#bulk-action-bar-container .bulk-action-bar.active').getByRole('button', { name: 'Clear' }).click();
+  // A second tap unticks it.
+  await box.tap();
   await expect(card).not.toHaveClass(/selected/);
+  await expect(page.locator('#bulk-action-bar-container .bulk-action-bar.active')).toHaveCount(0);
   expectNoBrowserErrors(page);
 });
 
