@@ -678,6 +678,20 @@ body[data-show-card-print-status="false"] .model-card-printed-status{display:non
 .card-hover-btn{background:none;border:none;color:var(--text-secondary);border-radius:50%;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;transition:all .15s ease;cursor:pointer;padding:0;line-height:1;text-decoration:none}
 .card-hover-btn:hover{color:var(--text-primary);background:color-mix(in srgb, var(--tint) 14%, transparent);transform:scale(1.1)}
 
+/* ─── Touch screens and phones: buttons you can tap (issue #175) ──────────────
+   With no mouse there is no pointer to rest on a card, so its tick box and its
+   Preview / Add to collection / Download buttons are always shown. */
+@media (hover: none), (pointer: coarse) {
+  .model-card-checkbox{opacity:1;pointer-events:auto;width:28px;height:28px;border-radius:6px}
+  .model-card-hover-actions{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+  .card-hover-btn{width:34px;height:34px}
+}
+@media (max-width: 600px) {
+  .btn-xs{min-height:30px;justify-content:center}
+  .sidebar-section-header .btn-icon{padding:8px !important}
+}
+
+
 .model-card-body{padding:14px}
 .model-card-name{font-size:.925rem;font-weight:600;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-primary)}
 .model-card-meta{display:flex;align-items:center;gap:10px;font-size:.75rem;color:var(--text-secondary)}
@@ -747,6 +761,7 @@ body[data-enable-printers="false"] .printer-action { display: none !important; }
 
 /* ─── Search & Filters ──────────────────────────────────────────────────── */
 .toolbar{display:flex;align-items:center;gap:10px;margin-bottom:20px;flex-wrap:wrap}
+.toolbar-view-modes{display:flex;gap:4px;margin-left:auto;border-left:1px solid var(--border);padding-left:12px}
 .search-box{flex:1;min-width:200px;position:relative;display:flex;align-items:center}
 .search-box input{width:100%;height:34px;padding:0 12px 0 32px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:.8125rem;outline:none;transition:border-color var(--transition), background var(--transition)}
 .search-box input:focus{border-color:var(--border-focus);background:var(--bg-card)}
@@ -756,6 +771,32 @@ body[data-enable-printers="false"] .printer-action { display: none !important; }
 .filter-select:hover{color:var(--text-primary);border-color:var(--border-hover)}
 .filter-select:focus{border-color:var(--border-focus);color:var(--text-primary)}
 .filter-select option{background:var(--bg-card);color:var(--text-primary)}
+
+/* ─── Phones: top bar, Models filters and footer (issue #175) ───────────────── */
+@media (max-width: 768px) {
+  /* The Models filters two to a row instead of one, so the first models show
+     without scrolling past every dropdown. */
+  .models-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
+  .models-toolbar > .search-box, .models-toolbar > .format-filter-bar{grid-column:1 / -1}
+  .models-toolbar .search-box{min-width:0}
+  .models-toolbar .filter-select{min-width:0;width:100%}
+  .models-toolbar > .btn{justify-content:center;min-height:36px}
+  .models-toolbar .toolbar-view-modes{margin-left:0;border-left:none;padding-left:0;justify-content:space-around;align-items:center;background:var(--bg-input);border:1px solid var(--border);border-radius:6px}
+}
+@media (max-width: 600px) {
+  .app-topbar{padding:0 12px;gap:8px}
+  .mobile-menu-btn{padding:8px;flex-shrink:0}
+  /* No keyboard shortcut on a phone, and the search box takes the room that's left. */
+  .search-shortcut{display:none}
+  .topbar-search-wrapper, .topbar-search-wrapper:focus-within{flex:1;width:auto;min-width:0}
+  .topbar-actions{gap:8px;flex-shrink:0}
+  .topbar-actions .btn{white-space:nowrap}
+  /* Footer links big enough to tap. */
+  .footer-content{gap:8px;flex-wrap:wrap}
+  .footer-right{gap:4px}
+  .footer-link{margin-left:0;padding:10px 8px !important;min-height:36px}
+}
+
 select option{background:var(--bg-card);color:var(--text-primary)}
 
 /* ─── File Upload ───────────────────────────────────────────────────────── */

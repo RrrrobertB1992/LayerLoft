@@ -12,7 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
-- 📱 **Fits a phone screen:** the Dashboard and the Folders view no longer make the page shrink on a phone, and the selection bar and messages stay on the screen.
+- 📱 **Models page on a phone:** filters two to a row, no Ctrl K in the top bar, and tick boxes that show on a touch screen.
 - 🔓 **Log in as often as you like:** only wrong passwords count toward the 5-tries login limit, and **Unblock** in Settings > Security lets a locked address in again straight away.
 - 🎨 **A clearer category color picker:** preset colors with a ring and an easy-to-see check on the chosen one, and a **Custom color** button above them that swaps the presets for sliders and a hex code box, set to the chosen color.
 - 🔒 **Security without false warnings:** opening Settings > Security no longer says you have unsaved changes when your browser fills in its sign-on boxes.
