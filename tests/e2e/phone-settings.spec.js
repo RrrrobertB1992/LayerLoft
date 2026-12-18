@@ -57,8 +57,12 @@ test('on a phone the save bar is slim and titles wrap instead of being cut off',
   const barBox = await bar.boundingBox();
   expect(barBox.height, 'the save bar is one slim row').toBeLessThan(70);
   // Short words on the phone, the same names for screen readers.
-  await expect(form.getByRole('button', { name: 'Save User Interface Settings' })).toHaveText('Save');
-  await expect(form.getByRole('button', { name: 'Discard changes' })).toHaveText('Discard');
+  for (const [name, short] of [['Save User Interface Settings', 'Save'], ['Discard changes', 'Discard']]) {
+    const button = form.getByRole('button', { name, exact: true });
+    await expect(button.locator('.label-short')).toBeVisible();
+    await expect(button.locator('.label-short')).toHaveText(short);
+    await expect(button.locator('.label-long')).toBeHidden();
+  }
   // The theme dropdown stays inside its box.
   const theme = await page.locator('#ui-theme-selector').boundingBox();
   const themeBox = await page.locator('#ui-theme-selector').evaluate(el => el.closest('[style*="grid-template-columns"]').getBoundingClientRect().right);
