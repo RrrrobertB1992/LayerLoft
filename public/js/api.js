@@ -75,6 +75,10 @@ const API = {
   testSMTP(data) { return this.request('/api/settings/smtp/test', { method: 'POST', body: JSON.stringify(data) }); },
   testOidcDiscovery(issuer_url) { return this.request('/api/settings/oidc/test', { method: 'POST', body: JSON.stringify({ issuer_url }) }); },
   getViewMode() { return this.request('/api/settings/view-mode'); },
+  // Shows one saved API key, token or password (master admin only, with their password)
+  revealSecret(secret, password) {
+    return this.request('/api/system/secrets/reveal', { method: 'POST', body: JSON.stringify({ secret, password }) });
+  },
   // Reset to stock (master admin only)
   resetToStock(data) {
     return this.request('/api/system/reset-to-stock', { method: 'POST', body: JSON.stringify(data) });

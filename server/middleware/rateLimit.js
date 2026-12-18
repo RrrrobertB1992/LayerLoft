@@ -51,6 +51,20 @@ const authLimiter = rateLimit({
   validate: { xForwardedForHeader: false }
 });
 
+// Showing a saved API key or password (master admin only, with their password).
+// Only refused tries count (a wrong password, or not the master admin), so 10 of
+// them lock it for 15 minutes.
+const revealLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (req, res) => res.statusCode !== 401 && res.statusCode !== 403,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many tries to show a saved key. Try again in 15 minutes.' },
+  validate: { xForwardedForHeader: false }
+});
+
 const heavyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 60,
@@ -73,6 +87,7 @@ const loginLimiter = rateLimit({
 module.exports = {
   apiLimiter,
   authLimiter,
+  revealLimiter,
   heavyLimiter,
   loginLimiter,
   trackFailedLogin,

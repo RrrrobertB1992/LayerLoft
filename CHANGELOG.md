@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.4.8 (December 18, 2026): Show saved API keys to the master admin
+
+- **Show saved API keys to the master admin ([#162](https://github.com/RrrrobertB1992/LayerLoft/pull/162)):** every saved key in Settings now has a **Show** button for the master admin (the first account), and no one else. It asks for the master admin's password, and only then shows the saved key with **Copy** and **Hide** buttons. It covers the AI keys (**Settings > AI**), the Thingiverse App Token (**Settings > Model Sites**), each printer's Moonraker API key (**Settings > 3D Printers**, in the printer's Edit window), the SMTP password (**Settings > SMTP & Mail**) and the single sign-on client secret (**Settings > Security**). A wrong password shows nothing, 10 wrong passwords in 15 minutes pause the button, and the log notes who showed which key but never the key itself. Printer API keys are no longer sent to the browser at all: before this, any admin could read them in the page's data. Other admins still see only that a key is saved, as before. MCP API keys are not saved by LayerLoft, so they can't be shown again.
+
 ### 4.4.7 (December 18, 2026): Settings menu grouped, with a dropdown on phones
 
 - **Settings menu grouped, with a dropdown on phones ([#161](https://github.com/RrrrobertB1992/LayerLoft/pull/161)):** the Settings menu now sorts its 15 tabs into six groups with a small heading each: **Library** (Categories, Tags, Materials), **Appearance** (User Interface), **Connections** (3D Printers, AI, Model Sites, MCP Server, SMTP & Mail), **Storage & Data** (System & Storage, Backup & Data Protection, Maintenance & Logs), **Accounts & Security** (Users & Roles, Security) and **About**. SMTP & Mail moved out of the hardware part of the menu, and the MCP tab is called **MCP Server** in the menu. On a phone or a narrow window the long menu is replaced by one **Settings section** dropdown with the same groups, so the open tab starts right under it instead of below 15 buttons. Every tab and its settings stay the same.
