@@ -42,6 +42,8 @@ test('adding a tag with Enter keeps the tab and the Add box, and the count goes 
   await input.fill('E2E-ENTER-TAG');
   await input.press('Enter');
   await expect(toasts(page)).toContainText('There is already a tag called "E2E-ENTER-TAG".');
+  await expect(row(page, 'tags', 'E2E-ENTER-TAG')).toHaveCount(0);
+  page.browserErrors.splice(0, page.browserErrors.length, ...page.browserErrors.filter(e => !/status of 409 .*\/api\/tags/.test(e)));
 
   // The categories box says "category" now, not "categorie" (issue #148).
   await page.locator('.settings-nav-btn[data-tab="categories"]').click();
@@ -51,6 +53,7 @@ test('adding a tag with Enter keeps the tab and the Add box, and the count goes 
 
 test('a category can be renamed and recolored, and its models and the sidebar follow', async ({ page }) => {
   page.on('dialog', d => d.accept());
+  await page.goto('/#/dashboard');
   expect((await api(page, 'POST', '/api/categories', { name: 'E2E Rename Cat', color: '#22c55e' })).status).toBe(201);
   const catId = await idOf(page, 'categories', 'E2E Rename Cat');
   const modelId = await createModel(page, { name: 'E2E Category Rename Model', files: ['cube.stl'], variant: 'catrename' });
@@ -110,6 +113,8 @@ test('a tag can be renamed, its models keep it, and a name already taken is refu
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(toasts(page)).toContainText('A tag with that name already exists');
   await expect(dialog.locator('#taxonomy-name')).toBeVisible();
+  // The browser logs the refused save; that is the answer this test asked for.
+  page.browserErrors.splice(0, page.browserErrors.length, ...page.browserErrors.filter(e => !/status of 409 .*\/api\/tags\/\d+/.test(e)));
 
   await dialog.locator('#taxonomy-name').fill('e2e-new-tag');
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -134,6 +139,7 @@ test('materials that come with LayerLoft stay as they are; added ones can be ren
   await expect(pla.getByRole('button')).toHaveCount(0);
   const plaId = await idOf(page, 'materials', 'PLA');
   expect((await api(page, 'PUT', `/api/materials/${plaId}`, { name: 'Not PLA' })).status).toBe(403);
+  page.browserErrors.splice(0, page.browserErrors.length, ...page.browserErrors.filter(e => !/status of 403 .*\/api\/materials\/\d+/.test(e)));
 
   await page.locator('#add-materials-input').fill('E2E-RENAME-MAT');
   await mats.getByRole('button', { name: 'Add' }).click();
@@ -156,6 +162,7 @@ test('materials that come with LayerLoft stay as they are; added ones can be ren
 });
 
 test('a long tag list gets a Find box', async ({ page }) => {
+  await page.goto('/#/dashboard');
   for (let i = 1; i <= 9; i++) {
     const res = await api(page, 'POST', '/api/tags', { name: `e2e-find-${i}` });
     expect([201, 409]).toContain(res.status);

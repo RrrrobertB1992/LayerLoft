@@ -22,6 +22,8 @@ router.post('/categories', authenticate, (req, res) => {
   try {
     const { name, color } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    // Names differ only in capital letters count as the same name, as when renaming.
+    if (get('SELECT id FROM categories WHERE name=? COLLATE NOCASE', [name.trim()])) return res.status(409).json({ error: 'Already exists' });
     const r = run('INSERT INTO categories (name,color) VALUES (?,?)', [name.trim(), color || '#8b5cf6']);
     res.status(201).json(get('SELECT * FROM categories WHERE id=?', [r.lastId]));
   } catch (e) {
@@ -74,6 +76,8 @@ router.post('/tags', authenticate, (req, res) => {
   try {
     const { name } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    // Names differ only in capital letters count as the same name, as when renaming.
+    if (get('SELECT id FROM tags WHERE name=? COLLATE NOCASE', [name.trim()])) return res.status(409).json({ error: 'Already exists' });
     const r = run('INSERT INTO tags (name) VALUES (?)', [name.trim()]);
     res.status(201).json(get('SELECT * FROM tags WHERE id=?', [r.lastId]));
   } catch (e) {
@@ -126,6 +130,8 @@ router.post('/materials', authenticate, (req, res) => {
   try {
     const { name } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+    // Names differ only in capital letters count as the same name, as when renaming.
+    if (get('SELECT id FROM materials WHERE name=? COLLATE NOCASE', [name.trim()])) return res.status(409).json({ error: 'Already exists' });
     const r = run('INSERT INTO materials (name,is_preset) VALUES (?,0)', [name.trim()]);
     res.status(201).json(get('SELECT * FROM materials WHERE id=?', [r.lastId]));
   } catch (e) {
