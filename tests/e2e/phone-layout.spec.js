@@ -1,10 +1,10 @@
-// LayerLoft on a phone (issue #175), at the size of a Samsung Galaxy S26: 384 x 832
-// CSS pixels, with touch and the phone's zoom rules. When anything on a page is
+// LayerLoft on a phone (issue #175), at the size of a Samsung Galaxy S26: 360 x 780
+// CSS pixels at 3 device pixels each, with touch and the phone's zoom rules. When anything on a page is
 // wider than the screen, Chrome on a phone shrinks the whole page to fit it and all
 // the text gets small, so these tests check that each page fits the screen.
 const { test, expect, expectNoBrowserErrors, createModel } = require('./support/test');
 const { PHONE, expectFitsScreen, expectInsideScreen } = require('./support/phone');
-test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
 
 test('the Dashboard, Folders view and My Profile fit a phone screen', async ({ page }) => {
   // Something to show on the Dashboard and in the Folders view, added on the phone.

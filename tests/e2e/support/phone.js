@@ -1,9 +1,9 @@
 // Checks for LayerLoft on a phone (issue #175), at the size of a Samsung Galaxy S26:
-// 384 x 832 CSS pixels. A test file uses them with
-// test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }).
+// 360 x 780 CSS pixels at 3 device pixels per CSS pixel. A test file uses them with
+// test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 }).
 const { expect } = require('@playwright/test');
 
-const PHONE = { width: 384, height: 832 };
+const PHONE = { width: 360, height: 780 };
 
 /** Checks the page is drawn at full size, with nothing sticking out past the right edge. */
 async function expectFitsScreen(page, where) {
