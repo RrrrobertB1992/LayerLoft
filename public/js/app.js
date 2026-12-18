@@ -734,6 +734,14 @@ const App = {
     } else if (path === '/models') {
       document.getElementById('nav-models')?.classList.add('active');
       this.renderModels(Object.fromEntries(params));
+    } else if (path === '/browse') {
+      // The "Folder Explorer" landing page (Settings > User Interface) opens the
+      // Models page in the Folders view. There was no page at #/browse, so it showed
+      // the Dashboard.
+      if (this.isFeatureEnabled('enable_browse')) this.libraryViewMode = 'folder';
+      history.replaceState(null, '', '#/models');
+      document.getElementById('nav-models')?.classList.add('active');
+      this.renderModels({});
     } else if (path.startsWith('/models/')) {
       document.getElementById('nav-models')?.classList.add('active');
       this.renderModelDetail(path.split('/')[2]);

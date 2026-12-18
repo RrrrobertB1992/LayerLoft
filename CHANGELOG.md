@@ -4,9 +4,17 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.6.4 (December 18, 2026): Model page and 3D viewer fit a phone
+### 4.6.6 (December 18, 2026): Pages fit a phone screen
 
-- **Model page and 3D viewer fit a phone ([#183](https://github.com/RrrrobertB1992/LayerLoft/pull/183), part of [#175](https://github.com/RrrrobertB1992/LayerLoft/issues/175)):** on a phone, the path at the top of a model page (Library / category / model) wraps whole parts instead of squeezing each into a narrow column, and the empty space of about 260 px between the badges and the **Download**, **Share** and **Edit** buttons is gone (it was there on any screen below 1024 px). In the 3D Studio the size label is on one line, **Spin**, **Cover** and **Upright** show as icons only, and the view buttons, colors and **Grid** under the model wrap onto two rows instead of running off the right edge. **Full screen** now covers the top bar and the sidebar: before, while the pointer was on the viewer (always, on a computer) they stayed on top of it.
+- **Pages fit a phone screen ([#179](https://github.com/RrrrobertB1992/LayerLoft/pull/179), part of [#175](https://github.com/RrrrobertB1992/LayerLoft/issues/175)):** on a phone, Chrome shrinks the whole page when anything on it is wider than the screen, so all the text got small. The **Dashboard** did this because its Recent Models, Recent Prints and Material Usage panels stayed side by side; they are now one under another below 768 px, and the four numbers at the top are two by two on a phone instead of four rows. The **Models** page did it as soon as there were more models than fit on one page, because the page buttons under the grid (Prev, the page numbers, Next) were one row wider than the phone; they now wrap. It also shrank when a category or tag had a long name, because the column of filter dropdowns took the width of the widest one; they now fit the screen. The **Folders view** did it too: its row with the folder path, **+ New Category**, the count and the filter box now wraps, and the folder tree sits above the folders instead of squeezing them into a sliver. The **selection bar** you get after ticking models or folders now spans the screen and wraps its buttons, where it was a centred row cut off on both sides (Delete and Clear were out of reach), and it says "1 item selected" instead of "1 items selected". **Messages** in the corner stay on the screen and wrap a long text, and the **My Profile** tabs fit.
+
+### 4.6.5 (December 18, 2026): The Folder Explorer landing page opens the Folders view
+
+- **The Folder Explorer landing page opens the Folders view ([#184](https://github.com/RrrrobertB1992/LayerLoft/pull/184)):** with **Default Landing Page** set to **Folder Explorer** in **Settings > User Interface**, opening LayerLoft went to an address with no page behind it, so it showed the Dashboard. It now opens the Models page in the Folders view.
+
+### 4.6.4 (December 18, 2026): Closing the Full Screen 3D preview keeps the file dialog's viewer
+
+- **Closing the Full Screen 3D preview keeps the file dialog's viewer ([#180](https://github.com/RrrrobertB1992/LayerLoft/pull/180), fixes [#178](https://github.com/RrrrobertB1992/LayerLoft/issues/178)):** in the Folders view, a 3D file's dialog has a viewer and a **Full Screen** button. Closing the full screen preview stopped every 3D viewer, so the one in the dialog under it froze and no longer turned or zoomed. Now only the full screen preview's own viewer stops. Closing the file dialog stops its viewer too, where before it kept drawing, hidden, in the background.
 
 ### 4.6.3 (December 18, 2026): A model page that loads late no longer covers the next page, and two flaky browser tests fixed
 
