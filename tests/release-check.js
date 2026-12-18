@@ -1594,6 +1594,23 @@ async function runStaticAndUiChecks() {
     assert(/name="url"(?![^>]*required)/.test(printersHtml), 'The Moonraker URL must be optional on the printer form');
     assert(/name="bed_width"/.test(printersHtml) && /name="bed_depth"/.test(printersHtml) && /name="bed_height"/.test(printersHtml), 'The printer form needs the bed size fields');
     assert(UI.PRINTER_PRESETS.some(p => p.name === 'Snapmaker U1' && p.bed_width === 270), 'The printer presets need the Snapmaker U1');
+    // The preset list: every printer has a maker, a unique name and a whole bed size,
+    // makers come A to Z with each maker's printers together, and the form groups them.
+    const presetNames = new Set();
+    UI.PRINTER_PRESETS.forEach(p => {
+      assert(p.maker && p.name && p.name.startsWith(p.maker.split(' ')[0]), `Preset ${p.name} needs a maker its name starts with`);
+      assert([p.bed_width, p.bed_depth, p.bed_height].every(v => Number.isFinite(v) && v > 0), `Preset ${p.name} needs a whole bed size`);
+      assert(!presetNames.has(p.name), `Preset ${p.name} is listed twice`);
+      presetNames.add(p.name);
+    });
+    const presetMakers = UI.PRINTER_PRESETS.map(p => p.maker).filter((m, i, all) => i === 0 || all[i - 1] !== m);
+    assert(new Set(presetMakers).size === presetMakers.length, 'Each maker\'s presets must sit together');
+    assert(presetMakers.join('|') === [...presetMakers].sort((a, b) => a.localeCompare(b)).join('|'), 'Preset makers must be in A to Z order');
+    ['Bambu Lab P2S', 'Prusa MK4S', 'Creality K2 Plus', 'Elegoo Centauri Carbon', 'Anycubic Kobra S1', 'Flashforge Adventurer 5M', 'Flashforge Creator 5 Pro', 'Bambu Lab X1C', 'Prusa MK4']
+      .forEach(n => assert(presetNames.has(n), `The printer presets need the ${n}`));
+    const ad5m = UI.PRINTER_PRESETS.findIndex(p => p.name === 'Flashforge Adventurer 5M');
+    assert(UI.PRINTER_PRESETS[ad5m].bed_width === 220 && UI.PRINTER_PRESETS[ad5m].bed_height === 220, 'The Adventurer 5M bed is 220 mm each way');
+    assert(printersHtml.includes('<optgroup label="Flashforge">') && printersHtml.includes(`<option value="${ad5m}">Flashforge Adventurer 5M (220 × 220 × 220 mm)</option>`), 'The preset list groups printers by maker, and each option points at its preset');
     assert(/class="printer-connection-fields" hidden/.test(printersHtml), 'A new printer has no address, so its connection fields start hidden');
     assert(printersHtml.includes('App.testPrinterConnection(') && printersHtml.includes('Add printer') && printersHtml.includes('App.dismissModal()'), 'The Add form needs a Test connection button, Cancel and Add printer');
     assert(/Cancel[\s\S]*Add printer<\/button>/.test(printersHtml), 'Cancel comes before Save, as on the other forms');

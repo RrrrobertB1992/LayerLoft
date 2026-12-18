@@ -51,8 +51,15 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   // The temperature, API key and Test fields only show with an address.
   await expect(form.locator('.printer-connection-fields')).toBeHidden();
 
-  // A preset fills the bed size and the empty name in. No URL: a bed-check-only printer.
-  await form.locator('select[name="preset"]').selectOption({ label: 'Snapmaker U1 (270 × 270 × 270 mm)' });
+  // The presets are grouped by maker. Picking one fills the bed size and the empty name in.
+  const preset = form.locator('select[name="preset"]');
+  await expect(preset.locator('optgroup[label="Flashforge"] option')).toContainText(['Flashforge Adventurer 5M (220 × 220 × 220 mm)']);
+  await preset.selectOption({ label: 'Flashforge Adventurer 5M (220 × 220 × 220 mm)' });
+  await expect(form.locator('input[name="name"]')).toHaveValue('Flashforge Adventurer 5M');
+  await expect(form.locator('input[name="bed_depth"]')).toHaveValue('220');
+  await form.locator('input[name="name"]').fill('');
+  // No URL: a bed-check-only printer.
+  await preset.selectOption({ label: 'Snapmaker U1 (270 × 270 × 270 mm)' });
   await expect(form.locator('input[name="name"]')).toHaveValue('Snapmaker U1');
   await expect(form.locator('input[name="bed_width"]')).toHaveValue('270');
   await expect(form.locator('input[name="bed_height"]')).toHaveValue('270');
