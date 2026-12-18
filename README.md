@@ -13,12 +13,13 @@
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
 - 🎨 **A clearer category color picker:** preset colors with a ring and an easy-to-see check on the chosen one, and a **Custom color** button above them that swaps the presets for sliders and a hex code box, set to the chosen color.
+- 💾 **One Save button on User Interface, System and Security:** nothing on these tabs saves until you press **Save** in the bar at the bottom, with **Discard changes** next to it, and leaving with unsaved changes asks first.
 - 👥 **Users & Roles tidied up:** accounts in rows with a role guide, **Invite** in a pop-up, and an invite link to copy when email isn't set up.
 - ✏️ **Rename categories, tags and materials:** Settings > Categories, Tags and Materials have an **Edit** button on each row to rename it (and recolor a category); models keep it under the new name, and each row shows how many models use it.
 - 📌 **Settings menu stays in view:** on a long Settings tab the menu stays on screen and scrolls on its own, so every tab is a click away.
 - 🔑 **Show a saved key:** the master admin can show any saved API key, token or password in Settings (AI keys, the Thingiverse token, printer API keys, SMTP password, single sign-on secret) after typing their password. Other admins see only that a key is saved.
 - 🗂️ **Settings menu grouped:** the Settings tabs are sorted into six groups (Library, Appearance, Connections, Storage & Data, Accounts & Security, About), and on a phone the menu is one dropdown, so the open tab starts right under it.
-- ⚠️ **Settings says when something fails:** a Settings tab that can't load shows why, with a **Try again** button, and a switch whose save fails goes back to the saved position.
+- ⚠️ **Settings says when something fails:** a Settings tab that can't load shows why, with a **Try again** button, and a switch that saves on its own goes back to the saved position when its save fails.
 - 📋 **Printer presets brought up to date:** the printer form's preset list is grouped by maker and adds current Bambu Lab, Prusa, Creality, Elegoo, Anycubic and Flashforge printers, with sizes from each maker's site.
 - 🖨️ **3D Printers settings rebuilt:** **Settings > 3D Printers** now matches the other tabs: a printer list with a connection dot and an **Add printer** button, Add and Edit in a pop-up with a **Test connection** button, and the printers' on/off switch on the same tab.
 - 🌡️ **Every nozzle, or no temperatures, in the sidebar:** each printer in **Settings > 3D Printers** has one **Temperatures in the sidebar** choice: the first nozzle and the bed (as before), every nozzle (N1 to N4 on a Snapmaker U1), or hidden, showing only whether it is connected.

@@ -2218,6 +2218,23 @@ const UI = {
       </form>`;
   },
 
+  /**
+   * The bar at the end of the User Interface, System & Storage and Security tabs. Every
+   * switch and field on those tabs waits for Save, as on the other Settings tabs. The
+   * bar stays at the bottom of the window, says whether anything is unsaved, and offers
+   * Discard changes; App.watchSettingsForm keeps it up to date.
+   */
+  settingsSaveBar(label) {
+    return `
+        <div class="settings-save-bar" data-save-bar>
+          <span class="settings-save-status" data-save-status role="status">No unsaved changes</span>
+          <div class="settings-save-actions">
+            <button type="button" class="btn btn-secondary" data-discard disabled onclick="App.discardSettingsForm(this.form)">Discard changes</button>
+            <button type="submit" class="btn btn-primary" data-save disabled>${this.esc(label)}</button>
+          </div>
+        </div>`;
+  },
+
   uiSettingsForm(config = {}) {
     config = config || {};
     const currentTheme = (typeof localStorage !== 'undefined' && localStorage.getItem('gv_theme')) || config.default_theme || 'glass';
@@ -2226,7 +2243,7 @@ const UI = {
     const currentDensity = (typeof localStorage !== 'undefined' && localStorage.getItem('gv_grid_density')) || 'comfortable';
 
     return `
-      <form onsubmit="App.handleSaveSystemSettings(event)" class="form-grid">
+      <form onsubmit="App.handleSaveSystemSettings(event)" class="form-grid" data-settings-form="User Interface" data-tab="ui">
         <!-- 1. Theme & Visual Appearance -->
         <div style="grid-column: 1 / -1; margin-bottom: 24px">
           <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
@@ -2239,13 +2256,13 @@ const UI = {
             <div style="display: flex; flex-direction: column; justify-content: space-between;">
               <div>
                 <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Application Theme</label>
-                <select id="ui-theme-selector" name="default_theme" class="form-input theme-selector" onchange="App.previewTheme(this.value)" style="width: 100%; margin-bottom: 8px;">
+                <select id="ui-theme-selector" name="default_theme" class="form-input" onchange="App.previewSettingsTheme(this.value)" style="width: 100%; margin-bottom: 8px;">
                   <option value="glass" ${currentTheme === 'glass' ? 'selected' : ''}>Glass / Studio Dark (Default)</option>
                   <option value="industrial" ${currentTheme === 'industrial' ? 'selected' : ''}>Industrial (Monospace High-Contrast)</option>
                   <option value="light" ${currentTheme === 'light' ? 'selected' : ''}>Clean Studio Light</option>
                 </select>
               </div>
-              <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 4px;">Changes apply instantly across your current workspace.</span>
+              <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 4px;">You see it right away. Save keeps it, for this browser and as the default for new visitors.</span>
             </div>
 
             <div style="display: flex; flex-direction: column; justify-content: space-between;">
@@ -2253,12 +2270,12 @@ const UI = {
                 <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Accent Color</label>
                 <input type="hidden" name="default_accent" id="setting-default-accent" value="${this.esc(currentAccent)}">
                 <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 6px 2px 8px 2px; min-height: 44px;">
-                  <button type="button" class="accent-color-btn" data-accent="blue" style="background:#3b82f6; box-shadow: ${(currentAccent === 'blue' || currentAccent === 'cyan') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.setAccent('blue')" title="Studio Blue (Default)"></button>
-                  <button type="button" class="accent-color-btn" data-accent="emerald" style="background:#10b981; box-shadow: ${(currentAccent === 'emerald' || currentAccent === 'green') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.setAccent('emerald')" title="Emerald Green"></button>
-                  <button type="button" class="accent-color-btn" data-accent="amber" style="background:#f59e0b; box-shadow: ${(currentAccent === 'amber' || currentAccent === 'orange') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.setAccent('amber')" title="Amber Gold"></button>
-                  <button type="button" class="accent-color-btn" data-accent="rose" style="background:#f43f5e; box-shadow: ${(currentAccent === 'rose' || currentAccent === 'red') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.setAccent('rose')" title="Coral Rose"></button>
-                  <button type="button" class="accent-color-btn" data-accent="violet" style="background:#8b5cf6; box-shadow: ${(currentAccent === 'violet' || currentAccent === 'purple') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.setAccent('violet')" title="Studio Violet"></button>
-                  <button type="button" class="accent-color-btn" data-accent="teal" style="background:#14b8a6; box-shadow: ${(currentAccent === 'teal') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.setAccent('teal')" title="Teal Sage"></button>
+                  <button type="button" class="accent-color-btn" data-accent="blue" style="background:#3b82f6; box-shadow: ${(currentAccent === 'blue' || currentAccent === 'cyan') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.previewSettingsAccent('blue')" title="Studio Blue (Default)"></button>
+                  <button type="button" class="accent-color-btn" data-accent="emerald" style="background:#10b981; box-shadow: ${(currentAccent === 'emerald' || currentAccent === 'green') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.previewSettingsAccent('emerald')" title="Emerald Green"></button>
+                  <button type="button" class="accent-color-btn" data-accent="amber" style="background:#f59e0b; box-shadow: ${(currentAccent === 'amber' || currentAccent === 'orange') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.previewSettingsAccent('amber')" title="Amber Gold"></button>
+                  <button type="button" class="accent-color-btn" data-accent="rose" style="background:#f43f5e; box-shadow: ${(currentAccent === 'rose' || currentAccent === 'red') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.previewSettingsAccent('rose')" title="Coral Rose"></button>
+                  <button type="button" class="accent-color-btn" data-accent="violet" style="background:#8b5cf6; box-shadow: ${(currentAccent === 'violet' || currentAccent === 'purple') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.previewSettingsAccent('violet')" title="Studio Violet"></button>
+                  <button type="button" class="accent-color-btn" data-accent="teal" style="background:#14b8a6; box-shadow: ${(currentAccent === 'teal') ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none'};" onclick="App.previewSettingsAccent('teal')" title="Teal Sage"></button>
                 </div>
               </div>
               <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 4px;">Used for active navigation tabs, buttons, and badges.</span>
@@ -2336,7 +2353,7 @@ const UI = {
                   <div class="toggle-card-desc">Hierarchical category sorting and sidebar taxonomy.</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_categories" value="true" ${config.enable_categories === 'false' || config.enable_categories === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_categories', this.checked, 'Categories')">
+              <input type="checkbox" name="enable_categories" value="true" ${config.enable_categories === 'false' || config.enable_categories === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2351,7 +2368,7 @@ const UI = {
                   <div class="toggle-card-desc">Curated multi-part model collections and project binders.</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_collections" value="true" ${config.enable_collections === 'false' || config.enable_collections === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_collections', this.checked, 'Collections')">
+              <input type="checkbox" name="enable_collections" value="true" ${config.enable_collections === 'false' || config.enable_collections === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2366,7 +2383,7 @@ const UI = {
                   <div class="toggle-card-desc">Freeform labels, model card tag pills, and tag filters.</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_tags" value="true" ${config.enable_tags === 'false' || config.enable_tags === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_tags', this.checked, 'Tags')">
+              <input type="checkbox" name="enable_tags" value="true" ${config.enable_tags === 'false' || config.enable_tags === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2381,7 +2398,7 @@ const UI = {
                   <div class="toggle-card-desc">Quick-access favorite stars and starred models filter.</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_favorites" value="true" ${config.enable_favorites === 'false' || config.enable_favorites === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_favorites', this.checked, 'Favorites')">
+              <input type="checkbox" name="enable_favorites" value="true" ${config.enable_favorites === 'false' || config.enable_favorites === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2396,7 +2413,7 @@ const UI = {
                   <div class="toggle-card-desc">The Folders button on the Models page: one folder per category, and one per model.</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_browse" value="true" ${config.enable_browse === 'false' || config.enable_browse === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_browse', this.checked, 'Folders View')">
+              <input type="checkbox" name="enable_browse" value="true" ${config.enable_browse === 'false' || config.enable_browse === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2411,7 +2428,7 @@ const UI = {
                   <div class="toggle-card-desc">Storage metrics, model format stats, and analytics.</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_stats" value="true" ${config.enable_stats === 'false' || config.enable_stats === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_stats', this.checked, 'Statistics')">
+              <input type="checkbox" name="enable_stats" value="true" ${config.enable_stats === 'false' || config.enable_stats === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2426,7 +2443,7 @@ const UI = {
                   <div class="toggle-card-desc">Toolbar quick filters (STL, 3MF, STEP, G-Code, OBJ).</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_format_pills" value="true" ${config.enable_format_pills === 'false' || config.enable_format_pills === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_format_pills', this.checked, 'Format pills')">
+              <input type="checkbox" name="enable_format_pills" value="true" ${config.enable_format_pills === 'false' || config.enable_format_pills === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2441,7 +2458,7 @@ const UI = {
                   <div class="toggle-card-desc">Filament spool tracker, print logging, and cost estimates.</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_print_history" value="true" ${config.enable_print_history === 'false' || config.enable_print_history === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_print_history', this.checked, 'Print History')">
+              <input type="checkbox" name="enable_print_history" value="true" ${config.enable_print_history === 'false' || config.enable_print_history === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2456,7 +2473,7 @@ const UI = {
                   <div class="toggle-card-desc">Generate secure public view & download share links.</div>
                 </div>
               </div>
-              <input type="checkbox" name="enable_sharing" value="true" ${config.enable_sharing === 'false' || config.enable_sharing === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_sharing', this.checked, 'Public Sharing')">
+              <input type="checkbox" name="enable_sharing" value="true" ${config.enable_sharing === 'false' || config.enable_sharing === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
           </div>
@@ -2473,12 +2490,13 @@ const UI = {
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 16px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
               <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Gallery Grid Density</label>
+              <input type="hidden" name="local_grid_density" id="setting-grid-density" value="${this.esc(currentDensity)}">
               <div class="density-btn-group">
-                <button type="button" class="btn btn-sm density-btn ${currentDensity === 'compact' ? 'active' : 'btn-ghost'}" onclick="App.setGridDensity('compact', this)">Compact</button>
-                <button type="button" class="btn btn-sm density-btn ${currentDensity === 'comfortable' ? 'active' : 'btn-ghost'}" onclick="App.setGridDensity('comfortable', this)">Comfortable (Default)</button>
-                <button type="button" class="btn btn-sm density-btn ${currentDensity === 'large' ? 'active' : 'btn-ghost'}" onclick="App.setGridDensity('large', this)">Large</button>
+                <button type="button" class="btn btn-sm density-btn ${currentDensity === 'compact' ? 'active' : 'btn-ghost'}" onclick="App.previewSettingsDensity('compact', this)">Compact</button>
+                <button type="button" class="btn btn-sm density-btn ${currentDensity === 'comfortable' ? 'active' : 'btn-ghost'}" onclick="App.previewSettingsDensity('comfortable', this)">Comfortable (Default)</button>
+                <button type="button" class="btn btn-sm density-btn ${currentDensity === 'large' ? 'active' : 'btn-ghost'}" onclick="App.previewSettingsDensity('large', this)">Large</button>
               </div>
-              <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 8px;">Controls the card thumbnail size and number of columns per row.</span>
+              <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-top: 8px;">Controls the card thumbnail size and number of columns per row, in this browser only.</span>
             </div>
           </div>
 
@@ -2493,7 +2511,7 @@ const UI = {
                   <div class="toggle-card-desc">Show STL, 3MF, STEP format pills on model cards.</div>
                 </div>
               </div>
-              <input type="checkbox" name="show_card_format_badges" value="true" ${config.show_card_format_badges === 'false' || config.show_card_format_badges === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('show_card_format_badges', this.checked, 'Format Badges')">
+              <input type="checkbox" name="show_card_format_badges" value="true" ${config.show_card_format_badges === 'false' || config.show_card_format_badges === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2507,7 +2525,7 @@ const UI = {
                   <div class="toggle-card-desc">Show number of files contained in each model.</div>
                 </div>
               </div>
-              <input type="checkbox" name="show_card_file_count" value="true" ${config.show_card_file_count === 'false' || config.show_card_file_count === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('show_card_file_count', this.checked, 'File Count')">
+              <input type="checkbox" name="show_card_file_count" value="true" ${config.show_card_file_count === 'false' || config.show_card_file_count === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -2521,7 +2539,7 @@ const UI = {
                   <div class="toggle-card-desc">Show "Printed" or "Not printed" badge on cards.</div>
                 </div>
               </div>
-              <input type="checkbox" name="show_card_print_status" value="true" ${config.show_card_print_status === 'false' || config.show_card_print_status === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('show_card_print_status', this.checked, 'Print Status')">
+              <input type="checkbox" name="show_card_print_status" value="true" ${config.show_card_print_status === 'false' || config.show_card_print_status === false ? '' : 'checked'}>
               <span class="toggle-switch"></span>
             </label>
           </div>
@@ -2541,9 +2559,7 @@ const UI = {
           </div>
         </div>
 
-        <div style="grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end;">
-          <button type="submit" class="btn btn-primary" style="padding: 10px 24px; font-weight: 600;">Save User Interface Settings</button>
-        </div>
+        ${this.settingsSaveBar('Save User Interface Settings')}
       </form>`;
   },
 
@@ -2906,7 +2922,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
     const currentScanMode = config.scan_grouping_mode || 'folder';
 
     return `
-      <form onsubmit="App.handleSaveSystemSettings(event)" class="form-grid">
+      <form onsubmit="App.handleSaveSystemSettings(event)" class="form-grid" data-settings-form="System &amp; Storage" data-tab="system">
         <!-- 1. Model Store & Import -->
         <div style="grid-column: 1 / -1; margin-bottom: 24px">
           <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
@@ -2967,49 +2983,28 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
                 <div class="toggle-card-desc">List the 3D files and cover images inside .zip files you add, without unpacking them.</div>
               </div>
             </div>
-            <input type="checkbox" name="scan_zip_archives" value="true" ${config.scan_zip_archives === 'false' || config.scan_zip_archives === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('scan_zip_archives', this.checked, 'ZIP archive scanning')">
+            <input type="checkbox" name="scan_zip_archives" value="true" ${config.scan_zip_archives === 'false' || config.scan_zip_archives === false ? '' : 'checked'}>
             <span class="toggle-switch"></span>
           </label>
         </div>
 
-        <!-- 2. Backups moved to their own tab (#55) -->
-        <div style="grid-column: 1 / -1; margin-bottom: 24px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-          <div style="font-size: 0.8rem; color: var(--text-muted); max-width: 620px;">Database backups, restore, scheduled backups and the info export are under <strong style="color: var(--text-primary)">Backup &amp; Data Protection</strong>.</div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="App.switchSettingsTab('backup')">Open Backup &amp; Data Protection</button>
-        </div>
-
-        <!-- 3. Model Context Protocol (MCP) -->
-        <div style="grid-column: 1 / -1; margin-bottom: 24px">
-          <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
-            Model Context Protocol (MCP) Server
-          </h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Connect AI coding assistants (Claude Desktop, Cursor, Antigravity) to query and manage your 3D library directly in chat.</p>
-
-          <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
-            <div>
-              <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-                <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 8px var(--success)"></span>
-                MCP Protocol Server Active
-              </div>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; max-width: 580px;">Serving 6 tools via HTTP Server-Sent Events (SSE) and stdio CLI wrapper.</div>
-            </div>
-            <button type="button" class="btn btn-secondary" onclick="App.switchSettingsTab('mcp')" style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 18px; font-weight: 600;">
-              Configure MCP & View Guides →
-            </button>
+        <!-- 2. Backups and the MCP server have their own tabs (#55). This box only points there. -->
+        <div class="settings-related" style="grid-column: 1 / -1; margin-bottom: 24px">
+          <div class="settings-related-text">Database backups, restore and the info export are under <strong>Backup &amp; Data Protection</strong>. Connecting AI assistants to the library with the Model Context Protocol (MCP) is under <strong>MCP Server</strong>.</div>
+          <div class="settings-related-actions">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.switchSettingsTab('backup')">Open Backup &amp; Data Protection</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.switchSettingsTab('mcp')">Open MCP Server</button>
           </div>
         </div>
 
-        <div style="grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end;">
-          <button type="submit" class="btn btn-primary" style="padding: 10px 24px; font-weight: 600;">Save System Settings</button>
-        </div>
+        ${this.settingsSaveBar('Save System Settings')}
       </form>`;
   },
   securitySettingsForm(config = {}) {
     config = config || {};
     const oidcEnabled = config.oidc_enabled === 'true' || config.oidc_enabled === true;
     return `
-      <form onsubmit="App.handleSaveSystemSettings(event)" class="form-grid">
+      <form onsubmit="App.handleSaveSystemSettings(event)" class="form-grid" data-settings-form="Security" data-tab="security">
         <!-- 1. Access Control & Registration -->
         <div style="grid-column: 1 / -1; margin-bottom: 24px">
           <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
@@ -3029,7 +3024,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
                   <div class="toggle-card-desc">Allows any visitor to create an account without an invite.</div>
                 </div>
               </div>
-              <input type="checkbox" name="open_registration" value="true" ${config.open_registration === 'true' || config.open_registration === true ? 'checked' : ''} onchange="App.handleToggleSystemSetting('open_registration', this.checked, 'Open registration')">
+              <input type="checkbox" name="open_registration" value="true" ${config.open_registration === 'true' || config.open_registration === true ? 'checked' : ''}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -3043,7 +3038,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
                   <div class="toggle-card-desc">Forces all visitors to log in before viewing any models.</div>
                 </div>
               </div>
-              <input type="checkbox" name="require_login_to_view" value="true" ${config.require_login_to_view === 'true' || config.require_login_to_view === true ? 'checked' : ''} onchange="App.handleToggleSystemSetting('require_login_to_view', this.checked, 'Private instance mode')">
+              <input type="checkbox" name="require_login_to_view" value="true" ${config.require_login_to_view === 'true' || config.require_login_to_view === true ? 'checked' : ''}>
               <span class="toggle-switch"></span>
             </label>
           </div>
@@ -3068,7 +3063,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
                   <div class="toggle-card-desc">Display an SSO login button on the login modal and authenticate via OpenID Connect.</div>
                 </div>
               </div>
-              <input type="checkbox" name="oidc_enabled" value="true" ${oidcEnabled ? 'checked' : ''} onchange="App.handleToggleSystemSetting('oidc_enabled', this.checked, 'OIDC Single Sign-On')">
+              <input type="checkbox" name="oidc_enabled" value="true" ${oidcEnabled ? 'checked' : ''}>
               <span class="toggle-switch"></span>
             </label>
 
@@ -3132,9 +3127,7 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
           </div>
         </div>
 
-        <div style="grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end;">
-          <button type="submit" class="btn btn-primary" style="padding: 10px 24px; font-weight: 600;">Save Security Settings</button>
-        </div>
+        ${this.settingsSaveBar('Save Security Settings')}
       </form>
     `;
   },

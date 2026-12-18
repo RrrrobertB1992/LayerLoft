@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.5.2 (December 18, 2026): Categories: a clearer color picker
+### 4.5.3 (December 18, 2026): Categories: a clearer color picker
 
 - **Categories: a clearer color picker ([#167](https://github.com/RrrrobertB1992/LayerLoft/pull/167)):** a category's color is now chosen in LayerLoft's own picker instead of the browser's. It shows 18 preset colors; the chosen one gets a ring around it and a check mark that is dark or light to stand out on that color (before, the white check mark blended into most colors). A **Custom color** button above the presets swaps them for **Hue**, **Saturation** and **Lightness** sliders and a **Hex code** box, set to the color that was chosen; the button then reads **Preset colors** to go back. The top of the picker shows the chosen color with its name and code. A category whose color isn't a preset opens with Custom color already showing. In the **Add** box, the color button opens the same picker under the box. It works with the keyboard (arrow keys move along the presets) and on a phone, in every theme.
+
+### 4.5.2 (December 18, 2026): One save style on User Interface, System and Security
+
+- **One save style on User Interface, System and Security ([#166](https://github.com/RrrrobertB1992/LayerLoft/pull/166)):** in **Settings > User Interface**, **System & Storage** and **Security**, some switches saved the moment you flipped them while the text boxes next to them waited for a Save button at the end of a long page. Now nothing on these three tabs saves until you press **Save**. A save bar stays at the bottom of the window, says when you have unsaved changes, and has **Discard changes** next to Save. Theme, accent color and grid density show right away as a preview and only stick when you save; Discard puts your look back. Leaving the tab, the page or the browser with unsaved changes asks first. The saved message names the tab (before, Security said "System settings saved"). If a save fails, your changes stay on the form so you can try again. System & Storage no longer shows a fixed "MCP Protocol Server Active" box that didn't check anything; it points to the **Backup & Data Protection** and **MCP Server** tabs instead.
 
 ### 4.5.1 (December 18, 2026): Users & Roles: rows, Invite pop-up and invite links
 
