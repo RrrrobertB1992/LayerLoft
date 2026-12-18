@@ -2414,8 +2414,8 @@ const UI = {
         <div class="settings-save-bar" data-save-bar>
           <span class="settings-save-status" data-save-status role="status">No unsaved changes</span>
           <div class="settings-save-actions">
-            <button type="button" class="btn btn-secondary" data-discard disabled onclick="App.discardSettingsForm(this.form)">Discard changes</button>
-            <button type="submit" class="btn btn-primary" data-save disabled>${this.esc(label)}</button>
+            <button type="button" class="btn btn-secondary" data-discard disabled onclick="App.discardSettingsForm(this.form)" aria-label="Discard changes"><span class="label-long">Discard changes</span><span class="label-short">Discard</span></button>
+            <button type="submit" class="btn btn-primary" data-save disabled aria-label="${this.escapeHtml(label)}"><span class="label-long">${this.esc(label)}</span><span class="label-short">Save</span></button>
           </div>
         </div>`;
   },
@@ -2437,7 +2437,7 @@ const UI = {
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Personalize your visual theme and highlight colors across the application.</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px 22px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 28px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px 22px;">
             <div style="display: flex; flex-direction: column; justify-content: space-between;">
               <div>
                 <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Application Theme</label>
@@ -2672,7 +2672,7 @@ const UI = {
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Adjust model card sizing and choose which metadata elements are displayed on cards.</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 16px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; margin-bottom: 16px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
               <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Gallery Grid Density</label>
               <input type="hidden" name="local_grid_density" id="setting-grid-density" value="${this.esc(currentDensity)}">
@@ -2750,7 +2750,7 @@ const UI = {
 
   /** The store's real location and size, filled in after the System & Storage page loads. */
   storageInfo(info) {
-    const row = (label, value) => `<div style="display:flex;gap:12px;padding:4px 0;font-size:0.8rem"><span style="color:var(--text-muted);min-width:110px">${label}</span><span style="color:var(--text-primary);word-break:break-all">${value}</span></div>`;
+    const row = (label, value) => `<div style="display:flex;flex-wrap:wrap;column-gap:12px;row-gap:2px;padding:4px 0;font-size:0.8rem"><span style="color:var(--text-muted);min-width:110px">${label}</span><span style="color:var(--text-primary);overflow-wrap:anywhere;min-width:0;flex:1 1 180px">${value}</span></div>`;
     if (!info) {
       return `<div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px; font-size: 0.8rem; color: var(--text-muted);">Reading the store…</div>`;
     }
@@ -3252,11 +3252,11 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
               <span class="toggle-switch"></span>
             </label>
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px;">
               <div style="grid-column: 1 / -1">
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Issuer Discovery URL</label>
-                <div style="display: flex; gap: 8px;">
-                  <input type="url" name="oidc_issuer_url" value="${this.esc(config.oidc_issuer_url || '')}" placeholder="https://auth.example.com/application/o/layerloft/" class="form-input" style="flex: 1">
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                  <input type="url" name="oidc_issuer_url" value="${this.esc(config.oidc_issuer_url || '')}" placeholder="https://auth.example.com/application/o/layerloft/" class="form-input" style="flex: 1 1 220px; min-width: 0">
                   <button type="button" class="btn btn-secondary btn-sm" onclick="App.testOidcDiscovery()" style="white-space: nowrap">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/></svg>
                     Test Discovery
@@ -3426,7 +3426,7 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Connect over HTTP Server-Sent Events (SSE) or standard input/output (stdio).</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 6px;">SSE Endpoint (Web / Network Clients)</label>
               <div style="display: flex; gap: 8px;">
@@ -3455,7 +3455,7 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Add LayerLoft to your AI tool configuration files (e.g. <code>claude_desktop_config.json</code> or Cursor MCP settings).</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                 <span style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary)">Claude Desktop / Cursor (Stdio)</span>
@@ -3484,7 +3484,7 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">The following actions are exposed to connected AI assistants:</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 16px;">
               <div style="font-family: monospace; font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan); margin-bottom: 4px;">search_models</div>
               <div style="font-size: 0.78rem; color: var(--text-muted);">Search models by query, tags, category, or print status with result limits.</div>
@@ -4363,7 +4363,7 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
         <!-- Highlights Content -->
         <div id="whatsnew-content-highlights" style="display:block">
           <!-- 4-Card Bento Grid -->
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:12px;margin-bottom:18px">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr));gap:12px;margin-bottom:18px">
             <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px color-mix(in srgb, var(--shade) 15%, transparent)">
               <div style="width:38px;height:38px;border-radius:10px;background:color-mix(in srgb, var(--accent-cyan) 15%, transparent);color:var(--accent-cyan);display:flex;align-items:center;justify-content:center;flex-shrink:0">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>

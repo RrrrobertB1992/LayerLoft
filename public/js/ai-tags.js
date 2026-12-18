@@ -168,16 +168,17 @@ Object.assign(UI, {
           <span class="ai-drag-handle" draggable="true" title="Drag to change the order" aria-hidden="true" style="cursor:grab;user-select:none;color:var(--text-muted);font-size:1.1rem;line-height:1;padding:2px 4px">⋮⋮</span>
           <span class="ai-provider-pos" style="font-size:.75rem;color:var(--text-muted);min-width:1.2em">${index + 1}.</span>
           <strong class="ai-provider-name">${label}</strong>
-          <span style="font-size:.75rem;color:var(--text-muted)">${p.needs_key ? 'online, free tier' : 'on this computer'}</span>
-          <span style="flex:1"></span>
+          <span class="ai-provider-note" style="font-size:.75rem;color:var(--text-muted)">${p.needs_key ? 'online, free tier' : 'on this computer'}</span>
+          <span class="ai-provider-controls">
           <button type="button" class="btn btn-ghost btn-xs ai-move-up" aria-label="Move ${label} up" title="Move up" onclick="App.moveAiProvider('${id}', -1)">↑</button>
           <button type="button" class="btn btn-ghost btn-xs ai-move-down" aria-label="Move ${label} down" title="Move down" onclick="App.moveAiProvider('${id}', 1)">↓</button>
           <label style="display:inline-flex;align-items:center;gap:6px;font-size:.85rem;cursor:pointer">
             <input type="checkbox" class="ai-provider-enabled" id="ai-${id}-enabled" ${p.enabled ? 'checked' : ''}> On
           </label>
+          </span>
         </div>
         <div class="ai-provider-help" style="font-size:.78rem;color:var(--text-secondary);margin:8px 0 10px;line-height:1.5">${this.aiProviderHelp(p.id)}</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px, 100%),1fr));gap:10px">
           ${p.id === 'ollama' ? `
           <label style="font-size:.78rem;color:var(--text-secondary)">Address
             <input type="text" class="form-input" id="ai-ollama-url" value="${this.esc(p.url || '')}" placeholder="http://localhost:11434" autocomplete="off" spellcheck="false" style="${field}">
