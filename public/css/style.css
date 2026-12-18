@@ -858,6 +858,20 @@ select option{background:var(--bg-card);color:var(--text-primary)}
 .viewer-tool-btn{white-space:nowrap}
 .viewer-fullscreen-active .detail-stage-footer{display:none !important}
 .viewer-fullscreen-active canvas{display:block !important;width:100% !important;height:100% !important}
+/* ─── Phones: the model page's 3D viewer (issue #175) ─────────────────────── */
+@media (max-width: 600px) {
+  .viewer-overlay-top{flex-wrap:wrap;align-items:flex-start}
+  .viewer-pill{white-space:nowrap}
+  /* Icons only for Spin, Cover and Upright; their titles still name them. */
+  .viewer-overlay-top .viewer-tool-btn span{display:none}
+  .viewer-overlay-top .viewer-tool-btn{padding:7px 8px}
+  /* The view buttons and colors wrap onto two rows instead of running off the edge. */
+  .viewer-bottom-dock{flex-wrap:wrap;justify-content:center;row-gap:4px;width:calc(100% - 16px);max-width:none;border-radius:16px;bottom:8px;padding:4px 6px}
+  .viewer-bottom-dock .viewer-dock-sep{display:none}
+  .viewer-bottom-dock .viewer-tool-btn{padding:7px 7px}
+  .viewer-swatch{width:20px;height:20px}
+  .viewer-fullscreen-active .viewer-bottom-dock{bottom:calc(12px + env(safe-area-inset-bottom))}
+}
 
 .model-detail-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--border);margin-bottom:18px;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
 .model-detail-tabs::-webkit-scrollbar{display:none}
@@ -1412,21 +1426,6 @@ html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
 .bulk-actions{display:flex;align-items:center;gap:6px}
 .bulk-actions .btn, .bulk-floating-bar .btn{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:5px 12px;font-size:0.8rem;font-weight:500;transition:all 0.15s ease}
 .bulk-actions .btn svg, .bulk-floating-bar .btn svg{flex-shrink:0}
-
-/* ─── Phones: the model page's 3D viewer (issue #175) ─────────────────────── */
-@media (max-width: 600px) {
-  .viewer-overlay-top{flex-wrap:wrap;align-items:flex-start}
-  .viewer-pill{white-space:nowrap}
-  /* Icons only for Spin, Cover and Upright; their titles still name them. */
-  .viewer-overlay-top .viewer-tool-btn span{display:none}
-  .viewer-overlay-top .viewer-tool-btn{padding:7px 8px}
-  /* The view buttons and colors wrap onto two rows instead of running off the edge. */
-  .viewer-bottom-dock{flex-wrap:wrap;justify-content:center;row-gap:4px;width:calc(100% - 16px);max-width:none;border-radius:16px;bottom:8px;padding:4px 6px}
-  .viewer-bottom-dock .viewer-dock-sep{display:none}
-  .viewer-bottom-dock .viewer-tool-btn{padding:7px 7px}
-  .viewer-swatch{width:20px;height:20px}
-  .viewer-fullscreen-active .viewer-bottom-dock{bottom:calc(12px + env(safe-area-inset-bottom))}
-}
 
 /* ─── Footer ────────────────────────────────────────────────────────────── */
 .app-footer{background:var(--bg-card);border-top:1px solid var(--border);padding:12px 24px;margin-top:auto}
