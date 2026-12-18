@@ -1761,20 +1761,10 @@ const App = {
     const newRole = selectElem.value;
     const user = (this.cache.users || []).find(u => Number(u.id) === Number(userId));
     const name = user ? user.username : 'this account';
-    if (Number(userId) === Number(this.currentUser?.id) && newRole !== 'admin'
-      && !confirm(`Change your own account to ${newRole === 'viewer' ? 'Viewer' : 'Uploader'}? You'll lose Settings and every other admin page as soon as it's saved, and only another admin can make you an admin again.`)) {
-      selectElem.value = 'admin';
-      return;
-    }
     try {
       await API.updateUserRole(userId, newRole);
-      this.toast(`${name} is now ${newRole === 'admin' ? 'an Admin' : newRole === 'uploader' ? 'an Uploader' : 'a Viewer'}`, 'success');
-      if (Number(userId) === Number(this.currentUser?.id) && newRole !== 'admin') {
-        // Our own account isn't an admin any more: load the page again with the new role.
-        window.location.hash = '#/dashboard';
-        window.location.reload();
-        return;
-      }
+      const roleName = UI.roleName(newRole);
+      this.toast(`${name} is now ${/^[AEIOU]/i.test(roleName) ? 'an' : 'a'} ${roleName}`, 'success');
     } catch (err) {
       this.toast(err.message, 'error');
     }
@@ -1783,19 +1773,101 @@ const App = {
     await this.refreshUsersList();
   },
 
-  // Redraws the account list in Settings > Users & Roles and refreshes the accounts
-  // the Models toolbar lists, after an account is changed or deleted.
+  /** Reads /api/roles for Settings > Users & Roles; the page names roles with it. */
+  async loadRoles() {
+    try {
+      this.rolesInfo = await API.getRoles();
+      UI.ROLES = this.rolesInfo.roles;
+    } catch (e) {
+      this.rolesInfo = null;
+    }
+    return this.rolesInfo;
+  },
+
+  // Redraws the account list (and the Owner's Roles panel) in Settings > Users & Roles
+  // and refreshes the accounts the Models toolbar lists, after an account or a role changes.
   async refreshUsersList() {
     let users = null;
     try { users = await API.getUsers(); this.cache.users = users; } catch (e) { /* the tab shows the error */ }
+    await this.loadRoles();
     const box = document.getElementById('users-list-box');
     if (box && users) {
-      box.innerHTML = UI.usersList(users, { meId: this.currentUser?.id });
+      box.innerHTML = UI.usersList(users, { meId: this.currentUser?.id, rolesInfo: this.rolesInfo });
       const count = document.querySelector('.users-panel .users-count');
       if (count) count.textContent = String(users.length);
+      const guide = document.querySelector('.users-panel .users-roles-guide');
+      const fresh = document.createElement('div');
+      fresh.innerHTML = UI.usersTab(users, { meId: this.currentUser?.id, rolesInfo: this.rolesInfo });
+      const freshGuide = fresh.querySelector('.users-roles-guide');
+      if (guide && freshGuide) guide.innerHTML = freshGuide.innerHTML;
+      const rolesBox = document.getElementById('roles-panel-box');
+      if (rolesBox && this.rolesInfo) rolesBox.innerHTML = UI.rolesPanel(this.rolesInfo);
     } else if (document.querySelector('.settings-nav-btn[data-tab="users"].active')) {
       await this.switchSettingsTab('users');
     }
+  },
+
+  /** Opens Add role (no id) or Edit role. Owner only; the server checks too. */
+  openRoleForm(id = null) {
+    const info = this.rolesInfo;
+    if (!info) return this.toast('The roles haven\'t loaded yet. Open the tab again.', 'error');
+    const role = id ? info.roles.find(r => r.id === id) : null;
+    if (id && !role) return this.toast('That role no longer exists', 'error');
+    this.openModal(role ? `Edit ${role.name}` : 'Add a role', UI.roleForm(role, info));
+    setTimeout(() => document.getElementById(role && role.builtIn ? 'role-description' : 'role-name')?.focus(), 60);
+  },
+
+  async saveRole(e) {
+    e.preventDefault();
+    const form = e.target;
+    const id = form.dataset.roleId;
+    const name = form.elements.namedItem('name').value.trim();
+    if (!name) {
+      form.elements.namedItem('name').focus();
+      return this.toast('Give the role a name.', 'error');
+    }
+    const body = {
+      name,
+      description: form.elements.namedItem('description').value.trim(),
+      permissions: [...form.querySelectorAll('input[name="permissions"]:checked')].map(c => c.value)
+    };
+    try {
+      if (id) await API.updateRole(id, body); else await API.addRole(body);
+      this.toast(id ? `${name} saved` : `Role ${name} added`, 'success');
+      this.closeModal();
+    } catch (err) {
+      return this.toast(err.message, 'error');
+    }
+    await this.refreshUsersList();
+  },
+
+  async resetRole(id) {
+    const role = (this.rolesInfo?.roles || []).find(r => r.id === id);
+    if (!role || !confirm(`Put ${role.name} back as it came? Its description and permissions go back to what LayerLoft started with.`)) return;
+    try {
+      await API.resetRole(id);
+      this.toast(`${role.name} is back as it came`, 'success');
+      this.closeModal();
+    } catch (err) {
+      return this.toast(err.message, 'error');
+    }
+    await this.refreshUsersList();
+  },
+
+  async deleteRole(id) {
+    const role = (this.rolesInfo?.roles || []).find(r => r.id === id);
+    if (!role) return;
+    const n = role.userCount || 0;
+    const who = n ? `${n} ${n === 1 ? 'account has' : 'accounts have'} this role and will become ${n === 1 ? 'a Viewer' : 'Viewers'}.` : 'No account has this role.';
+    if (!confirm(`Delete the role "${role.name}"? ${who} This can't be undone.`)) return;
+    try {
+      const res = await API.deleteRole(id);
+      const moved = res && res.movedToViewer ? ` ${res.movedToViewer} ${res.movedToViewer === 1 ? 'account is' : 'accounts are'} now ${res.movedToViewer === 1 ? 'a Viewer' : 'Viewers'}.` : '';
+      this.toast(`Role "${role.name}" deleted.${moved}`, 'success');
+    } catch (err) {
+      this.toast(err.message, 'error');
+    }
+    await this.refreshUsersList();
   },
 
   async deleteUser(userId) {
@@ -2674,9 +2746,9 @@ const App = {
     if (this.currentUser) {
       if (avatar) avatar.textContent = (this.currentUser.username || 'U').charAt(0).toUpperCase();
       if (username) username.textContent = this.currentUser.username;
-      // Accounts made before 4.2.5 have the role 'user', which works like 'uploader'.
-      const roleName = this.currentUser.role === 'user' ? 'uploader' : this.currentUser.role;
-      if (role) role.textContent = roleName ? `${roleName.charAt(0).toUpperCase()}${roleName.slice(1)}` : 'Member';
+      // The server sends the role's name (an added role has its own); before it does,
+      // UI.roleName knows the built-in ones ('user' is an Uploader).
+      if (role) role.textContent = this.currentUser.roleName || UI.roleName(this.currentUser.role);
       if (settingsLink) {
         settingsLink.style.display = UI.canOpenSettings() ? 'flex' : 'none';
       }
@@ -4385,7 +4457,8 @@ const App = {
         } else if (tab === 'users') {
           const users = await API.getUsers();
           this.cache.users = users;
-          content.innerHTML = UI.usersTab(users, { meId: this.currentUser?.id });
+          await this.loadRoles();
+          content.innerHTML = UI.usersTab(users, { meId: this.currentUser?.id, rolesInfo: this.rolesInfo });
         } else if (tab === 'modelSites') {
           // Add from link (#65), in public/js/model-links.js.
           await window.ModelLinks.renderSettings(content);

@@ -22,7 +22,19 @@ const UI = {
     if (!user) return [];
     if (user.role === 'owner') return this.ROLE_PERMISSIONS.owner;
     if (Array.isArray(user.permissions)) return user.permissions;
+    const role = (this.ROLES || []).find(r => r.id === (user.role === 'user' ? 'uploader' : user.role));
+    if (role) return role.permissions;
     return this.ROLE_PERMISSIONS[user.role] || [];
+  },
+
+  /** The roles from /api/roles (App.loadRoles), or null before they arrive. */
+  ROLES: null,
+
+  /** The name people see for a role: an added role's own name, or Owner, Admin, Uploader, Viewer. */
+  roleName(role) {
+    const id = role === 'user' ? 'uploader' : role;
+    const found = (this.ROLES || []).find(r => r.id === id) || [this.OWNER_ROLE, ...this.USER_ROLES].map(([rid, name]) => ({ id: rid, name })).find(r => r.id === id);
+    return found ? found.name : String(role || 'Member');
   },
 
   /** May the signed-in account do it? `permission` is a key such as 'manageSettings'. */
@@ -1707,9 +1719,8 @@ const UI = {
   // A list of accounts in the printer tab's row style, with an Invite button that
   // opens a pop-up. Changing a role or deleting an account only redraws the list.
 
-  /** What each role may do, for the tab's short guide and the role dropdowns. The
-   *  Owner is in the guide only: it is always the first account, and nobody can be
-   *  made the Owner. */
+  /** The roles as they came, for before /api/roles has answered. The Owner is in the
+   *  guide only: it is always the first account, and nobody can be made the Owner. */
   OWNER_ROLE: ['owner', 'Owner', 'The first account. Everything with no limits, also showing saved keys and resetting LayerLoft. It can\'t be deleted or changed'],
   USER_ROLES: [
     ['admin', 'Admin', 'Everything, including Settings and other accounts, except what only the Owner can do'],
@@ -1717,8 +1728,16 @@ const UI = {
     ['viewer', 'Viewer', 'Looks at and downloads models, changes nothing']
   ],
 
-  /** The Users & Roles tab. `meId` is the logged-in account's id. */
-  usersTab(users = [], { meId = null } = {}) {
+  /** /api/roles's answer, or the roles as they came when there is none. */
+  rolesInfoOrDefault(info) {
+    if (info && Array.isArray(info.roles)) return info;
+    const roles = [this.OWNER_ROLE, ...this.USER_ROLES].map(([id, name, description]) => ({ id, name, description, builtIn: true, locked: id === 'owner', permissions: this.ROLE_PERMISSIONS[id] || [], canGive: id !== 'owner' }));
+    return { permissions: [], roles, canEdit: false };
+  },
+
+  /** The Users & Roles tab. `meId` is the logged-in account's id; `rolesInfo` is /api/roles's answer. */
+  usersTab(users = [], { meId = null, rolesInfo = null } = {}) {
+    const info = this.rolesInfoOrDefault(rolesInfo);
     const icon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
     return `
       <div class="glass-panel users-panel">
@@ -1731,16 +1750,29 @@ const UI = {
         </div>
         <div class="panel-body">
           <ul class="users-roles-guide">
-            ${[this.OWNER_ROLE, ...this.USER_ROLES].map(([, label, what]) => `<li><strong>${label}:</strong> ${what}</li>`).join('')}
+            ${info.roles.map(r => `<li><strong>${this.esc(r.name)}:</strong> ${this.esc(r.description || this.rolePermissionSummary(r, info))}</li>`).join('')}
           </ul>
-          <div id="users-list-box">${this.usersList(users, { meId })}</div>
+          <div id="users-list-box">${this.usersList(users, { meId, rolesInfo: info })}</div>
         </div>
-      </div>`;
+      </div>
+      ${info.canEdit ? `<div id="roles-panel-box">${this.rolesPanel(info)}</div>` : ''}`;
+  },
+
+  /** "3 of 16 permissions", "Every permission" or "No permissions". */
+  rolePermissionSummary(role, info) {
+    const total = (info && info.permissions && info.permissions.length) || this.ROLE_PERMISSIONS.owner.length;
+    const n = (role.permissions || []).length;
+    if (role.id === 'owner' || n >= total) return 'Every permission';
+    if (!n) return 'No permissions: looks only';
+    return `${n} of ${total} permissions`;
   },
 
   /** The account rows: the Owner (the first account) first, then by username. */
-  usersList(users = [], { meId = null } = {}) {
+  usersList(users = [], { meId = null, rolesInfo = null } = {}) {
     if (!users.length) return '<div class="taxonomy-empty">No accounts yet.</div>';
+    const info = this.rolesInfoOrDefault(rolesInfo);
+    const meIsOwner = App.currentUser && App.currentUser.role === 'owner';
+    const myPerms = this.permissionsOf();
     const isOwner = u => u.role === 'owner';
     const sorted = [...users].sort((a, b) => (isOwner(a) ? -1 : isOwner(b) ? 1 : String(a.username).localeCompare(String(b.username), undefined, { sensitivity: 'base' })));
     const rows = sorted.map(u => {
@@ -1748,17 +1780,22 @@ const UI = {
       const owner = isOwner(u);
       const isMe = meId != null && id === Number(meId);
       const role = u.role === 'user' ? 'uploader' : u.role;
+      const current = info.roles.find(r => r.id === role);
+      // Someone who isn't the Owner may change or delete only an account whose role
+      // has nothing theirs lacks, and not their own (the server checks the same).
+      const mayManage = meIsOwner || (!isMe && (!current || current.permissions.every(p => myPerms.includes(p))));
       const initial = String(u.username || '?').trim().charAt(0).toUpperCase() || '?';
       const chips = [
         owner ? '<span class="printer-chip user-chip-owner" title="The first account. It can do everything, its role can\'t be changed and it can\'t be deleted.">Owner</span>' : '',
         isMe ? '<span class="printer-chip user-chip-me">You</span>' : ''
       ].join('');
-      const roleControl = owner
-        ? '<span class="user-role-fixed">Owner</span>'
+      const givable = info.roles.filter(r => r.id !== 'owner' && (r.canGive !== false || r.id === role));
+      const roleControl = owner || !mayManage
+        ? `<span class="user-role-fixed">${this.esc(current ? current.name : this.roleName(role))}</span>`
         : `<select class="form-select user-role-select" aria-label="Role of ${this.escapeHtml(u.username)}" onchange="App.changeUserRole(${id}, this)">
-            ${this.USER_ROLES.map(([value, label]) => `<option value="${value}" ${role === value ? 'selected' : ''}>${label}</option>`).join('')}
+            ${givable.map(r => `<option value="${this.escapeHtml(r.id)}" ${role === r.id ? 'selected' : ''}>${this.esc(r.name)}</option>`).join('')}
           </select>`;
-      const canDelete = !owner && !isMe;
+      const canDelete = !owner && !isMe && mayManage;
       return `
         <div class="settings-item user-item" data-user-id="${id}">
           <span class="user-avatar" aria-hidden="true">${this.esc(initial)}</span>
@@ -1773,6 +1810,79 @@ const UI = {
         </div>`;
     }).join('');
     return `<div class="settings-list users-list">${rows}</div>`;
+  },
+
+  /** The Owner's Roles panel: every role with what it may do, Add role, Edit and Delete. */
+  rolesPanel(info) {
+    const icon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+    const rows = info.roles.map(r => {
+      const count = r.userCount != null ? `${r.userCount} ${r.userCount === 1 ? 'account' : 'accounts'}` : '';
+      const chip = r.id === 'owner' ? '<span class="printer-chip user-chip-owner">Locked</span>' : r.builtIn ? '<span class="printer-chip">Built in</span>' : '';
+      const id = this.escapeHtml(r.id);
+      return `
+        <div class="settings-item role-item" data-role-id="${id}">
+          <div class="user-item-main">
+            <div class="user-item-name"><span class="role-name">${this.esc(r.name)}</span>${chip}</div>
+            <div class="user-item-email">${this.esc(this.rolePermissionSummary(r, info))}${count ? ` · ${count}` : ''}</div>
+          </div>
+          <div class="settings-item-actions">
+            ${r.id === 'owner' ? '' : `<button type="button" class="btn btn-ghost btn-sm" title="Edit ${this.escapeHtml(r.name)}" onclick="App.openRoleForm('${id}')">Edit</button>`}
+            ${r.builtIn ? '' : `<button type="button" class="btn btn-ghost btn-sm printer-delete-btn" title="Delete ${this.escapeHtml(r.name)}" onclick="App.deleteRole('${id}')">Delete</button>`}
+          </div>
+        </div>`;
+    }).join('');
+    return `
+      <div class="glass-panel roles-panel" style="margin-top:24px">
+        <div class="panel-header">
+          <div class="panel-title">${icon}Roles <span class="taxonomy-count roles-count">${info.roles.length}</span></div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="App.openRoleForm()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Add role
+          </button>
+        </div>
+        <div class="panel-body">
+          <p class="form-hint" style="margin-top:0">Choose what each role may do. The Owner always has everything. Admin, Uploader and Viewer can't be renamed or deleted: new accounts start as Uploaders, and an account whose role you delete becomes a Viewer.</p>
+          <div class="settings-list roles-list">${rows}</div>
+        </div>
+      </div>`;
+  },
+
+  /** The Add role / Edit role pop-up's form, with a checkbox for each permission. */
+  roleForm(role, info) {
+    const isNew = !role;
+    const r = role || { id: '', name: '', description: '', permissions: [], builtIn: false };
+    const groups = [];
+    for (const p of info.permissions || []) {
+      let g = groups.find(x => x.name === p.group);
+      if (!g) groups.push(g = { name: p.group, items: [] });
+      g.items.push(p);
+    }
+    const grid = groups.map(g => `
+      <fieldset class="role-permission-group">
+        <legend>${this.esc(g.name)}</legend>
+        ${g.items.map(p => `
+          <label class="role-permission">
+            <input type="checkbox" name="permissions" value="${this.escapeHtml(p.key)}" ${r.permissions.includes(p.key) ? 'checked' : ''}>
+            <span><strong>${this.esc(p.label)}</strong><small>${this.esc(p.description)}</small></span>
+          </label>`).join('')}
+      </fieldset>`).join('');
+    return `
+      <form id="role-form" class="role-form" data-role-id="${this.escapeHtml(r.id)}" onsubmit="App.saveRole(event)" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="role-name">Name</label>
+          <input id="role-name" name="name" class="form-input" maxlength="40" required value="${this.escapeHtml(r.name)}" ${r.builtIn ? 'readonly title="A built-in role keeps its name"' : ''} placeholder="Printer operator" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="role-description">Description <span class="form-hint">(optional)</span></label>
+          <input id="role-description" name="description" class="form-input" maxlength="200" value="${this.escapeHtml(r.description || '')}" placeholder="What this role is for" autocomplete="off">
+        </div>
+        <div class="role-permission-grid">${grid}</div>
+        <div class="form-actions">
+          ${r.builtIn ? `<button type="button" class="btn btn-ghost" onclick="App.resetRole('${this.escapeHtml(r.id)}')">Put back as it came</button>` : ''}
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">${isNew ? 'Add role' : 'Save'}</button>
+        </div>
+      </form>`;
   },
 
   /** The Invite pop-up's form. */

@@ -1,15 +1,20 @@
 // Account roles and what each may do. Every check in LayerLoft asks for a named
-// permission ("may this account upload?"), not for a role by name, and the table
-// below says which permissions each role has.
+// permission ("may this account upload?"), not for a role by name.
 //
 // The Owner is the first account: it has every permission, can't be deleted and its
-// role can't be changed. Two things only the Owner may do, whatever any table says:
+// role can't be changed. Two things only the Owner may do, whatever any role says:
 // showing saved keys and resetting LayerLoft to stock (isOwner below). Accounts made
 // before 4.2.5 may have the role 'user', which works like 'uploader'. Before 4.5.x the
 // Owner was called the master admin: the account with ID 1 and the role 'admin'
 // (database.js moves it over).
+//
+// The other roles are kept in the setting 'roles_list' (Settings > Users & Roles,
+// Owner only). Admin, Uploader and Viewer are always there: their permissions and
+// description can change but they can't be renamed or deleted, because new accounts
+// start as Uploaders and an account whose role is deleted becomes a Viewer. Any other
+// role can be added, changed and deleted. With no saved list, the roles are as they
+// came (ROLE_PERMISSIONS).
 const OWNER = 'owner';
-const ROLES_AN_ADMIN_CAN_GIVE = ['admin', 'uploader', 'viewer'];
 
 /**
  * Every permission, in the order a page shows them. `key` is what the checks ask for;
@@ -47,10 +52,181 @@ const ROLE_PERMISSIONS = {
   viewer: []
 };
 
+const ROLES_SETTING = 'roles_list';
+const NEW_ACCOUNT_ROLE = 'uploader';
+const FALLBACK_ROLE = 'viewer';
+const ROLE_NAME_MAX = 40;
+const ROLE_DESCRIPTION_MAX = 200;
+
+/** The built-in roles as they came. */
+const BUILT_IN_ROLES = [
+  { id: 'admin', name: 'Admin', description: 'Everything, including Settings and other accounts, except what only the Owner can do', permissions: PERMISSION_KEYS },
+  { id: 'uploader', name: 'Uploader', description: 'Adds models and changes the ones their account added', permissions: UPLOADER_PERMISSIONS },
+  { id: 'viewer', name: 'Viewer', description: 'Looks at and downloads models, changes nothing', permissions: [] }
+];
+const BUILT_IN_IDS = BUILT_IN_ROLES.map(r => r.id);
+/** Role ids a new role can never take. */
+const RESERVED_IDS = [OWNER, 'user', ...BUILT_IN_IDS];
+
+const cleanPermissions = list => PERMISSION_KEYS.filter(k => Array.isArray(list) && list.includes(k));
+
+/** The saved list, or null when there is none (or the database isn't open yet). */
+function savedRoleList() {
+  try {
+    const row = require('../database').get('SELECT value FROM system_settings WHERE key = ?', [ROLES_SETTING]);
+    if (!row || !row.value) return null;
+    const list = JSON.parse(row.value);
+    return Array.isArray(list) ? list : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Every role but the Owner, in order: Admin, Uploader, Viewer, then the added ones by
+ * name. Each is { id, name, description, permissions, builtIn }.
+ */
+function listRoles() {
+  const saved = savedRoleList() || [];
+  const savedById = new Map(saved.filter(r => r && typeof r.id === 'string').map(r => [r.id, r]));
+  const builtIns = BUILT_IN_ROLES.map(r => {
+    const s = savedById.get(r.id);
+    return {
+      id: r.id,
+      name: r.name,
+      description: s && typeof s.description === 'string' ? s.description : r.description,
+      permissions: s ? cleanPermissions(s.permissions) : [...r.permissions],
+      builtIn: true
+    };
+  });
+  const added = saved
+    .filter(r => r && typeof r.id === 'string' && !RESERVED_IDS.includes(r.id) && typeof r.name === 'string' && r.name.trim())
+    .map(r => ({ id: r.id, name: r.name.trim(), description: typeof r.description === 'string' ? r.description : '', permissions: cleanPermissions(r.permissions), builtIn: false }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  return [...builtIns, ...added];
+}
+
+/** One role by id ('user' is the Uploader), or null. Never the Owner. */
+function findRole(id) {
+  const wanted = id === 'user' ? 'uploader' : id;
+  return listRoles().find(r => r.id === wanted) || null;
+}
+
+function saveRoleList(list) {
+  const value = JSON.stringify(list.map(r => ({ id: r.id, name: r.name, description: r.description, permissions: r.permissions })));
+  require('../database').run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [ROLES_SETTING, value]);
+}
+
+/** Thrown for a role change that isn't allowed; `status` is the HTTP status to answer. */
+class RoleError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+
+function checkRoleFields({ name, description, permissions }, { list, id = null }) {
+  const out = {};
+  if (name !== undefined) {
+    const clean = String(name).replace(/\s+/g, ' ').trim();
+    if (!clean) throw new RoleError('Give the role a name');
+    if (clean.length > ROLE_NAME_MAX) throw new RoleError(`A role's name can be at most ${ROLE_NAME_MAX} characters`);
+    if (clean.toLowerCase() === 'owner') throw new RoleError('Owner is taken: there is only one Owner');
+    const clash = list.find(r => r.id !== id && r.name.toLowerCase() === clean.toLowerCase());
+    if (clash) throw new RoleError(`There is already a role called ${clash.name}`);
+    out.name = clean;
+  }
+  if (description !== undefined) {
+    const clean = String(description || '').replace(/\s+/g, ' ').trim();
+    if (clean.length > ROLE_DESCRIPTION_MAX) throw new RoleError(`A role's description can be at most ${ROLE_DESCRIPTION_MAX} characters`);
+    out.description = clean;
+  }
+  if (permissions !== undefined) {
+    if (!Array.isArray(permissions)) throw new RoleError('Permissions must be a list');
+    const unknown = permissions.filter(p => !PERMISSION_KEYS.includes(p));
+    if (unknown.length) throw new RoleError(`Unknown permission: ${unknown.map(String).join(', ')}`);
+    out.permissions = cleanPermissions(permissions);
+  }
+  return out;
+}
+
+/** A role id made from its name: lower case letters, digits and dashes, never a reserved one. */
+function roleIdFor(name, list) {
+  const base = String(name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'role';
+  const taken = new Set([...RESERVED_IDS, ...list.map(r => r.id)]);
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/** Add a role. Returns it. */
+function addRole(fields) {
+  const list = listRoles();
+  const clean = checkRoleFields({ description: '', permissions: [], ...fields }, { list });
+  if (clean.name === undefined) throw new RoleError('Give the role a name');
+  const role = { id: roleIdFor(clean.name, list), name: clean.name, description: clean.description, permissions: clean.permissions, builtIn: false };
+  saveRoleList([...list, role]);
+  return role;
+}
+
+/** Change a role's name (not a built-in's), description or permissions. Returns it. */
+function updateRole(id, fields) {
+  if (id === OWNER) throw new RoleError('The Owner always has every permission and can\'t be changed');
+  const list = listRoles();
+  const role = list.find(r => r.id === id);
+  if (!role) throw new RoleError('That role no longer exists', 404);
+  const clean = checkRoleFields(fields, { list, id });
+  if (role.builtIn && clean.name !== undefined && clean.name !== role.name) throw new RoleError(`${role.name} is built in, so its name can't change`);
+  Object.assign(role, clean, { name: role.builtIn ? role.name : (clean.name ?? role.name) });
+  saveRoleList(list);
+  return role;
+}
+
+/** Delete an added role. Its accounts become Viewers. Returns how many moved. */
+function deleteRole(id) {
+  if (id === OWNER) throw new RoleError('The Owner role can\'t be deleted');
+  const list = listRoles();
+  const role = list.find(r => r.id === id);
+  if (!role) throw new RoleError('That role no longer exists', 404);
+  if (role.builtIn) throw new RoleError(`${role.name} is built in and can't be deleted`);
+  const db = require('../database');
+  const moved = (db.get('SELECT COUNT(*) AS n FROM users WHERE role = ?', [id]) || {}).n || 0;
+  db.run('UPDATE users SET role = ? WHERE role = ?', [FALLBACK_ROLE, id]);
+  saveRoleList(list.filter(r => r.id !== id));
+  return Number(moved);
+}
+
+/** Put a built-in role back as it came. Returns it. */
+function resetBuiltInRole(id) {
+  const stock = BUILT_IN_ROLES.find(r => r.id === id);
+  if (!stock) throw new RoleError('Only Admin, Uploader and Viewer can be put back as they came');
+  return updateRole(id, { description: stock.description, permissions: stock.permissions });
+}
+
 /** The permissions a role has: every one for the Owner, none for a role nobody knows. */
 function permissionsForRole(role) {
   if (role === OWNER) return [...PERMISSION_KEYS];
-  return [...(ROLE_PERMISSIONS[role] || [])];
+  const found = findRole(role);
+  return found ? [...found.permissions] : [];
+}
+
+/** The name people see for a role ('Owner', 'Admin', an added role's name). */
+function roleName(role) {
+  if (role === OWNER) return 'Owner';
+  const found = findRole(role);
+  return found ? found.name : String(role || '');
+}
+
+/** Is it a role an account can be given (any role but the Owner)? */
+const isAssignableRole = role => role !== OWNER && role !== 'user' && !!findRole(role);
+
+/**
+ * May `actor` give `role` to someone? The Owner may give any role. Anyone else with
+ * "Manage accounts" may give only a role that has nothing they don't have
+ * themselves, so nobody can hand out (or take) more than they have.
+ */
+function mayGiveRole(actor, role) {
+  if (!actor || !isAssignableRole(role)) return false;
+  if (actor.role === OWNER) return true;
+  if (!can(actor, 'manageUsers')) return false;
+  const mine = permissionsOf(actor);
+  return permissionsForRole(role).every(p => mine.includes(p));
 }
 
 /** The permissions an account has, as a list of keys (none for a guest). */
@@ -103,7 +279,19 @@ const isOwner = user => !!user && user.role === OWNER;
 
 module.exports = {
   OWNER,
-  ROLES_AN_ADMIN_CAN_GIVE,
+  NEW_ACCOUNT_ROLE,
+  FALLBACK_ROLE,
+  BUILT_IN_ROLES,
+  RoleError,
+  listRoles,
+  findRole,
+  addRole,
+  updateRole,
+  deleteRole,
+  resetBuiltInRole,
+  roleName,
+  isAssignableRole,
+  mayGiveRole,
   PERMISSIONS,
   PERMISSION_KEYS,
   ROLE_PERMISSIONS,

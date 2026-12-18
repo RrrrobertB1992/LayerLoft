@@ -394,6 +394,19 @@ async function runStaticAndUiChecks() {
     prints: [{ id: 1, material_name: 'PLA', success: 1, notes: 'Clean print', printed_at: '2026-09-27' }]
   };
 
+  const roleKeys = UI.ROLE_PERMISSIONS.owner;
+  const mockRolesInfo = {
+    canEdit: true,
+    permissions: roleKeys.map(k => ({ key: k, group: k.includes('Collection') ? 'Collections' : 'Models', label: `Label ${k}`, description: `About ${k} <b>` })),
+    roles: [
+      { id: 'owner', name: 'Owner', description: 'First', permissions: roleKeys, builtIn: true, locked: true, userCount: 1, canGive: false },
+      { id: 'admin', name: 'Admin', description: 'All', permissions: roleKeys, builtIn: true, userCount: 2, canGive: true },
+      { id: 'uploader', name: 'Uploader', description: 'Adds', permissions: UI.ROLE_PERMISSIONS.uploader, builtIn: true, userCount: 0, canGive: true },
+      { id: 'viewer', name: 'Viewer', description: 'Looks', permissions: [], builtIn: true, userCount: 3, canGive: true },
+      { id: 'printer-op', name: 'Printer <op>', description: '', permissions: ['sendToPrinter'], builtIn: false, userCount: 1, canGive: true }
+    ]
+  };
+
   await check('All UI.* template functions render without runtime errors on populated data', () => {
     const renders = [
       ['UI.modelCard', () => UI.modelCard(mockModel)],
@@ -427,6 +440,9 @@ async function runStaticAndUiChecks() {
       ['UI.taxonomyForm (material)', () => UI.taxonomyForm('materials', { id: 9, name: 'Mine', usage_count: 0 })],
       ['UI.usersTab', () => UI.usersTab([{ id: 2, username: 'b <i>', email: 'b@example.test', role: 'viewer' }, { id: 1, username: 'owner', email: 'o@example.test', role: 'admin' }], { meId: 1 })],
       ['UI.usersList (empty)', () => UI.usersList([], { meId: 1 })],
+      ['UI.rolesPanel', () => UI.rolesPanel(mockRolesInfo)],
+      ['UI.roleForm (new)', () => UI.roleForm(null, mockRolesInfo)],
+      ['UI.roleForm (built in)', () => UI.roleForm(mockRolesInfo.roles[1], mockRolesInfo)],
       ['UI.inviteForm', () => UI.inviteForm()],
       ['UI.inviteLinkPanel', () => UI.inviteLinkPanel('a@example.test', 'http://x/#/register?token=abc', 'Connection <refused>')],
       ['UI.uiSettingsForm', () => UI.uiSettingsForm({ default_landing_page: 'models', enable_categories: 'true', default_view_mode: 'grid' })],
@@ -614,6 +630,42 @@ async function runStaticAndUiChecks() {
     assert(UI.canOpenSettings(logReader) && JSON.stringify(tabsFor(logReader)) === JSON.stringify(['categories', 'tags', 'materials', 'maintenance', 'about']), `A log reader's tabs: ${tabsFor(logReader)}`);
     assert(UI.settingsGroupsFor(logReader).every(g => g.tabs.length), 'An empty group should be left out of the menu');
     assert(!UI.canOpenSettingsTab('users', logReader) && !UI.canOpenSettingsTab('nope', { id: 1, role: 'owner' }), 'A tab the account may not open, or one that does not exist, should not open');
+  });
+
+  await check('Roles editor: the Owner sees each role with Edit and Delete, and the form has a checkbox per permission', () => {
+    const savedUser = App.currentUser;
+    try {
+      App.currentUser = { id: 1, username: 'o', role: 'owner' };
+      const panel = UI.rolesPanel(mockRolesInfo);
+      assert(!panel.includes("App.openRoleForm('owner')") && !panel.includes("App.deleteRole('owner')"), 'The Owner role should have no Edit or Delete');
+      assert(panel.includes("App.openRoleForm('admin')") && !panel.includes("App.deleteRole('admin')") && !panel.includes("App.deleteRole('viewer')"), 'A built-in role can be edited but not deleted');
+      assert(panel.includes("App.deleteRole('printer-op')") && panel.includes('Printer &lt;op&gt;') && !panel.includes('Printer <op>'), 'An added role can be deleted and its name is escaped');
+      assert(panel.includes('1 of 16 permissions') && panel.includes('No permissions') && panel.includes('3 accounts'), 'Each row says how much the role may do and how many accounts have it');
+      const form = UI.roleForm(mockRolesInfo.roles[4], mockRolesInfo);
+      assert((form.match(/name="permissions"/g) || []).length === 16 && /value="sendToPrinter" checked/.test(form) && !/value="upload" checked/.test(form), 'The form has one checkbox per permission, ticked for what the role has');
+      assert(form.includes('About upload &lt;b&gt;') && !form.includes('Put back as it came'), 'Descriptions are escaped; only built-in roles can be put back');
+      const builtIn = UI.roleForm(mockRolesInfo.roles[2], mockRolesInfo);
+      assert(/id="role-name"[^>]*readonly/.test(builtIn) && builtIn.includes('Put back as it came'), 'A built-in role keeps its name and can be put back');
+      // The tab shows the Roles panel to the Owner only, and the dropdowns name added roles.
+      const tab = UI.usersTab([{ id: 1, username: 'o', role: 'owner' }, { id: 5, username: 'p', role: 'printer-op' }], { meId: 1, rolesInfo: mockRolesInfo });
+      assert(tab.includes('roles-panel') && /<option value="printer-op" selected>Printer &lt;op&gt;<\/option>/.test(tab), `The Owner's tab: ${tab.slice(0, 200)}`);
+      assert(!UI.usersTab([], { meId: 2, rolesInfo: { ...mockRolesInfo, canEdit: false } }).includes('roles-panel'), 'Only the Owner sees the Roles panel');
+      // Someone who manages accounts without being an Admin can't touch an account that can do more.
+      App.currentUser = { id: 7, username: 'm', role: 'manager', permissions: ['manageUsers'] };
+      const info = { ...mockRolesInfo, canEdit: false, roles: mockRolesInfo.roles.map(r => ({ ...r, canGive: r.permissions.every(p => ['manageUsers'].includes(p)) && r.id !== 'owner' })) };
+      const list = UI.usersList([{ id: 2, username: 'a', role: 'admin' }, { id: 3, username: 'v', role: 'viewer' }, { id: 7, username: 'm', role: 'manager' }], { meId: 7, rolesInfo: info });
+      const row = id => list.slice(list.indexOf(`data-user-id="${id}"`), list.indexOf('</div>\n        </div>', list.indexOf(`data-user-id="${id}"`)));
+      assert(!row(2).includes('<select') && !row(2).includes('App.deleteUser(2)'), 'An Admin row should be fixed for someone with fewer permissions');
+      assert(row(3).includes('<select') && row(3).includes('value="viewer"') && !row(3).includes('value="uploader"'), 'Only roles the manager may give should be offered');
+      assert(!row(7).includes('<select'), 'Nobody but the Owner changes their own role');
+      // Role names for the sidebar and toasts.
+      UI.ROLES = mockRolesInfo.roles;
+      assert(UI.roleName('printer-op') === 'Printer <op>' && UI.roleName('user') === 'Uploader', 'Role names come from the roles list');
+      assert(JSON.stringify(UI.permissionsOf({ id: 5, role: 'printer-op' })) === JSON.stringify(['sendToPrinter']), 'An added role\'s permissions come from the roles list');
+    } finally {
+      UI.ROLES = null;
+      App.currentUser = savedUser;
+    }
   });
 
   await check('Edit lock (#48): the page and the server agree on who may change a model, and only admins get Change Owner', () => {
@@ -7375,6 +7427,7 @@ async function runPermissionTests() {
       viewer: await loginSession(base, 'pm_viewer', 'Password123!')
     };
     const roles = require('../server/utils/roles');
+    const PERMISSION_KEYS_ALL = roles.PERMISSION_KEYS;
 
     await check('Permissions: logging in and /me send the account\'s permissions, the same as the role table', async () => {
       for (const [role, session] of Object.entries(sessions)) {
@@ -7424,8 +7477,237 @@ async function runPermissionTests() {
       const change = await sessionFetch(base, sessions.admin, `/api/users/${owners[0].id}/role`, { method: 'PUT', body: { role: 'viewer' } });
       assert(change.status === 400, `An admin should not change the Owner's role: ${change.status}`);
     });
+
+    await check('Roles editor: only the Owner may add, change or delete a role; everyone signed in may read them', async () => {
+      const list = await sessionFetch(base, sessions.viewer, '/api/roles');
+      assert(list.status === 200 && list.data.roles[0].id === 'owner' && list.data.roles.map(r => r.id).join() === 'owner,admin,uploader,viewer' && list.data.permissions.length === 16 && list.data.canEdit === false, `A viewer reads the roles: ${JSON.stringify(list.data).slice(0, 300)}`);
+      assert(list.data.roles.every(r => r.userCount === undefined), 'Only someone who manages accounts sees how many have each role');
+      assert((await fetch(`${base}/api/roles`)).status === 401, 'A guest gets no roles');
+      for (const who of ['admin', 'uploader', 'viewer']) {
+        const r = await sessionFetch(base, sessions[who], '/api/roles', { method: 'POST', body: { name: 'Sneaky', permissions: ['upload'] } });
+        assert(r.status === 403, `${who} should not add a role: ${r.status}`);
+        const u = await sessionFetch(base, sessions[who], '/api/roles/viewer', { method: 'PUT', body: { permissions: PERMISSION_KEYS_ALL } });
+        assert(u.status === 403, `${who} should not change a role: ${u.status}`);
+      }
+      // System settings can't write the roles list either.
+      await sessionFetch(base, sessions.admin, '/api/settings/system', { method: 'POST', body: { roles_list: JSON.stringify([{ id: 'viewer', name: 'Viewer', permissions: PERMISSION_KEYS_ALL }]) } });
+      assert(roles.permissionsForRole('viewer').length === 0 || (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.length === 0, 'Settings > System must not change a role');
+      assert(!('roles_list' in (await api('/api/settings/system')).data), 'The roles list is not one of the system settings');
+      const owners = await api('/api/roles');
+      assert(owners.data.canEdit === true && owners.data.roles.find(r => r.id === 'admin').userCount === 1, `The Owner's view: ${JSON.stringify(owners.data.roles)}`);
+    });
+
+    await check('Roles editor: an added role gives its accounts exactly its permissions, at once', async () => {
+      let r = await api('/api/roles', { method: 'POST', body: { name: '  Printer   operator ', description: 'Prints things', permissions: ['sendToPrinter', 'viewLogs'] } });
+      assert(r.status === 200 && r.data.role.id === 'printer-operator' && r.data.role.name === 'Printer operator', `Adding a role: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await api(`/api/users/${idOf('pm_uploader')}/role`, { method: 'PUT', body: { role: 'printer-operator' } });
+      assert(r.status === 200, `Giving the added role: ${r.status} ${JSON.stringify(r.data)}`);
+      // The same login: the new role counts at once.
+      const me = await sessionFetch(base, sessions.uploader, '/api/auth/me');
+      assert(JSON.stringify(me.data.permissions) === JSON.stringify(['sendToPrinter', 'viewLogs']) && me.data.roleName === 'Printer operator', `The account's permissions: ${JSON.stringify(me.data)}`);
+      assert((await sessionFetch(base, sessions.uploader, '/api/system/logs')).status === 200, 'The role may read the logs');
+      assert((await sessionFetch(base, sessions.uploader, '/api/settings/system')).status === 403, 'The role may not open System settings');
+      assert((await sessionFetch(base, sessions.uploader, '/api/projects', { method: 'POST', body: { name: 'x' } })).status === 403, 'The role may not make collections');
+      // Changing the role changes what its accounts may do.
+      r = await api('/api/roles/printer-operator', { method: 'PUT', body: { name: 'Print crew', permissions: ['sendToPrinter', 'createCollections'] } });
+      assert(r.status === 200 && r.data.role.name === 'Print crew' && r.data.role.id === 'printer-operator', `Changing the role: ${JSON.stringify(r.data)}`);
+      assert((await sessionFetch(base, sessions.uploader, '/api/system/logs')).status === 403, 'Taking a permission away counts at once');
+      const made = await sessionFetch(base, sessions.uploader, '/api/projects', { method: 'POST', body: { name: 'Crew collection', description: '', visibility: 'private' } });
+      assert(made.status < 300, `Adding a permission counts at once: ${made.status} ${JSON.stringify(made.data)}`);
+    });
+
+    await check('Roles editor: wrong names and permissions are refused, and the built-in roles keep their names and stay', async () => {
+      const bad = [
+        [{ name: '' , permissions: [] }, /name/i],
+        [{ name: 'x'.repeat(41), permissions: [] }, /40/],
+        [{ name: 'owner', permissions: [] }, /Owner/],
+        [{ name: 'ADMIN', permissions: [] }, /already a role called Admin/],
+        [{ name: 'Print Crew', permissions: [] }, /already a role/],
+        [{ name: 'Odd', permissions: ['upload', 'flyToTheMoon'] }, /Unknown permission: flyToTheMoon/],
+        [{ name: 'Odd', permissions: 'upload' }, /list/],
+        [{ name: 'Odd', description: 'y'.repeat(201), permissions: [] }, /200/]
+      ];
+      for (const [body, why] of bad) {
+        const r = await api('/api/roles', { method: 'POST', body });
+        assert(r.status === 400 && why.test(r.data.error), `${JSON.stringify(body).slice(0, 60)} should be refused with ${why}: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      let r = await api('/api/roles/admin', { method: 'PUT', body: { name: 'Boss' } });
+      assert(r.status === 400 && /built in/.test(r.data.error), `Renaming Admin: ${JSON.stringify(r.data)}`);
+      for (const id of ['admin', 'uploader', 'viewer']) {
+        r = await api(`/api/roles/${id}`, { method: 'DELETE' });
+        assert(r.status === 400 && /built in/.test(r.data.error), `Deleting ${id}: ${JSON.stringify(r.data)}`);
+      }
+      r = await api('/api/roles/owner', { method: 'PUT', body: { permissions: [] } });
+      assert(r.status === 400, `Changing the Owner role: ${r.status}`);
+      r = await api('/api/roles/owner', { method: 'DELETE' });
+      assert(r.status === 400, `Deleting the Owner role: ${r.status}`);
+      r = await api('/api/roles/nobody', { method: 'PUT', body: { permissions: [] } });
+      assert(r.status === 404, `Changing a missing role: ${r.status}`);
+      r = await api(`/api/users/${idOf('pm_viewer')}/role`, { method: 'PUT', body: { role: 'nobody' } });
+      assert(r.status === 400, `Giving a missing role: ${r.status}`);
+      r = await api(`/api/users/${idOf('pm_viewer')}/role`, { method: 'PUT', body: { role: 'owner' } });
+      assert(r.status === 400, `Making someone the Owner: ${r.status}`);
+      // A built-in role's permissions can change and be put back.
+      r = await api('/api/roles/viewer', { method: 'PUT', body: { permissions: ['createCollections'] } });
+      assert(r.status === 200 && (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.join() === 'createCollections', 'A Viewer change counts for viewers');
+      r = await api('/api/roles/viewer/reset', { method: 'POST' });
+      assert(r.status === 200 && r.data.role.permissions.length === 0 && (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.length === 0, 'Put back as it came: viewers have nothing again');
+      r = await api('/api/roles/print-crew/reset', { method: 'POST' });
+      assert(r.status === 400, `Only built-in roles can be put back: ${r.status}`);
+    });
+
   } catch (e) {
     fail('Permissions: server tests', e);
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
+// ─── ROLES EDITOR: GIVING ROLES, DELETING ROLES, EACH PERMISSION ALONE ────────
+// A server of its own: logging in is limited to a few times in 15 minutes per address.
+
+async function runRoleEditorTests() {
+  console.log('\n\x1b[1m[Roles editor] Added roles, who may give them, and each permission alone\x1b[0m');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-roles-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  const register = (base, username) => fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, email: `${username}@test.local`, password: 'Password123!' }) });
+  const server = await startTestServer({ dataDir, libDir });
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const base = server.baseUrl;
+    assert([200, 201].includes((await register(base, 'pm_owner')).status), 'Registering the Owner failed');
+    const owner = await loginSession(base, 'pm_owner', 'Password123!');
+    const api = (endpoint, opts) => sessionFetch(base, owner, endpoint, opts);
+    await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+    await register(base, 'pm_admin');
+    const idOf = async name => (await api('/api/users')).data.find(u => u.username === name).id;
+    await api(`/api/users/${await idOf('pm_admin')}/role`, { method: 'PUT', body: { role: 'admin' } });
+    const sessions = { admin: await loginSession(base, 'pm_admin', 'Password123!') };
+    const roles = require('../server/utils/roles');
+
+    await check('Roles editor: someone who manages accounts can only give and change roles that have nothing they lack', async () => {
+      let r = await api('/api/roles', { method: 'POST', body: { name: 'Account helper', permissions: ['manageUsers', 'upload'] } });
+      assert(r.status === 200, `Adding the helper role: ${JSON.stringify(r.data)}`);
+      await register(base, 'pm_helper');
+      await register(base, 'pm_target');
+      const fresh = (await api('/api/users')).data;
+      const helperId = fresh.find(u => u.username === 'pm_helper').id;
+      const targetId = fresh.find(u => u.username === 'pm_target').id;
+      await api(`/api/users/${helperId}/role`, { method: 'PUT', body: { role: 'account-helper' } });
+      const helper = await loginSession(base, 'pm_helper', 'Password123!');
+      const asHelper = (endpoint, opts) => sessionFetch(base, helper, endpoint, opts);
+      // The new account starts as an Uploader, which can do things the helper can't, so the helper can't touch it.
+      r = await asHelper(`/api/users/${targetId}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      assert(r.status === 403 && /only the Owner can change it/.test(r.data.error), `The helper may not change an Uploader: ${r.status} ${JSON.stringify(r.data)}`);
+      // A Viewer, and a role with only what the helper has, are fine.
+      await api(`/api/users/${targetId}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      assert((await api('/api/roles', { method: 'POST', body: { name: 'Uploads only', permissions: ['upload'] } })).status === 200, 'Adding Uploads only failed');
+      r = await asHelper(`/api/users/${targetId}/role`, { method: 'PUT', body: { role: 'uploads-only' } });
+      assert(r.status === 200, `The helper may give a role with less: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await asHelper(`/api/users/${targetId}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      assert(r.status === 200, `The helper may make someone a Viewer: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await asHelper(`/api/users/${targetId}/role`, { method: 'PUT', body: { role: 'uploader' } });
+      assert(r.status === 403 && /only the Owner can give it/.test(r.data.error), `The helper may not give Uploader: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await asHelper(`/api/users/${targetId}/role`, { method: 'PUT', body: { role: 'admin' } });
+      assert(r.status === 403, `The helper may not give Admin: ${r.status}`);
+      r = await asHelper(`/api/users/${helperId}/role`, { method: 'PUT', body: { role: 'admin' } });
+      assert(r.status === 400 && /your own role/.test(r.data.error), `Nobody but the Owner changes their own role: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await asHelper(`/api/users/${await idOf('pm_admin')}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      assert(r.status === 403 && /only the Owner can change it/.test(r.data.error), `The helper may not change an Admin: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await asHelper(`/api/users/${await idOf('pm_admin')}`, { method: 'DELETE' });
+      assert(r.status === 403, `The helper may not delete an Admin: ${r.status}`);
+      const roleList = (await asHelper('/api/roles')).data.roles;
+      assert(roleList.find(x => x.id === 'viewer').canGive === true && roleList.find(x => x.id === 'uploader').canGive === false && roleList.find(x => x.id === 'owner').canGive === false, `canGive per role: ${JSON.stringify(roleList.map(x => [x.id, x.canGive]))}`);
+      assert((await api('/api/users')).data.find(u => u.username === 'pm_admin').role === 'admin', 'The Admin is still an Admin');
+      // An Admin may give any role but the Owner, since it has every permission.
+      r = await sessionFetch(base, sessions.admin, `/api/users/${targetId}/role`, { method: 'PUT', body: { role: 'account-helper' } });
+      assert(r.status === 200, `An Admin may give an added role: ${r.status}`);
+    });
+
+    await check('Roles editor: deleting a role makes its accounts Viewers, and the answer says how many', async () => {
+      const before = (await api('/api/roles')).data.roles.find(r => r.id === 'account-helper');
+      assert(before.userCount === 2, `Two accounts have the helper role: ${JSON.stringify(before)}`);
+      const r = await api('/api/roles/account-helper', { method: 'DELETE' });
+      assert(r.status === 200 && r.data.movedToViewer === 2, `Deleting the role: ${JSON.stringify(r.data)}`);
+      const users = (await api('/api/users')).data;
+      assert(['pm_helper', 'pm_target'].every(n => users.find(u => u.username === n).role === 'viewer'), `Its accounts are Viewers: ${JSON.stringify(users)}`);
+      assert(!(await api('/api/roles')).data.roles.some(x => x.id === 'account-helper'), 'The role is gone');
+      // A new role with the same name gets a fresh start, not the old accounts.
+      const again = await api('/api/roles', { method: 'POST', body: { name: 'Account helper', permissions: [] } });
+      assert(again.status === 200 && again.data.role.id === 'account-helper', `Adding it again: ${JSON.stringify(again.data)}`);
+      assert((await api('/api/roles')).data.roles.find(x => x.id === 'account-helper').userCount === 0, 'Nobody has the new role');
+    });
+
+    await check('Roles editor: every permission, alone in a role, lets in its own route and no other', async () => {
+      // One route per permission that a role with that permission alone may use, and that refuses everyone else.
+      const routeFor = {
+        upload: { endpoint: '/api/model-sites/import', method: 'POST', body: { url: 'not a link' } },
+        editOwnModels: null, deleteOwnModels: null, editAnyModel: null, deleteAnyModel: null, changeModelOwner: null,
+        createCollections: { endpoint: '/api/projects', method: 'POST', body: { name: 'Solo', description: '', visibility: 'private' } },
+        manageAllCollections: null,
+        sendToPrinter: { endpoint: '/api/files/999999/send-to-printer', method: 'POST', body: { printerId: 'none' } },
+        importFolder: { endpoint: '/api/store/import-folder', method: 'POST', body: { path: '' } },
+        organizeLibrary: { endpoint: '/api/store/sorting-rules' },
+        manageTaxonomy: { endpoint: '/api/tags', method: 'POST', body: { name: 'solo-tag' } },
+        manageSettings: { endpoint: '/api/settings/system' },
+        manageBackups: { endpoint: '/api/system/backups' },
+        viewLogs: { endpoint: '/api/system/logs' },
+        manageUsers: { endpoint: '/api/users' }
+      };
+      assert(Object.keys(routeFor).sort().join() === roles.PERMISSION_KEYS.slice().sort().join(), 'Every permission should be in this test');
+      await register(base, 'pm_solo');
+      const soloId = (await api('/api/users')).data.find(u => u.username === 'pm_solo').id;
+      const solo = await loginSession(base, 'pm_solo', 'Password123!');
+      for (const key of roles.PERMISSION_KEYS) {
+        const made = await api('/api/roles', { method: 'POST', body: { name: `Only ${key}`, permissions: [key] } });
+        assert(made.status === 200, `Adding a role with only ${key}: ${JSON.stringify(made.data)}`);
+        await api(`/api/users/${soloId}/role`, { method: 'PUT', body: { role: made.data.role.id } });
+        const me = await sessionFetch(base, solo, '/api/auth/me');
+        assert(JSON.stringify(me.data.permissions) === JSON.stringify([key]), `${key}: /me says ${JSON.stringify(me.data.permissions)}`);
+        for (const [other, req] of Object.entries(routeFor)) {
+          if (!req) continue;
+          const res = await sessionFetch(base, solo, req.endpoint, { method: req.method || 'GET', body: req.body || null });
+          if (other === key) assert(res.status !== 403 && res.status < 500, `Only ${key}: its own route ${req.endpoint} should let it in, got ${res.status} ${JSON.stringify(res.data)}`);
+          else assert(res.status === 403, `Only ${key}: ${req.endpoint} (${other}) should refuse it, got ${res.status}`);
+        }
+      }
+      // The model and collection permissions depend on who owns what, so each is tried on
+      // the solo account's own model and on someone else's, with a role holding each permission alone.
+      let modelCount = 0;
+      const newModel = async name => {
+        const r = await api('/api/models', { method: 'POST', body: { name: `${name} ${++modelCount}` } });
+        assert(r.data && r.data.id, `Making a model failed: ${r.status} ${JSON.stringify(r.data)}`);
+        return r.data.id;
+      };
+      const giveTo = async (modelId, userId) => api(`/api/models/${modelId}/owner`, { method: 'PUT', body: { user_id: userId } });
+      const ownModel = await newModel('Solo own model');
+      await giveTo(ownModel, soloId);
+      const otherModel = await newModel('Someone else model');
+      const otherCollection = (await api('/api/projects', { method: 'POST', body: { name: 'Owner private', description: '', visibility: 'private' } })).data.id;
+      assert(ownModel && otherModel && otherCollection, 'Making the models and the collection failed');
+      const actions = {
+        'change own model': { allowed: ['editOwnModels', 'editAnyModel'], run: () => sessionFetch(base, solo, `/api/models/${ownModel}`, { method: 'PUT', body: { description: 'changed' } }) },
+        'change another\'s model': { allowed: ['editAnyModel'], run: () => sessionFetch(base, solo, `/api/models/${otherModel}`, { method: 'PUT', body: { description: 'changed' } }) },
+        'delete own model': { allowed: ['deleteOwnModels', 'deleteAnyModel'], run: async () => { const id = await newModel('Solo throwaway'); await giveTo(id, soloId); return sessionFetch(base, solo, `/api/models/${id}`, { method: 'DELETE' }); } },
+        'delete another\'s model': { allowed: ['deleteAnyModel'], run: async () => sessionFetch(base, solo, `/api/models/${await newModel('Other throwaway')}`, { method: 'DELETE' }) },
+        'change a model\'s owner': { allowed: ['changeModelOwner'], run: () => sessionFetch(base, solo, `/api/models/${otherModel}/owner`, { method: 'PUT', body: { user_id: 1 } }) },
+        'change another\'s collection': { allowed: ['manageAllCollections'], run: () => sessionFetch(base, solo, `/api/projects/${otherCollection}`, { method: 'PUT', body: { name: 'Owner private' } }) }
+      };
+      for (const key of roles.PERMISSION_KEYS) {
+        await api(`/api/users/${soloId}/role`, { method: 'PUT', body: { role: `only-${key.toLowerCase()}` } });
+        for (const [what, action] of Object.entries(actions)) {
+          const res = await action.run();
+          if (action.allowed.includes(key)) assert(res.status < 300, `Only ${key}: should ${what}, got ${res.status} ${JSON.stringify(res.data)}`);
+          else assert(res.status === 403, `Only ${key}: should not ${what}, got ${res.status} ${JSON.stringify(res.data)}`);
+        }
+      }
+    });
+  } catch (e) {
+    fail('Roles editor: server tests', e);
   } finally {
     await server.stop();
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
@@ -7600,6 +7882,7 @@ async function runSavedSecretTests() {
   await runResetToStockTests();
   await runSavedSecretTests();
   await runPermissionTests();
+  await runRoleEditorTests();
   await runE2ETests();
   await runModelSiteTests();
   await runUpdateScriptTests();
