@@ -33,6 +33,18 @@ const Viewer = {
     }
   },
 
+  /**
+   * Stops and frees only the viewers inside el (a dialog being closed), and leaves the
+   * others drawing: closing the Full Screen preview keeps the viewer in the file
+   * dialog under it (#178).
+   */
+  releaseIn(el) {
+    if (!el) return;
+    for (const v of this.activeViewers.slice()) {
+      if (v.container && el.contains(v.container)) this.release(v);
+    }
+  },
+
   cleanup() {
     for (const v of this.activeViewers) {
       if (v.animId) cancelAnimationFrame(v.animId);
@@ -664,7 +676,7 @@ const Viewer = {
         backgroundColor: 0x161625
       });
       
-      const viewer = { preview, isGcode: true, animId: null, renderer: { dispose: () => preview.dispose && preview.dispose() } };
+      const viewer = { preview, isGcode: true, animId: null, container, renderer: { dispose: () => preview.dispose && preview.dispose() } };
       this.activeViewers.push(viewer);
       
       const layerLabel = container.querySelector('#gcode-layer-label');
@@ -1583,7 +1595,7 @@ const Viewer = {
     const initialLoad = renderPartSelection(activePartVal || 'all');
 
     // Animation loop
-    viewer = { renderer, controls, animId: null, resizeObserver: null, onKeyDown, ready: initialLoad };
+    viewer = { renderer, controls, animId: null, resizeObserver: null, onKeyDown, ready: initialLoad, container };
     window.addEventListener('error', (e) => {
       const msg = e.message || (e.error && e.error.message);
       if (msg && (msg.includes('signalUnknownCredential') || msg.includes('webauthnInterceptor'))) {
