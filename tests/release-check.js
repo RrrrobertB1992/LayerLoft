@@ -1583,7 +1583,9 @@ async function runStaticAndUiChecks() {
     // Forms full width (no max-width: 580px)
     const smtpHtml = UI.smtpSettingsForm({});
     assert(!smtpHtml.includes('max-width: 580px;'), 'Expected SMTP form to be full width without max-width: 580px');
-    const printersHtml = UI.printersSettingsForm([]);
+    // Settings > 3D Printers: a list with an Add printer button, and the same
+    // form in a pop-up for Add and Edit.
+    const printersHtml = UI.printerForm(null);
     assert(!printersHtml.includes('max-width: 580px;'), 'Expected Printers form to be full width without max-width: 580px');
 
     // Printers: Edit (#57), bed size and an optional connection (#58).
@@ -1592,12 +1594,24 @@ async function runStaticAndUiChecks() {
     assert(/name="url"(?![^>]*required)/.test(printersHtml), 'The Moonraker URL must be optional on the printer form');
     assert(/name="bed_width"/.test(printersHtml) && /name="bed_depth"/.test(printersHtml) && /name="bed_height"/.test(printersHtml), 'The printer form needs the bed size fields');
     assert(UI.PRINTER_PRESETS.some(p => p.name === 'Snapmaker U1' && p.bed_width === 270), 'The printer presets need the Snapmaker U1');
+    assert(/class="printer-connection-fields" hidden/.test(printersHtml), 'A new printer has no address, so its connection fields start hidden');
+    assert(printersHtml.includes('App.testPrinterConnection(') && printersHtml.includes('Add printer') && printersHtml.includes('App.dismissModal()'), 'The Add form needs a Test connection button, Cancel and Add printer');
+    assert(/Cancel[\s\S]*Add printer<\/button>/.test(printersHtml), 'Cancel comes before Save, as on the other forms');
     const savedPrinter = { id: '17', name: 'Bed <only>', url: '', api_key: 'secret-key', bed_width: 220, bed_depth: 220, bed_height: 250 };
-    const listHtml = UI.printersSettingsForm([savedPrinter]);
+    const listHtml = UI.printersList([savedPrinter]);
     assert(listHtml.includes('No network connection') && listHtml.includes('220 × 220 × 250 mm'), 'The printer list should show a printer without a URL and its bed size');
-    assert(listHtml.includes('App.editPrinter(') && listHtml.includes('Bed &lt;only&gt;'), 'Each printer needs an Edit button, and its name escaped');
-    const editHtml = UI.printersSettingsForm([savedPrinter], savedPrinter);
-    assert(/name="id" value="17"/.test(editHtml) && editHtml.includes('Save Printer') && editHtml.includes('value="220"'), 'The edit form should be filled in and keep the printer id');
+    assert(listHtml.includes('App.editPrinter(') && listHtml.includes('App.deletePrinter(') && listHtml.includes('Bed &lt;only&gt;'), 'Each printer needs Edit and Delete buttons, and its name escaped');
+    assert(listHtml.includes('data-state="none"') && !listHtml.includes('secret-key'), 'A printer without an address has no live status, and the key never shows');
+    assert(UI.printersList([]).includes('No printers added yet') && UI.printersList([]).includes('App.openPrinterForm()'), 'An empty list should say so and offer Add printer');
+    const tabHtml = UI.printersSettingsTab([savedPrinter], { enabled: false });
+    assert(/name="enable_printers" value="true"  onchange/.test(tabHtml) && /class="printers-off-note"(?! hidden)/.test(tabHtml) && tabHtml.includes('App.openPrinterForm()'), 'The tab has the on/off switch, a note when it is off, and Add printer');
+    assert(!/OctoPrint/.test(tabHtml) && /Moonraker/.test(tabHtml), 'The switch should only name what LayerLoft supports');
+    assert(/name="enable_printers" value="true" checked onchange/.test(UI.printersSettingsTab([], { enabled: true })) && /class="printers-off-note" hidden/.test(UI.printersSettingsTab([], { enabled: true })), 'With printers on, the switch is on and the note hidden');
+    assert(!UI.uiSettingsForm({}).includes('enable_printers'), 'The printers switch moved from User Interface to the 3D Printers tab');
+    const onlineHtml = UI.printersList([{ id: '30', name: 'U1', url: 'http://u1:7125' }], { isConnected: () => true });
+    assert(onlineHtml.includes('data-state="online"') && UI.printersList([{ id: '31', name: 'Off', url: 'http://x:7125' }], { isConnected: () => false }).includes('data-state="offline"'), 'Rows show whether the printer is connected');
+    const editHtml = UI.printerForm(savedPrinter);
+    assert(/name="id" value="17"/.test(editHtml) && editHtml.includes('Save printer') && editHtml.includes('value="220"'), 'The edit form should be filled in and keep the printer id');
     assert(!editHtml.includes('secret-key') && editHtml.includes('Leave empty to keep the saved key'), 'The edit form must not show the saved API key');
 
     // Sidebar temperatures: one choice per printer, first nozzle (default), every nozzle or hidden.
@@ -1606,17 +1620,18 @@ async function runStaticAndUiChecks() {
     assert(selectedTemps(printersHtml) && selectedTemps(printersHtml)[1] === 'first', 'A new printer should start with the first nozzle and the bed');
     assert(selectedTemps(editHtml)[1] === 'first', 'A printer saved without a choice should show the first nozzle');
     const multiPrinter = { id: '18', name: 'U1', url: 'http://u1:7125', sidebar_temps: 'all' };
-    const multiEdit = UI.printersSettingsForm([multiPrinter], multiPrinter);
-    assert(selectedTemps(multiEdit)[1] === 'all' && multiEdit.includes('All nozzles shown'), 'The edit form and the list should show the saved "every nozzle" choice');
+    const multiEdit = UI.printerForm(multiPrinter);
+    assert(selectedTemps(multiEdit)[1] === 'all' && UI.printersList([multiPrinter]).includes('All nozzles shown'), 'The edit form and the list should show the saved "every nozzle" choice');
+    assert(/class="printer-connection-fields" >/.test(multiEdit), 'A printer with an address shows its connection fields');
     const hiddenPrinter = { id: '19', name: 'Quiet', url: 'http://q:7125', sidebar_temps: 'hidden' };
-    const hiddenEdit = UI.printersSettingsForm([hiddenPrinter], hiddenPrinter);
-    assert(selectedTemps(hiddenEdit)[1] === 'hidden' && hiddenEdit.includes('Temperatures hidden') && !hiddenEdit.includes('All nozzles shown'), 'The list should say that the temperatures are hidden');
+    const hiddenList = UI.printersList([hiddenPrinter]);
+    assert(selectedTemps(UI.printerForm(hiddenPrinter))[1] === 'hidden' && hiddenList.includes('Temperatures hidden') && !hiddenList.includes('All nozzles shown'), 'The list should say that the temperatures are hidden');
     assert(!listHtml.includes('Temperatures hidden') && !listHtml.includes('All nozzles shown'), 'A printer without the choice should show no temperature note');
     // Printers saved by 4.4.2 with its two checkboxes read as the one choice (hidden wins).
     assert(UI.printerTempsMode({ show_all_nozzles: true, hide_temps: true }) === 'hidden', 'Both old checkboxes ticked should read as hidden');
     assert(UI.printerTempsMode({ show_all_nozzles: true, hide_temps: false }) === 'all' && UI.printerTempsMode({ show_all_nozzles: false, hide_temps: false }) === 'first' && UI.printerTempsMode({}) === 'first' && UI.printerTempsMode(null) === 'first', 'The old checkboxes should read as every nozzle or the first');
     assert(UI.printerTempsMode({ sidebar_temps: 'all', hide_temps: true }) === 'all' && UI.printerTempsMode({ sidebar_temps: 'bogus', show_all_nozzles: true }) === 'all', 'A valid choice wins over the old checkboxes; a wrong one is ignored');
-    assert(selectedTemps(UI.printersSettingsForm([], { id: '20', name: 'Old', show_all_nozzles: true, hide_temps: true }))[1] === 'hidden', 'Editing a 4.4.2 printer with both ticked should show Hidden');
+    assert(selectedTemps(UI.printerForm({ id: '20', name: 'Old', show_all_nozzles: true, hide_temps: true }))[1] === 'hidden', 'Editing a 4.4.2 printer with both ticked should show Hidden');
     {
       const P = require(path.join(ROOT_DIR, 'server/utils/printers.js'));
       for (const [p, mode] of [[{ show_all_nozzles: true, hide_temps: true }, 'hidden'], [{ hide_temps: 'true' }, 'hidden'], [{ show_all_nozzles: true, hide_temps: false }, 'all'], [{ show_all_nozzles: false, hide_temps: false }, 'first'], [{}, 'first'], [{ sidebar_temps: 'hidden' }, 'hidden']]) {

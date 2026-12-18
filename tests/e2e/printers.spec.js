@@ -1,8 +1,13 @@
 // Settings > 3D Printers: a printer can be added with only a bed size (from a
-// preset), edited with the same form, and its sidebar status widget reconnects
-// after its address changes (issues #57 and #58). The printers' Moonraker
+// preset), edited with the same pop-up form, and its sidebar status widget
+// reconnects after its address changes (issues #57 and #58). The tab has the
+// printers' on/off switch and a Test connection button. The printers' Moonraker
 // websockets are answered by the test itself, so nothing real is contacted.
 const { test, expect, expectNoBrowserErrors, toasts, api } = require('./support/test');
+
+// The pop-up with the Add or Edit printer form.
+const printerForm = page => page.locator('#modal-overlay.active #printer-form');
+const addButton = page => page.locator('#settings-content .panel-header').getByRole('button', { name: 'Add printer' });
 
 async function savedPrinters(page) {
   const { body } = await api(page, 'GET', '/api/settings/system');
@@ -15,6 +20,7 @@ test.afterEach(async ({ page }) => {
   const left = await savedPrinters(page);
   const kept = left.filter(p => !/^E2E /.test(p.name || ''));
   if (kept.length !== left.length) await api(page, 'POST', '/api/settings/system', { printers: JSON.stringify(kept) });
+  await api(page, 'POST', '/api/settings/system', { enable_printers: 'true' });
 });
 
 test('a printer can be added with a bed size only, then edited', async ({ page }) => {
@@ -33,9 +39,17 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
 
   await page.goto('/#/settings?tab=printers');
   const content = page.locator('#settings-content');
-  const form = content.locator('#printer-form');
+  const form = printerForm(page);
+  // The form opens in a pop-up from the Add printer button, not on the page.
+  await expect(addButton(page)).toBeVisible();
+  await expect(content.locator('#printer-form')).toHaveCount(0);
+  await addButton(page).click();
+  await expect(page.locator('#modal-title')).toHaveText('Add printer');
   await expect(form).toBeVisible();
+  await expect(form.locator('input[name="name"]')).toBeFocused();
   await expect(form.locator('input[name="url"]')).not.toHaveAttribute('required', /.*/);
+  // The temperature, API key and Test fields only show with an address.
+  await expect(form.locator('.printer-connection-fields')).toBeHidden();
 
   // A preset fills the bed size and the empty name in. No URL: a bed-check-only printer.
   await form.locator('select[name="preset"]').selectOption({ label: 'Snapmaker U1 (270 × 270 × 270 mm)' });
@@ -43,29 +57,39 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await expect(form.locator('input[name="bed_width"]')).toHaveValue('270');
   await expect(form.locator('input[name="bed_height"]')).toHaveValue('270');
   await form.locator('input[name="name"]').fill('E2E Bed Only');
-  await form.getByRole('button', { name: 'Add Printer' }).click();
+  await form.getByRole('button', { name: 'Add printer' }).click();
   await expect(toasts(page)).toContainText('Printer added');
+  await expect(form).toHaveCount(0);
   const row = content.locator('.printer-item', { hasText: 'E2E Bed Only' });
   await expect(row).toContainText('No network connection');
   await expect(row).toContainText('270 × 270 × 270 mm');
+  await expect(row.locator('.printer-status-dot')).toHaveAttribute('data-state', 'none');
   // No address, so no sidebar widget and no connection.
   await expect(page.locator('#nav-printers-widget')).not.toContainText('E2E Bed Only');
 
-  // Only part of a bed size is refused.
+  // Saving only redraws the list, so the page keeps the tab and its box.
+  await expect(content.locator('#printers-list-box')).toBeVisible();
+
+  // Only part of a bed size is refused, and the form stays open to fix it.
+  await addButton(page).click();
   await form.locator('input[name="name"]').fill('E2E Half Bed');
   await form.locator('input[name="bed_width"]').fill('200');
-  await form.getByRole('button', { name: 'Add Printer' }).click();
+  await form.getByRole('button', { name: 'Add printer' }).click();
   await expect(toasts(page)).toContainText('Fill in the bed width, depth and max height');
+  await expect(form).toBeVisible();
   await expect(content.locator('.printer-item', { hasText: 'E2E Half Bed' })).toHaveCount(0);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toHaveCount(0);
 
   // Edit: the same form, filled in. Give it an address and an API key.
   await row.getByRole('button', { name: 'Edit' }).click();
-  await expect(content.locator('#printer-form-box h4')).toHaveText('Edit E2E Bed Only');
+  await expect(page.locator('#modal-title')).toHaveText('Edit E2E Bed Only');
   await expect(form.locator('input[name="name"]')).toHaveValue('E2E Bed Only');
   await expect(form.locator('input[name="bed_depth"]')).toHaveValue('270');
   await form.locator('input[name="url"]').fill('http://127.0.0.1:9');
+  await expect(form.locator('.printer-connection-fields')).toBeVisible();
   await form.locator('input[name="api_key"]').fill('e2e-key');
-  await form.getByRole('button', { name: 'Save Printer' }).click();
+  await form.getByRole('button', { name: 'Save printer' }).click();
   await expect(toasts(page)).toContainText('Printer saved');
   await expect(content.locator('.printer-item', { hasText: 'E2E Bed Only' })).toContainText('127.0.0.1:9');
   const before = (await savedPrinters(page)).find(p => p.name === 'E2E Bed Only');
@@ -76,6 +100,8 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await expect(widget).toContainText('E2E Bed Only');
   await expect(widget.locator('.nozzle-temp')).toHaveText('N: 210°C');
   expect(connections).toContain('ws://127.0.0.1:9/websocket');
+  // Its row in the list shows it as connected too.
+  await expect(content.locator('.printer-item', { hasText: 'E2E Bed Only' }).locator('.printer-status-dot')).toHaveAttribute('data-state', 'online');
 
   // Edit again: a new name and address, the key field left empty, a smaller bed.
   const editedRow = content.locator('.printer-item', { hasText: 'E2E Bed Only' });
@@ -87,7 +113,7 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await form.locator('input[name="bed_width"]').fill('220');
   await form.locator('input[name="bed_depth"]').fill('220');
   await form.locator('input[name="bed_height"]').fill('250');
-  await form.getByRole('button', { name: 'Save Printer' }).click();
+  await form.getByRole('button', { name: 'Save printer' }).click();
   // The first save's toast can still be showing, so wait for the list to change.
   await expect(content.locator('.printer-item', { hasText: 'E2E Edited' })).toContainText('220 × 220 × 250 mm');
   const after = (await savedPrinters(page)).find(p => p.id === before.id);
@@ -99,12 +125,13 @@ test('a printer can be added with a bed size only, then edited', async ({ page }
   await expect.poll(() => connections).toContain('ws://127.0.0.2:9/websocket');
   await expect(widget.locator('.nozzle-temp')).toHaveText('N: 210°C');
 
-  // Cancel leaves an edit without saving.
+  // Cancel leaves an edit without saving (after asking about the change).
   await content.locator('.printer-item', { hasText: 'E2E Edited' }).getByRole('button', { name: 'Edit' }).click();
   await form.locator('input[name="name"]').fill('E2E Not Saved');
-  await content.getByRole('button', { name: 'Cancel' }).click();
-  await expect(content.locator('#printer-form-box h4')).toHaveText('Add a Printer');
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toHaveCount(0);
   await expect(content.locator('.printer-item', { hasText: 'E2E Not Saved' })).toHaveCount(0);
+  expect((await savedPrinters(page)).find(p => p.id === before.id).name).toBe('E2E Edited');
 
   // Removing it takes its widget away too.
   await content.locator('.printer-item', { hasText: 'E2E Edited' }).getByRole('button', { name: 'Delete' }).click();
@@ -145,9 +172,11 @@ test('a printer shows its first nozzle, every nozzle, or no temperatures in the 
 
   await page.goto('/#/settings?tab=printers');
   const content = page.locator('#settings-content');
-  const form = content.locator('#printer-form');
+  const form = printerForm(page);
   const choice = form.locator('select[name="sidebar_temps"]');
+  await addButton(page).click();
   await expect(form).toBeVisible();
+  await form.locator('input[name="url"]').fill('http://127.0.0.3:9');
 
   // One choice, not two checkboxes that could both be ticked. New printers start
   // with the first nozzle and the bed, as before.
@@ -156,8 +185,7 @@ test('a printer shows its first nozzle, every nozzle, or no temperatures in the 
   await expect(choice.locator('option')).toHaveText(['First nozzle and the bed (N, B)', 'Every nozzle and the bed (N1, N2…, B)', 'Hidden (only whether it is connected)']);
   await expect(form.getByLabel('Temperatures in the sidebar')).toBeVisible();
   await form.locator('input[name="name"]').fill('E2E Four Heads');
-  await form.locator('input[name="url"]').fill('http://127.0.0.3:9');
-  await form.getByRole('button', { name: 'Add Printer' }).click();
+  await form.getByRole('button', { name: 'Add printer' }).click();
   await expect(toasts(page)).toContainText('Printer added');
   const saved = (await savedPrinters(page)).find(p => p.name === 'E2E Four Heads');
   expect(saved.sidebar_temps).toBe('first');
@@ -171,7 +199,7 @@ test('a printer shows its first nozzle, every nozzle, or no temperatures in the 
   const row = () => content.locator('.printer-item', { hasText: 'E2E Four Heads' });
   await row().getByRole('button', { name: 'Edit' }).click();
   await choice.selectOption('all');
-  await form.getByRole('button', { name: 'Save Printer' }).click();
+  await form.getByRole('button', { name: 'Save printer' }).click();
   await expect(row()).toContainText('All nozzles shown');
   expect((await savedPrinters(page)).find(p => p.id === saved.id).sidebar_temps).toBe('all');
   await expect(widget.locator('.nozzle-temp')).toHaveText(['N1: 26°C', 'N2: 25°C', 'N3: 210°C', 'N4: 24°C']);
@@ -179,17 +207,17 @@ test('a printer shows its first nozzle, every nozzle, or no temperatures in the 
   expect(listed).toContain(URL);
   expect(mine()[mine().length - 1].names).toEqual(['extruder', 'extruder1', 'extruder2', 'extruder3', 'heater_bed']);
 
-  // The edit form shows the saved choice, and the line fits in the sidebar.
-  await row().getByRole('button', { name: 'Edit' }).click();
-  await expect(choice).toHaveValue('all');
+  // The line fits in the sidebar, and the edit form shows the saved choice.
   const box = await widget.boundingBox();
   const lineBox = await tempsLine.boundingBox();
   expect(lineBox.x + lineBox.width).toBeLessThanOrEqual(box.x + box.width + 1);
+  await row().getByRole('button', { name: 'Edit' }).click();
+  await expect(choice).toHaveValue('all');
 
   // Hidden: no temperatures, no subscription, but still shown as connected.
   const subscriptionsBefore = mine().length;
   await choice.selectOption('hidden');
-  await form.getByRole('button', { name: 'Save Printer' }).click();
+  await form.getByRole('button', { name: 'Save printer' }).click();
   await expect(row()).toContainText('Temperatures hidden');
   await expect(row()).not.toContainText('All nozzles shown');
   await expect(widget).toContainText('E2E Four Heads');
@@ -201,7 +229,7 @@ test('a printer shows its first nozzle, every nozzle, or no temperatures in the 
   // Back to the first nozzle: the old line returns.
   await row().getByRole('button', { name: 'Edit' }).click();
   await choice.selectOption('first');
-  await form.getByRole('button', { name: 'Save Printer' }).click();
+  await form.getByRole('button', { name: 'Save printer' }).click();
   await expect(row()).not.toContainText('Temperatures hidden');
   await expect(tempsLine).toHaveText(/^N: 26°C\s*B: 61°C$/);
 
@@ -235,7 +263,66 @@ test('a printer saved by 4.4.2 with both temperature checkboxes ticked becomes h
   await expect(widget.locator('.status-dot')).toHaveAttribute('style', /var\(--success\)/);
   await expect(widget.locator('.sidebar-printer-temps')).toHaveCount(0);
   await row.getByRole('button', { name: 'Edit' }).click();
-  await expect(content.locator('#printer-form select[name="sidebar_temps"]')).toHaveValue('hidden');
+  await expect(printerForm(page).locator('select[name="sidebar_temps"]')).toHaveValue('hidden');
   expect(subscribed).not.toContain('ws://127.0.0.4:9/websocket');
+  expectNoBrowserErrors(page);
+});
+
+test('the 3D Printers tab has the on/off switch and tests a connection before saving', async ({ page }) => {
+  // Two fake addresses: a two-toolhead Klipper printer, and one that refuses.
+  await page.routeWebSocket(/\/websocket$/, ws => {
+    if (ws.url().startsWith('ws://127.0.0.6:')) return ws.close();
+    ws.onMessage(message => {
+      const msg = JSON.parse(String(message));
+      if (msg.method === 'printer.objects.list') {
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { objects: ['heater_bed', 'extruder', 'extruder1', 'toolhead'] } }));
+      }
+    });
+  });
+  page.on('dialog', d => d.accept());
+
+  // The switch lives on this tab now, not under User Interface, and names only Moonraker.
+  await page.goto('/#/settings?tab=ui');
+  await expect(page.locator('#settings-content input[name="enable_categories"]')).toHaveCount(1);
+  await expect(page.locator('#settings-content input[name="enable_printers"]')).toHaveCount(0);
+  await page.locator('.settings-nav-btn[data-tab="printers"]').click();
+  const content = page.locator('#settings-content');
+  const toggle = content.locator('.printers-toggle');
+  await expect(toggle).toContainText('Use 3D printers');
+  await expect(toggle).toContainText('Moonraker');
+  await expect(toggle).not.toContainText('OctoPrint');
+  await expect(toggle.locator('input')).toBeChecked();
+  await expect(content.locator('.printers-off-note')).toBeHidden();
+
+  // Off: the note shows, the sidebar hides the printers and the bed list is empty.
+  await toggle.click();
+  await expect(toasts(page)).toContainText('Printers disabled');
+  await expect(content.locator('.printers-off-note')).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-enable-printers', 'false');
+  expect((await api(page, 'GET', '/api/printers')).body).toEqual([]);
+  // It stays off after a reload, and turns back on.
+  await page.reload();
+  await expect(content.locator('.printers-toggle input')).not.toBeChecked();
+  await content.locator('.printers-toggle').click();
+  await expect(toasts(page)).toContainText('Printers enabled');
+  await expect(content.locator('.printers-off-note')).toBeHidden();
+  await expect(page.locator('body')).toHaveAttribute('data-enable-printers', 'true');
+
+  // Test connection, before anything is saved.
+  await addButton(page).click();
+  const form = printerForm(page);
+  const result = form.locator('.printer-test-result');
+  await form.locator('input[name="url"]').fill('http://127.0.0.5:9');
+  await form.getByRole('button', { name: 'Test connection' }).click();
+  await expect(result).toHaveText('Connected. Klipper reports 2 nozzles.');
+  await expect(result).toHaveAttribute('data-state', 'ok');
+  await form.locator('input[name="url"]').fill('http://127.0.0.6:9');
+  await expect(result).toHaveText('');
+  await form.getByRole('button', { name: 'Test connection' }).click();
+  await expect(result).toHaveText(/Couldn't connect/);
+  await expect(result).toHaveAttribute('data-state', 'error');
+  // Testing saves nothing.
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  expect((await savedPrinters(page)).some(p => p.url === 'http://127.0.0.6:9')).toBe(false);
   expectNoBrowserErrors(page);
 });

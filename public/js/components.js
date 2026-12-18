@@ -1778,109 +1778,159 @@ const UI = {
     return `${nozzles}<span class="bed-temp" title="Bed">B: ${t(temps.heater_bed)}</span>`;
   },
 
-  // Settings > 3D Printers. `editing` is the printer being edited (issue #57):
-  // the same form, filled in, saves it under its own id.
-  printersSettingsForm(printers = [], editing = null) {
-    const list = printers.map(p => {
-      const bed = this.printerBedText(p);
+  // ── Settings > 3D Printers ──
+  // The tab is a list of printers with an Add printer button; Add and Edit open
+  // the same form in a pop-up. Saving or deleting only redraws the list.
+
+  /** The 3D Printers tab: the on/off switch, then the list. */
+  printersSettingsTab(printers = [], { enabled = true, isConnected = null } = {}) {
+    const icon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>';
+    return `
+      <div class="glass-panel printers-panel">
+        <div class="panel-header">
+          <div class="panel-title">${icon}3D Printers</div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="App.openPrinterForm()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Add printer
+          </button>
+        </div>
+        <div class="panel-body">
+          <label class="toggle-card printers-toggle">
+            <div class="toggle-card-main">
+              <div class="toggle-card-icon">${icon}</div>
+              <div class="toggle-card-text">
+                <div class="toggle-card-title">Use 3D printers</div>
+                <div class="toggle-card-desc">Shows Moonraker (Klipper) printers in the sidebar, lets you send G-code to them, and checks which beds a model fits on.</div>
+              </div>
+            </div>
+            <input type="checkbox" name="enable_printers" value="true" ${enabled ? 'checked' : ''} onchange="App.handleTogglePrinters(this.checked)">
+            <span class="toggle-switch"></span>
+          </label>
+          <p class="printers-off-note" ${enabled ? 'hidden' : ''}>Printers are turned off. They stay saved, but don't show in the sidebar, Send to printer or the bed check until you turn this back on.</p>
+          <div id="printers-list-box">${this.printersList(printers, { isConnected })}</div>
+        </div>
+      </div>`;
+  },
+
+  /**
+   * The list of saved printers. `isConnected(id)` says whether a printer's sidebar
+   * connection is open (true), trying (null) or closed (false).
+   */
+  printersList(printers = [], { isConnected = null } = {}) {
+    if (!printers.length) {
       return `
-      <div class="settings-item printer-item" data-printer-id="${this.escapeHtml(p.id)}">
-        <div style="flex:1; display:flex; align-items:center; gap:12px; min-width:0">
-          <div style="width:36px; height:36px; border-radius:var(--radius-sm); background:color-mix(in srgb, var(--accent-cyan) 8%, transparent); color:var(--accent-cyan); display:flex; align-items:center; justify-content:center; flex-shrink:0">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          </div>
-          <div style="min-width:0">
-            <div style="font-weight:600; color:var(--text-primary); font-size:0.9rem">${this.escapeHtml(p.name)}</div>
-            <div style="font-size:0.775rem; color:var(--text-muted); display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:1px">
+        <div class="printers-empty">
+          <div class="printers-empty-title">No printers added yet</div>
+          <p>Add a printer with its bed size for the bed check, a Moonraker address to see it in the sidebar, or both.</p>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.openPrinterForm()">Add printer</button>
+        </div>`;
+    }
+    const rows = printers.map(p => {
+      const bed = this.printerBedText(p);
+      const mode = this.printerTempsMode(p);
+      const state = !p.url ? 'none' : (isConnected ? isConnected(p.id) : null);
+      const status = this.printerStatusHtml(state);
+      const chips = [
+        bed ? `<span class="printer-chip printer-bed" title="Bed size">Bed ${bed}</span>` : '',
+        p.url && mode === 'all' ? '<span class="printer-chip printer-temps-mode">All nozzles shown</span>' : '',
+        p.url && mode === 'hidden' ? '<span class="printer-chip printer-temps-mode">Temperatures hidden</span>' : '',
+        p.url && p.api_key ? '<span class="printer-chip">API key saved</span>' : ''
+      ].filter(Boolean).join('');
+      return `
+        <div class="settings-item printer-item" data-printer-id="${this.escapeHtml(p.id)}">
+          <div class="printer-item-main">
+            <div class="printer-item-name">${status}<span>${this.escapeHtml(p.name)}</span></div>
+            <div class="printer-item-meta">
               <span class="printer-url">${p.url ? this.escapeHtml(p.url) : 'No network connection'}</span>
-              ${bed ? `<span class="printer-bed">Bed ${bed}</span>` : ''}
-              ${!p.url ? '' : this.printerTempsMode(p) === 'hidden' ? '<span class="printer-temps-mode">Temperatures hidden</span>' : this.printerTempsMode(p) === 'all' ? '<span class="printer-temps-mode">All nozzles shown</span>' : ''}
-              ${p.api_key ? '<span class="badge" style="font-size:0.65rem; padding:1px 5px; border-radius:4px; background:color-mix(in srgb, var(--warning) 10%, transparent); color:var(--warning); border:1px solid color-mix(in srgb, var(--warning) 20%, transparent)">API KEY</span>' : ''}
+              ${chips}
             </div>
           </div>
-        </div>
-        <div style="display:flex; gap:6px; flex-shrink:0">
-          <button class="btn btn-secondary btn-xs" onclick="App.editPrinter(${this.jsArg(p.id)})" style="display:inline-flex; align-items:center; gap:4px">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-            Edit
-          </button>
-          <button class="btn btn-danger btn-xs" onclick="App.deletePrinter(${this.jsArg(p.id)})" style="display:inline-flex; align-items:center; gap:4px">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-            Delete
-          </button>
-        </div>
-      </div>
-    `;
+          <div class="settings-item-actions printer-item-actions">
+            <button type="button" class="btn btn-secondary btn-sm" title="Edit ${this.escapeHtml(p.name)}" onclick="App.editPrinter(${this.jsArg(p.id)})">Edit</button>
+            <button type="button" class="btn btn-ghost btn-sm printer-delete-btn" title="Delete ${this.escapeHtml(p.name)}" onclick="App.deletePrinter(${this.jsArg(p.id)})">Delete</button>
+          </div>
+        </div>`;
     }).join('');
+    return `<div class="settings-list printers-list">${rows}</div>`;
+  },
 
+  /** A printer row's status dot and words: 'none' (no address), true, false or null (connecting). */
+  printerStatusHtml(state) {
+    const [key, text] = state === 'none' ? ['none', 'No address, so no live status']
+      : state === true ? ['online', 'Connected']
+      : state === false ? ['offline', 'Not connected']
+      : ['connecting', 'Connecting'];
+    return `<span class="printer-status-dot" data-state="${key}" title="${text}" aria-label="${text}" role="img"></span>`;
+  },
+
+  /** The Add or Edit printer form, in a pop-up. `editing` is the saved printer, or null to add one. */
+  printerForm(editing = null) {
     const e = editing || {};
     const tempsMode = this.printerTempsMode(e);
     const val = v => (v === undefined || v === null) ? '' : this.escapeHtml(String(v));
-    const labelStyle = 'font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;';
     const presets = this.PRINTER_PRESETS.map((p, i) => `<option value="${i}">${this.escapeHtml(p.name)} (${this.printerBedText(p)})</option>`).join('');
-
+    const hasKey = Boolean(editing && e.api_key);
     return `
-      <div style="margin-bottom: 24px;">
-        <h3 style="margin-bottom: 6px; font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-cyan)"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          Configured 3D Printers
-        </h3>
-        <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Printers with a Moonraker connection show their status and temperatures in the sidebar and can be sent G-code. The bed size says which printers a model fits on. A printer can have either one, or both.</p>
-
-        ${printers.length ? `<div class="settings-list" style="margin-bottom: 20px;">${list}</div>` : '<div style="background:var(--bg-secondary); border:1px dashed var(--border); border-radius:var(--radius-md); padding:24px; text-align:center; color:var(--text-muted); font-size:0.875rem; margin-bottom:20px;">No printers added yet.</div>'}
-
-        <div id="printer-form-box" style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 18px 20px;">
-          <h4 style="margin: 0 0 6px 0; font-size: 0.95rem; font-weight: 600; color: var(--text-primary);">${editing ? `Edit ${this.escapeHtml(e.name)}` : 'Add a Printer'}</h4>
-          <p style="font-size: 0.775rem; color: var(--text-muted); margin-bottom: 14px;">Give it a Moonraker address to connect over your local network, a bed size for the bed check, or both.</p>
-          <form id="printer-form" onsubmit="App.handleSavePrinter(event)" style="display: flex; flex-direction: column; gap: 14px;">
-            ${editing ? `<input type="hidden" name="id" value="${val(e.id)}">` : ''}
-            <div>
-              <label style="${labelStyle}">Fill in from a common printer (optional)</label>
-              <select name="preset" class="form-select" style="width: 100%" onchange="App.applyPrinterPreset(this)">
-                <option value="">Choose a printer…</option>
-                ${presets}
-              </select>
-            </div>
-            <div>
-              <label style="${labelStyle}">Printer Name</label>
-              <input type="text" name="name" required placeholder="Voron 2.4, Ender 3 V3, etc." class="form-input" style="width: 100%" value="${val(e.name)}">
-            </div>
-            <div>
-              <label style="${labelStyle}">Bed size in mm (optional)</label>
-              <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
-                <input type="number" name="bed_width" min="1" max="5000" step="any" placeholder="Width (X)" aria-label="Bed width in mm" class="form-input" value="${val(e.bed_width)}">
-                <input type="number" name="bed_depth" min="1" max="5000" step="any" placeholder="Depth (Y)" aria-label="Bed depth in mm" class="form-input" value="${val(e.bed_depth)}">
-                <input type="number" name="bed_height" min="1" max="5000" step="any" placeholder="Max height (Z)" aria-label="Max print height in mm" class="form-input" value="${val(e.bed_height)}">
-              </div>
-            </div>
-            <div>
-              <label style="${labelStyle}">Moonraker URL (optional)</label>
-              <input type="url" name="url" placeholder="http://192.168.1.150:7125" class="form-input" style="width: 100%" value="${val(e.url)}">
-            </div>
-            <div>
-              <label for="printer-sidebar-temps" style="${labelStyle}">Temperatures in the sidebar</label>
-              <select id="printer-sidebar-temps" name="sidebar_temps" class="form-select" style="width: 100%">
+      <form id="printer-form" class="printer-form" onsubmit="App.handleSavePrinter(event)" novalidate>
+        ${editing ? `<input type="hidden" name="id" value="${val(e.id)}">` : ''}
+        <section class="form-section">
+          <h4 class="form-section-title">Printer</h4>
+          <div class="form-group">
+            <label class="form-label" for="printer-preset">Fill in from a common printer (optional)</label>
+            <select id="printer-preset" name="preset" class="form-select" onchange="App.applyPrinterPreset(this)">
+              <option value="">Choose a printer…</option>
+              ${presets}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="printer-name">Name</label>
+            <input id="printer-name" type="text" name="name" required maxlength="100" placeholder="Voron 2.4, Ender 3 V3, etc." class="form-input" value="${val(e.name)}">
+          </div>
+        </section>
+        <section class="form-section">
+          <h4 class="form-section-title">Bed size</h4>
+          <p class="form-hint">Optional. Used by the bed check and the Fits on filter. Fill in all three, in mm.</p>
+          <div class="printer-bed-fields">
+            <div><label class="form-label" for="printer-bed-width">Width (X)</label><input id="printer-bed-width" type="number" name="bed_width" min="1" max="5000" step="any" aria-label="Bed width in mm" class="form-input" value="${val(e.bed_width)}"></div>
+            <div><label class="form-label" for="printer-bed-depth">Depth (Y)</label><input id="printer-bed-depth" type="number" name="bed_depth" min="1" max="5000" step="any" aria-label="Bed depth in mm" class="form-input" value="${val(e.bed_depth)}"></div>
+            <div><label class="form-label" for="printer-bed-height">Max height (Z)</label><input id="printer-bed-height" type="number" name="bed_height" min="1" max="5000" step="any" aria-label="Max print height in mm" class="form-input" value="${val(e.bed_height)}"></div>
+          </div>
+        </section>
+        <section class="form-section">
+          <h4 class="form-section-title">Network connection</h4>
+          <p class="form-hint">Optional. With a Moonraker (Klipper) address, the printer shows in the sidebar and can be sent G-code.</p>
+          <div class="form-group">
+            <label class="form-label" for="printer-url">Moonraker address</label>
+            <input id="printer-url" type="url" name="url" placeholder="http://192.168.1.150:7125" class="form-input" value="${val(e.url)}" oninput="App.updatePrinterFormConnection(this.form)">
+          </div>
+          <div class="printer-connection-fields" ${e.url ? '' : 'hidden'}>
+            <div class="form-group">
+              <label class="form-label" for="printer-sidebar-temps">Temperatures in the sidebar</label>
+              <select id="printer-sidebar-temps" name="sidebar_temps" class="form-select">
                 ${[
                   ['first', 'First nozzle and the bed (N, B)'],
                   ['all', 'Every nozzle and the bed (N1, N2…, B)'],
                   ['hidden', 'Hidden (only whether it is connected)']
                 ].map(([v, text]) => `<option value="${v}" ${tempsMode === v ? 'selected' : ''}>${text}</option>`).join('')}
               </select>
-              <p style="font-size: 0.75rem; color: var(--text-muted); margin: 4px 0 0 0;">Every nozzle is for printers with more than one toolhead, like the Snapmaker U1.</p>
+              <p class="form-hint">Every nozzle is for printers with more than one toolhead, like the Snapmaker U1.</p>
             </div>
-            <div>
-              <label style="${labelStyle}">API Key (Optional)</label>
-              <input type="password" name="api_key" autocomplete="new-password" placeholder="${editing && e.api_key ? 'Leave empty to keep the saved key' : 'Moonraker API Key if trusted clients are restricted'}" class="form-input" style="width: 100%">
-              ${editing && e.api_key ? `<label style="display:flex; align-items:center; gap:6px; margin-top:6px; font-size:0.8rem; color:var(--text-secondary)"><input type="checkbox" name="remove_api_key" value="true"> Remove the saved API key</label>` : ''}
+            <div class="form-group">
+              <label class="form-label" for="printer-api-key">API key (optional)</label>
+              <input id="printer-api-key" type="password" name="api_key" autocomplete="new-password" placeholder="${hasKey ? 'Leave empty to keep the saved key' : 'Only if Moonraker asks for one'}" class="form-input">
+              ${hasKey ? '<label class="form-checkbox printer-remove-key"><input type="checkbox" name="remove_api_key" value="true"> Remove the saved API key</label>' : ''}
             </div>
-            <div style="padding-top: 4px; display: flex; gap: 10px;">
-              <button type="submit" class="btn btn-primary" style="padding: 10px 22px; font-weight: 600;">${editing ? 'Save Printer' : 'Add Printer'}</button>
-              ${editing ? '<button type="button" class="btn btn-secondary" onclick="App.cancelEditPrinter()">Cancel</button>' : ''}
+            <div class="printer-test-row">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="App.testPrinterConnection(this.form)">Test connection</button>
+              <span class="printer-test-result" role="status"></span>
             </div>
-          </form>
+          </div>
+        </section>
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" onclick="App.dismissModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">${editing ? 'Save printer' : 'Add printer'}</button>
         </div>
-      </div>
-    `;
+      </form>`;
   },
 
   sendToPrinterForm(fileId, printers = []) {
@@ -2139,21 +2189,6 @@ const UI = {
                 </div>
               </div>
               <input type="checkbox" name="enable_sharing" value="true" ${config.enable_sharing === 'false' || config.enable_sharing === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_sharing', this.checked, 'Public Sharing')">
-              <span class="toggle-switch"></span>
-            </label>
-
-            <!-- 10. 3D Printers Live Monitoring -->
-            <label class="toggle-card">
-              <div class="toggle-card-main">
-                <div class="toggle-card-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-                </div>
-                <div class="toggle-card-text">
-                  <div class="toggle-card-title">3D Printers Monitoring</div>
-                  <div class="toggle-card-desc">Moonraker & OctoPrint printer telemetry and actions.</div>
-                </div>
-              </div>
-              <input type="checkbox" name="enable_printers" value="true" ${config.enable_printers === 'false' || config.enable_printers === false ? '' : 'checked'} onchange="App.handleToggleSystemSetting('enable_printers', this.checked, 'Printers')">
               <span class="toggle-switch"></span>
             </label>
           </div>

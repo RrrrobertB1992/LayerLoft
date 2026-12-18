@@ -57,11 +57,12 @@ test('adding and deleting tags, materials and printers stays on their tab', asyn
   // that connection, so no real printer is contacted.
   await page.routeWebSocket(/\/websocket$/, () => {});
   await page.locator('.settings-nav-btn[data-tab="printers"]').click();
-  const form = content.locator('form');
+  await content.locator('.panel-header').getByRole('button', { name: 'Add printer' }).click();
+  const form = page.locator('#printer-form');
   await expect(form).toBeVisible();
   await form.locator('input[name="name"]').fill('E2E Printer');
   await form.locator('input[name="url"]').fill('http://127.0.0.1:9');
-  await form.getByRole('button', { name: 'Add Printer' }).click();
+  await form.getByRole('button', { name: 'Add printer' }).click();
   await expect(toasts(page)).toContainText('Printer added');
   await expect(activeTab).toHaveAttribute('data-tab', 'printers');
   const printerRow = content.locator('.settings-item', { hasText: 'E2E Printer' });
