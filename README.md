@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🎨 **A clearer category color picker:** preset colors with a ring and an easy-to-see check on the chosen one, and a **Custom color** button above them that swaps the presets for sliders and a hex code box, set to the chosen color.
 - 🔒 **Security without false warnings:** opening Settings > Security no longer says you have unsaved changes when your browser fills in its sign-on boxes.
 - 🎭 **Make your own roles:** the Owner can add, change and delete roles in **Settings > Users & Roles**, ticking what each may do from 16 permissions. Accounts of a deleted role become Viewers, and Admin, Uploader and Viewer can be changed but stay.
 - 🔑 **Named permissions:** every role check now asks for one named permission (such as *Manage categories, tags and materials* or *Read the logs*), and one table says which role has which. Owner, Admin, Uploader and Viewer can do exactly what they could before, and Settings shows each account only the tabs its role may open.

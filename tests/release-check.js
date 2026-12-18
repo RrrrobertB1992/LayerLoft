@@ -260,6 +260,9 @@ async function runStaticAndUiChecks() {
       /logo-icon\.png/,                   // glow around the logo
       /UNKNOWN_FILAMENT/,                 // filament color data from 3MF files
       /add-\$\{type\}-color/,             // default color for a new category or tag
+      /\['#[0-9a-f]{6}', '[A-Z][a-z]+'\]/,  // the color picker's preset colors
+      /INK_(DARK|LIGHT): '#/,            // the check mark on a chosen color in the color picker
+      /color-hex-(input|hint)/,           // the color picker's example hex code
       /\|\| '#8b5cf6'/,
       /#78350f, #b45309/                  // G-code file placeholder art
     ];
@@ -355,9 +358,9 @@ async function runStaticAndUiChecks() {
   const bedCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/bed-check.js'), 'utf8');
 
   vm.createContext(sandbox);
-  vm.runInContext(`${apiCode}\n${bedCode}\n${compCode}\n${appCode}\n${aiCode}\nthis.__API = API; this.__UI = UI; this.__App = App;`, sandbox);
+  vm.runInContext(`${apiCode}\n${bedCode}\n${compCode}\n${appCode}\n${aiCode}\nthis.__API = API; this.__UI = UI; this.__App = App; this.__ColorPicker = ColorPicker;`, sandbox);
 
-  const { __API: API, __UI: UI, __App: App } = sandbox;
+  const { __API: API, __UI: UI, __App: App, __ColorPicker: ColorPicker } = sandbox;
   App.currentUser = { id: 1, username: 'admin', email: 'admin@example.com', role: 'admin' };
   App.selectedModelIds = [1];
   App.selectedBrowsePaths = ['folderA/test.stl'];
@@ -509,6 +512,35 @@ async function runStaticAndUiChecks() {
       }
     }
     assert(missingHandlers.size === 0, `Missing App handlers: ${[...missingHandlers].join(', ')}`);
+  });
+
+  await check('Category color picker: presets, custom colors, hex codes and a check mark that stands out on every preset', () => {
+    // Hex codes in the usual forms, and nothing else.
+    assert(ColorPicker.normalize('#ABC') === '#aabbcc' && ColorPicker.normalize('8B5CF6') === '#8b5cf6', 'Hex codes should be read with or without the #, in 3 or 6 digits');
+    for (const bad of ['', 'red', '#12345', '#ggg000', 'url(x)', null]) assert(ColorPicker.normalize(bad) === null, `"${bad}" is not a hex code`);
+    // The check mark on each preset is whichever of dark and light has more contrast,
+    // and that contrast is at least 3:1 (WCAG's minimum for icons).
+    const contrast = (a, b) => { const [x, y] = [ColorPicker.luminance(a), ColorPicker.luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    for (const [hex, name] of UI.COLOR_PRESETS) {
+      const ink = ColorPicker.inkFor(hex);
+      const other = ink === ColorPicker.INK_DARK ? ColorPicker.INK_LIGHT : ColorPicker.INK_DARK;
+      assert(contrast(hex, ink) >= contrast(hex, other), `${name}: the check mark should use the color that stands out more`);
+      assert(contrast(hex, ink) >= 3, `${name}: the check mark stands out only ${contrast(hex, ink).toFixed(2)}:1`);
+      // Sliders and hex code agree: a preset's Hue, Saturation and Lightness give it back closely.
+      const { h, s: sat, l } = ColorPicker.hexToHsl(hex);
+      const back = parseInt(ColorPicker.hslToHex(h, sat, l).slice(1), 16), orig = parseInt(hex.slice(1), 16);
+      for (const shift of [16, 8, 0]) assert(Math.abs(((back >> shift) & 255) - ((orig >> shift) & 255)) <= 3, `${name}: ${hex} came back from the sliders as ${ColorPicker.hslToHex(h, sat, l)}`);
+    }
+    assert(new Set(UI.COLOR_PRESETS.map(([h]) => h)).size === UI.COLOR_PRESETS.length, 'Each preset color should be listed once');
+    // The picker: the chosen preset is checked, and a color that isn't a preset opens Custom color.
+    const preset = UI.colorPicker({ id: 'x', name: 'color', value: '#8b5cf6' });
+    assert(/data-color="#8b5cf6"[^>]*aria-label="Violet"/.test(preset) && /class="color-swatch selected" role="radio" aria-checked="true"/.test(preset), 'The chosen preset should be marked');
+    assert(/<input type="hidden" id="x" name="color" value="#8b5cf6">/.test(preset) && /class="color-picker-custom"[^>]* hidden/.test(preset), 'A preset color keeps Custom color closed');
+    assert(preset.indexOf('color-picker-custom-btn') < preset.indexOf('color-picker-swatches'), 'The Custom color button should come before the preset colors');
+    const custom = UI.colorPicker({ id: 'x', value: '#123456' });
+    assert(/class="color-picker is-custom"/.test(custom) && /aria-expanded="true"/.test(custom) && !/aria-checked="true"/.test(custom) && custom.includes('#123456'), 'A custom color opens Custom color with no preset checked');
+    assert(/class="color-picker-swatches"[^>]* hidden/.test(custom) && />Preset colors</.test(custom), 'With Custom color open the presets are hidden and the button reads Preset colors');
+    assert(/value="#8b5cf6"/.test(UI.colorPicker({ id: 'x', value: '"><script>' })), 'A color that is not a hex code falls back to the default');
   });
 
   await check('Every UI.* template that app.js and components.js call exists on UI', () => {

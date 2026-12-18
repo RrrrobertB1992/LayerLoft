@@ -67,8 +67,10 @@ test('a category can be renamed and recolored, and its models and the sidebar fo
   await expect(dialog.locator('#modal-title')).toHaveText('Edit category');
   await expect(dialog.locator('#taxonomy-name')).toHaveValue('E2E Rename Cat');
   await expect(dialog.locator('#taxonomy-color')).toHaveValue('#22c55e');
+  await expect(dialog.getByRole('radio', { name: 'Green' })).toHaveAttribute('aria-checked', 'true');
   await dialog.locator('#taxonomy-name').fill('AAA E2E Renamed Cat');
-  await dialog.locator('#taxonomy-color').fill('#ef4444');
+  await dialog.getByRole('radio', { name: 'Red' }).click();
+  await expect(dialog.locator('#taxonomy-color')).toHaveValue('#ef4444');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(toasts(page)).toContainText('Category saved');
   await expect(page.locator('#modal-overlay.active')).toHaveCount(0);
@@ -177,5 +179,135 @@ test('a long tag list gets a Find box', async ({ page }) => {
   await expect(panel(page, 'tags').locator('[data-filter-empty]')).toBeVisible();
   await find.fill('');
   await expect(row(page, 'tags', 'e2e-find-3')).toBeVisible();
+  expectNoBrowserErrors(page);
+});
+
+test('the category color picker: presets with a clear check, Custom color in their place, a hex box and the keyboard', async ({ page }) => {
+  page.on('dialog', d => d.accept());
+  await page.goto('/#/dashboard');
+  expect((await api(page, 'POST', '/api/categories', { name: 'E2E Picker Cat', color: '#eab308' })).status).toBe(201);
+
+  await page.goto('/#/settings?tab=categories');
+  await row(page, 'categories', 'E2E Picker Cat').getByRole('button', { name: 'Edit' }).click();
+  const dialog = modal(page);
+  const picker = dialog.locator('.color-picker');
+  await expect(picker.locator('.color-picker-name')).toHaveText('Yellow');
+  await expect(picker.locator('.color-picker-hex')).toHaveText('#EAB308');
+  await expect(picker.getByRole('radio')).toHaveCount(18);
+  // The chosen preset has a ring and a dark check mark (the light one would blend into yellow).
+  const yellow = picker.getByRole('radio', { name: 'Yellow' });
+  await expect(yellow).toHaveAttribute('aria-checked', 'true');
+  await expect(yellow.locator('.color-swatch-check')).toHaveCSS('opacity', '1');
+  await expect(yellow.locator('.color-swatch-check')).toHaveCSS('color', 'rgb(11, 15, 25)');
+  expect(await yellow.evaluate(el => getComputedStyle(el).boxShadow)).toMatch(/0px 0px 0px 5px/);
+  // A dark preset gets a light check mark.
+  await picker.getByRole('radio', { name: 'Slate' }).click();
+  await expect(picker.getByRole('radio', { name: 'Slate' }).locator('.color-swatch-check')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(yellow).toHaveAttribute('aria-checked', 'false');
+  await expect(yellow.locator('.color-swatch-check')).toHaveCSS('opacity', '0');
+
+  // Arrow keys move along the presets and choose, and only the chosen one is in the Tab order.
+  await picker.getByRole('radio', { name: 'Slate' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(picker.getByRole('radio', { name: 'Stone' })).toBeFocused();
+  await expect(dialog.locator('#taxonomy-color')).toHaveValue('#78716c');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(picker.getByRole('radio', { name: 'Red' })).toBeFocused();
+  await expect(picker.locator('.color-swatch[tabindex="0"]')).toHaveCount(1);
+
+  // Custom color is a clearly named button above the presets. It shows the sliders and
+  // the hex box in place of the presets, set to the chosen color (Red here).
+  const customBtn = picker.locator('.color-picker-custom-btn');
+  await expect(customBtn).toHaveText('Custom color');
+  expect(await picker.evaluate(el => el.querySelector('.color-picker-custom-btn').compareDocumentPosition(el.querySelector('.color-picker-swatches')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+  await expect(customBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(picker.getByLabel('Hex code')).toBeHidden();
+  await customBtn.click();
+  await expect(customBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(customBtn).toHaveText('Preset colors');
+  await expect(picker.locator('.color-picker-swatches')).toBeHidden();
+  await expect(picker.getByLabel('Hue')).toBeFocused();
+  await expect(picker.getByLabel('Hue')).toHaveValue('0');
+  await expect(picker.getByLabel('Saturation')).toHaveValue('84');
+  await expect(picker.getByLabel('Lightness')).toHaveValue('60');
+  const hexBox = picker.getByLabel('Hex code');
+  await expect(hexBox).toHaveValue('#ef4444');
+  await hexBox.fill('#123abc');
+  await expect(dialog.locator('#taxonomy-color')).toHaveValue('#123abc');
+  await expect(picker.locator('.color-picker-name')).toHaveText('Custom color');
+  await expect(picker.locator('.color-picker-hex')).toHaveText('#123ABC');
+  await expect(picker.locator('.color-swatch[aria-checked="true"]')).toHaveCount(0);
+  await expect(picker.locator('.color-picker-preview')).toHaveCSS('background-color', 'rgb(18, 58, 188)');
+  // A wrong code is marked and doesn't change the color; leaving the box puts the color back.
+  await hexBox.fill('#12');
+  await expect(hexBox).toHaveClass(/invalid/);
+  await expect(dialog.locator('#taxonomy-color')).toHaveValue('#123abc');
+  await hexBox.blur();
+  await expect(hexBox).toHaveValue('#123abc');
+  // The Lightness slider changes the color and the hex box follows.
+  const light = picker.getByLabel('Lightness');
+  await light.focus();
+  await page.keyboard.press('End');
+  await expect(dialog.locator('#taxonomy-color')).toHaveValue('#ffffff');
+  await expect(hexBox).toHaveValue('#ffffff');
+  await hexBox.fill('3b82f6');
+  await expect(picker.locator('.color-picker-name')).toHaveText('Blue');
+  // Preset colors brings the presets back, with the matching one checked and focused.
+  await customBtn.click();
+  await expect(customBtn).toHaveText('Custom color');
+  await expect(hexBox).toBeHidden();
+  await expect(picker.getByRole('radio', { name: 'Blue' })).toHaveAttribute('aria-checked', 'true');
+  await expect(picker.getByRole('radio', { name: 'Blue' })).toBeFocused();
+
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(toasts(page)).toContainText('Category saved');
+  const catId = await idOf(page, 'categories', 'E2E Picker Cat');
+  const { body } = await api(page, 'GET', '/api/categories');
+  expect(body.find(c => c.id === catId).color).toBe('#3b82f6');
+
+  // Opened again with a color that isn't a preset, Custom color starts open.
+  expect((await api(page, 'PUT', `/api/categories/${catId}`, { color: '#a1b2c3' })).status).toBe(200);
+  await page.goto('/#/settings?tab=categories');
+  await row(page, 'categories', 'E2E Picker Cat').getByRole('button', { name: 'Edit' }).click();
+  await expect(modal(page).locator('.color-picker-custom-btn')).toHaveAttribute('aria-expanded', 'true');
+  await expect(modal(page).locator('.color-picker-custom-btn')).toHaveText('Preset colors');
+  await expect(modal(page).locator('.color-picker-swatches')).toBeHidden();
+  await expect(modal(page).getByLabel('Hex code')).toHaveValue('#a1b2c3');
+  await modal(page).getByRole('button', { name: 'Cancel' }).click();
+  expect((await api(page, 'DELETE', `/api/categories/${catId}`)).status).toBeLessThan(300);
+  expectNoBrowserErrors(page);
+});
+
+test('a new category gets its color from the picker under the Add box, on a phone too', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/settings?tab=categories');
+  const cats = panel(page, 'categories');
+  const colorBtn = cats.getByRole('button', { name: 'Color for the new category' });
+  await expect(colorBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#add-categories-color-panel')).toBeHidden();
+  await colorBtn.click();
+  await expect(colorBtn).toHaveAttribute('aria-expanded', 'true');
+  const pickerPanel = page.locator('#add-categories-color-panel');
+  await expect(pickerPanel).toBeVisible();
+  // The picker fits the phone's screen.
+  const box = await pickerPanel.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await expect(pickerPanel.getByRole('radio', { name: 'Violet' })).toBeFocused();
+  await pickerPanel.getByRole('radio', { name: 'Teal' }).click();
+  // The button's dot shows the chosen color.
+  await expect(colorBtn.locator('.taxonomy-color-dot')).toHaveCSS('background-color', 'rgb(20, 184, 166)');
+
+  await page.locator('#add-categories-input').fill('E2E Teal Cat');
+  await cats.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(toasts(page)).toContainText('Category "E2E Teal Cat" added');
+  await expect(pickerPanel).toBeHidden();
+  await expect(colorBtn).toHaveAttribute('aria-expanded', 'false');
+  const { body } = await api(page, 'GET', '/api/categories');
+  const made = body.find(c => c.name === 'E2E Teal Cat');
+  expect(made.color).toBe('#14b8a6');
+  await expect(row(page, 'categories', 'E2E Teal Cat').locator('.color-dot')).toHaveCSS('background-color', 'rgb(20, 184, 166)');
+  expect((await api(page, 'DELETE', `/api/categories/${made.id}`)).status).toBeLessThan(300);
   expectNoBrowserErrors(page);
 });
