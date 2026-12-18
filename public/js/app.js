@@ -1,8 +1,8 @@
 const App = {
   el: null,
   currentUser: null,
-  /** The logged-in account may open Settings and change any model: an Admin or the Owner. */
-  isAdmin() { return !!this.currentUser && UI.isAdminRole(this.currentUser.role); },
+  /** May the logged-in account do it? `permission` is a key such as 'manageSettings' (UI.can). */
+  can(permission) { return UI.can(permission); },
   /** The logged-in account is the Owner: the first account, with no limits. */
   isOwner() { return !!this.currentUser && this.currentUser.role === 'owner'; },
   searchTimeout: null,
@@ -391,7 +391,8 @@ const App = {
   },
 
   async initPrinters() {
-    if (!this.isAdmin()) return;
+    // The status widgets read the printers' addresses from the settings.
+    if (!this.can('manageSettings')) return;
     try {
       const container = document.getElementById('nav-printers-widget');
       if (!container) return;
@@ -747,7 +748,7 @@ const App = {
     } else if (path === '/profile') {
       this.renderProfile();
     } else if (path === '/settings') {
-      if (!this.isAdmin()) {
+      if (!UI.canOpenSettings()) {
         this.toast('Admin access required', 'error');
         this.navigate('/');
         return;
@@ -923,10 +924,12 @@ const App = {
       if (limitSelect) limitSelect.value = params.limit;
     }
 
-    // Hide the admin tools if not admin
-    if (!this.isAdmin()) {
+    // Check Library and Import Folder show only for accounts that may use them.
+    if (!this.can('organizeLibrary')) {
       const checkBtn = document.getElementById('check-library-btn');
       if (checkBtn) checkBtn.style.display = 'none';
+    }
+    if (!this.can('importFolder')) {
       const importBtn = document.getElementById('import-folder-btn');
       if (importBtn) importBtn.style.display = 'none';
     }
@@ -943,7 +946,7 @@ const App = {
   async loadFitsNote(params) {
     const el = document.getElementById('fits-note');
     if (!el) return;
-    const canMeasure = this.currentUser && this.currentUser.role !== 'viewer';
+    const canMeasure = UI.canEditSomeModels();
     let total = 0;
     if (canMeasure) {
       try { total = (await API.getUnmeasuredFiles()).total || 0; } catch (e) { total = 0; }
@@ -1041,7 +1044,7 @@ const App = {
         headerEl.innerHTML = `
           <div style="flex:1;display:flex;align-items:center;gap:12px">
             ${UI.breadcrumbs(data.currentPath)}
-            ${this.isAdmin() && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder(${UI.jsArg(data.currentPath)})">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
+            ${this.can('organizeLibrary') && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder(${UI.jsArg(data.currentPath)})">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
             ${data.virtual && data.model_id ? `<button class="btn btn-secondary btn-sm" onclick="App.navigate('/models/${data.model_id}')">Open model page</button>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:12px">
@@ -1267,7 +1270,7 @@ const App = {
   },
 
   toggleModelSelection(e, id) {
-    if (!this.currentUser || this.currentUser.role === 'viewer') return;
+    if (!UI.canChangeAnything()) return;
     if (e) e.stopPropagation();
     if (e?.shiftKey && this.lastSelectedModelId !== null) {
       this.selectModelRange(this.lastSelectedModelId, id);
@@ -1323,7 +1326,7 @@ const App = {
   },
 
   selectAll() {
-    if (!this.currentUser || this.currentUser.role === 'viewer') return;
+    if (!UI.canChangeAnything()) return;
     const cards = document.querySelectorAll('.model-card');
     this.selectedModelIds = Array.from(cards).map(c => Number(c.dataset.modelId));
     this.lastSelectedModelId = this.selectedModelIds.at(-1) || null;
@@ -1334,8 +1337,8 @@ const App = {
   openBulkDelete() { this.openModal('Bulk Delete', UI.bulkDeleteForm(this.selectedModelIds.length)); },
   async handleBulkDelete(e) {
     e.preventDefault();
-    if (!this.currentUser || this.currentUser.role === 'viewer') {
-      this.toast('You must be logged in as an uploader or admin to delete models', 'error');
+    if (!UI.canDeleteSomeModels()) {
+      this.toast('Your role can\'t delete models', 'error');
       return;
     }
     const fd = new FormData(e.target);
@@ -1381,8 +1384,8 @@ const App = {
   },
 
   async openBulkMove() {
-    if (!this.currentUser || this.currentUser.role === 'viewer') {
-      this.toast('You must be logged in as an uploader or admin to modify models', 'error');
+    if (!UI.canEditSomeModels()) {
+      this.toast('Your role can\'t change models', 'error');
       return;
     }
     if (!this.selectedModelIds?.length) return;
@@ -1395,8 +1398,8 @@ const App = {
   },
   async handleBulkMove(e) {
     e.preventDefault();
-    if (!this.currentUser || this.currentUser.role === 'viewer') {
-      this.toast('You must be logged in as an uploader or admin to modify models', 'error');
+    if (!UI.canEditSomeModels()) {
+      this.toast('Your role can\'t change models', 'error');
       return;
     }
     const fd = new FormData(e.target);
@@ -1552,8 +1555,8 @@ const App = {
   },
 
   async openBulkBrowseCategory() {
-    if (!this.currentUser || this.currentUser.role === 'viewer') {
-      this.toast('You must be logged in as an uploader or admin to modify models', 'error');
+    if (!UI.canEditSomeModels()) {
+      this.toast('Your role can\'t change models', 'error');
       return;
     }
     if (!this.selectedBrowsePaths?.length) return;
@@ -1567,8 +1570,8 @@ const App = {
 
   async handleBulkBrowseCategorySubmit(e) {
     e.preventDefault();
-    if (!this.currentUser || this.currentUser.role === 'viewer') {
-      this.toast('You must be logged in as an uploader or admin to modify models', 'error');
+    if (!UI.canEditSomeModels()) {
+      this.toast('Your role can\'t change models', 'error');
       return;
     }
     const fd = new FormData(e.target);
@@ -2675,7 +2678,7 @@ const App = {
       const roleName = this.currentUser.role === 'user' ? 'uploader' : this.currentUser.role;
       if (role) role.textContent = roleName ? `${roleName.charAt(0).toUpperCase()}${roleName.slice(1)}` : 'Member';
       if (settingsLink) {
-        settingsLink.style.display = this.isAdmin() ? 'flex' : 'none';
+        settingsLink.style.display = UI.canOpenSettings() ? 'flex' : 'none';
       }
       if (wrapper) {
         wrapper.innerHTML = `
@@ -3407,7 +3410,7 @@ const App = {
   updateSaveSearchButton() {
     const btn = document.getElementById('save-smart-search-btn');
     if (!btn) return;
-    const canCreate = this.currentUser && this.currentUser.role !== 'viewer';
+    const canCreate = this.can('createCollections');
     btn.style.display = canCreate && this.smartRulesFromFilters().length ? '' : 'none';
   },
 
@@ -3518,7 +3521,7 @@ const App = {
 
   // Admins hand a model to another account (#48).
   async showChangeOwner(modelId) {
-    if (!this.isAdmin()) return;
+    if (!this.can('changeModelOwner')) return;
     try {
       const [model, users] = await Promise.all([API.getModel(modelId), API.getUsers()]);
       this.openModal('Change Owner', UI.changeOwnerForm(model, users));
@@ -3688,7 +3691,7 @@ const App = {
     const panel = () => document.getElementById('bed-check-panel');
     if (!panel() || typeof BedCheck === 'undefined') return;
     const printers = this.cache.printers || await this.loadPrinterBeds();
-    const state = { measuring: [], failed: [], isAdmin: this.isAdmin() };
+    const state = { measuring: [], failed: [], isAdmin: this.can('manageSettings') };
     // A newer call (another page, or an Upright change) takes over from this one.
     const run = this.bedCheckRun = {};
     const current = () => this.bedCheckRun === run && this.detailModel === model && panel();
@@ -4176,9 +4179,10 @@ const App = {
   },
 
   async renderSettings(initialTab = 'categories') {
-    const isAdmin = this.isAdmin();
+    const isAdmin = this.can('manageTaxonomy');
 
-    // The Settings menu, in groups. Everyone sees Library and About; the rest is for admins.
+    // The Settings menu, in groups. Each tab shows only for an account whose role has
+    // the permission that tab is for (UI.SETTINGS_TAB_PERMISSIONS); About is for everyone.
     // On a wide screen the groups are a menu beside the tab; on a phone they are one
     // dropdown above it, so the tab shows without scrolling past the whole menu.
     const settingsIcons = {
@@ -4198,14 +4202,7 @@ const App = {
       security: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
       about: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
     };
-    const settingsGroups = [
-      { title: 'Library', adminOnly: false, tabs: [['categories', 'Categories'], ['tags', 'Tags'], ['materials', 'Materials']] },
-      { title: 'Appearance', adminOnly: true, tabs: [['ui', 'User Interface']] },
-      { title: 'Connections', adminOnly: true, tabs: [['printers', '3D Printers'], ['ai', 'AI'], ['modelSites', 'Model Sites'], ['mcp', 'MCP Server'], ['smtp', 'SMTP & Mail']] },
-      { title: 'Storage & Data', adminOnly: true, tabs: [['system', 'System & Storage'], ['backup', 'Backup & Data Protection'], ['maintenance', 'Maintenance & Logs']] },
-      { title: 'Accounts & Security', adminOnly: true, tabs: [['users', 'Users & Roles'], ['security', 'Security']] },
-      { title: 'About', adminOnly: false, tabs: [['about', 'About LayerLoft']] }
-    ].filter(g => isAdmin || !g.adminOnly);
+    const settingsGroups = UI.settingsGroupsFor();
     const navMenu = settingsGroups.map(g => `
           <div class="settings-nav-group">
             <div class="settings-nav-group-title">${UI.esc(g.title)}</div>
@@ -4320,13 +4317,16 @@ const App = {
           this.watchSettingsForm(content.querySelector('form[data-settings-form]'));
           setTimeout(() => App.loadBlockedIps(), 50);
         } else if (tab === 'maintenance') {
-          const logs = await API.getSystemLogs();
+          // Maintenance & Duplicates needs "Organize the library"; the logs, "Read the logs".
+          const canMaintain = this.can('organizeLibrary');
+          const canReadLogs = this.can('viewLogs');
+          const logs = canReadLogs ? await API.getSystemLogs() : [];
           content.innerHTML = `
-            <div class="glass-panel" style="margin-bottom:24px">
+            ${canMaintain ? `<div class="glass-panel" style="margin-bottom:24px">
               <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Maintenance & Duplicates</div></div>
               <div class="panel-body">${UI.maintenanceSettingsForm()}</div>
-            </div>
-            <div class="glass-panel">
+            </div>` : ''}
+            ${canReadLogs ? `<div class="glass-panel">
               <div class="panel-header">
                 <div class="panel-title">System Event Logs</div>
                 <button class="btn btn-ghost btn-xs" onclick="App.handleClearLogs()" style="color:var(--error)">Clear Logs</button>
@@ -4342,7 +4342,7 @@ const App = {
                   `).join('') : '<div style="padding:20px;text-align:center;color:var(--text-muted)">No logs available</div>'}
                 </div>
               </div>
-            </div>`;
+            </div>` : ''}`;
         } else if (tab === 'smtp') {
           const config = await API.getSMTPSettings();
           content.innerHTML = `
@@ -4410,7 +4410,8 @@ const App = {
 
     navBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab, { fromUser: true })));
     if (navSelect) navSelect.addEventListener('change', () => switchTab(navSelect.value, { fromUser: true }));
-    await switchTab(initialTab);
+    // A tab this account may not open (from an old link) opens Categories instead.
+    await switchTab(UI.canOpenSettingsTab(initialTab) ? initialTab : 'categories');
   },
 
   // ─── Actions ──────────────────────────────────────────────────────────
@@ -4689,8 +4690,8 @@ const App = {
   },
 
   confirmDeleteModel(id, name) {
-    if (!this.currentUser || this.currentUser.role === 'viewer') {
-      return this.toast('You must be logged in to delete models', 'error');
+    if (!UI.canDeleteSomeModels()) {
+      return this.toast('Your role can\'t delete models', 'error');
     }
     const modelName = name || this.currentModel?.name || '';
     this.openModal('Delete Model', UI.deleteModelForm(id, modelName));
@@ -4780,8 +4781,8 @@ const App = {
   },
 
   confirmDeleteFile(fileId, filename, modelId) {
-    if (!this.currentUser || this.currentUser.role === 'viewer') {
-      return this.toast('You must be logged in to delete files', 'error');
+    if (!UI.canEditSomeModels()) {
+      return this.toast('Your role can\'t change models', 'error');
     }
     this.openModal('Delete File', UI.deleteFileForm(fileId, filename, modelId));
   },
@@ -4883,7 +4884,7 @@ const App = {
     await this.loadCache();
     const panel = document.querySelector(`.taxonomy-panel[data-taxonomy="${type}"]`);
     if (!panel) return items;
-    const isAdmin = this.isAdmin();
+    const isAdmin = this.can('manageTaxonomy');
     panel.querySelector('.taxonomy-list-box').innerHTML = UI.taxonomyList(type, items, { isAdmin });
     panel.querySelector('.taxonomy-count').textContent = String(items.length);
     const select = panel.querySelector('#default-material-select');

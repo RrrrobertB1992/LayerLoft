@@ -1,4 +1,4 @@
-const { isAdmin } = require('../utils/roles');
+const { can, canDeleteSomeModels } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const path = require('path');
@@ -7,7 +7,7 @@ const fs = require('fs');
 const { get, all, run } = require('../database');
 const { modelListConditions, viewableModelCondition } = require('../utils/modelFilters');
 const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
-const { authenticate, requireUploader, requireAdmin, canEditModel } = require('../middleware/auth');
+const { authenticate, requirePermission, canEditModel, canDeleteModel } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny, safeUrl } = require('../middleware/security');
 const { getFileUrl, getThumbUrl, mtlFilesForObj, gltfFilesFor, PREVIEW_FILE_TYPES, upAxisOf, sizeOf, clearSnapshotThumbnail, SNAPSHOT_RE, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
@@ -48,7 +48,7 @@ router.get('/', (req, res) => {
     // A private collection's models are listed only for its owner and admins, as its page is.
     if (req.query.project_id) {
       const collection = get('SELECT visibility, user_id FROM projects WHERE id=?', [Number(req.query.project_id)]);
-      if (collection && collection.visibility === 'private' && !(req.user && (isAdmin(req.user) || collection.user_id === req.user.id))) {
+      if (collection && collection.visibility === 'private' && !(req.user && (can(req.user, 'manageAllCollections') || collection.user_id === req.user.id))) {
         return res.status(403).json({ error: 'Forbidden: Private project' });
       }
     }
@@ -97,7 +97,7 @@ router.get('/', (req, res) => {
 
       // Someone else's private collections are left out, as on the model page.
       const allProjects = all(`SELECT pm.model_id, p.id, p.name, p.visibility, p.user_id FROM projects p JOIN project_models pm ON pm.project_id=p.id WHERE pm.model_id IN (${placeholders})`, modelIds)
-        .filter(p => p.visibility === 'public' || (req.user && (isAdmin(req.user) || p.user_id === req.user.id)));
+        .filter(p => p.visibility === 'public' || (req.user && (can(req.user, 'manageAllCollections') || p.user_id === req.user.id)));
       allProjects.forEach(p => {
         if (!projectsByModel[p.model_id]) projectsByModel[p.model_id] = [];
         projectsByModel[p.model_id].push({ id: p.id, name: p.name, visibility: p.visibility });
@@ -194,7 +194,7 @@ router.get('/:id', (req, res) => {
     const privateProjects = all('SELECT p.id, p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="private"', [id]);
     const publicProjects = all('SELECT p.id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="public"', [id]);
     if (privateProjects.length > 0 && publicProjects.length === 0) {
-      if (!req.user || (!isAdmin(req.user) && !privateProjects.some(p => p.user_id === req.user.id) && model.user_id !== req.user.id)) {
+      if (!req.user || (!can(req.user, 'manageAllCollections') && !privateProjects.some(p => p.user_id === req.user.id) && model.user_id !== req.user.id)) {
         return res.status(403).json({ error: 'Access denied to private model' });
       }
     }
@@ -219,7 +219,7 @@ router.get('/:id', (req, res) => {
     model.prints = all('SELECT ph.*,mat.name as material_name, u.username as printer_name FROM print_history ph LEFT JOIN materials mat ON ph.material_id=mat.id LEFT JOIN users u ON ph.user_id=u.id WHERE ph.model_id=? ORDER BY ph.printed_at DESC', [model.id]);
     model.tags = all('SELECT t.id,t.name FROM tags t JOIN model_tags mt ON mt.tag_id=t.id WHERE mt.model_id=?', [model.id]);
     model.projects = all('SELECT p.id, p.name, p.visibility, p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=?', [model.id])
-      .filter(p => p.visibility === 'public' || (req.user && (isAdmin(req.user) || p.user_id === req.user.id)));
+      .filter(p => p.visibility === 'public' || (req.user && (can(req.user, 'manageAllCollections') || p.user_id === req.user.id)));
     model.has_printed = model.prints.length > 0;
     
     // Versions (Issue #87)
@@ -267,7 +267,7 @@ router.get('/:id/download', (req, res) => {
       const privateProjects = all('SELECT p.id, p.user_id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="private"', [id]);
       const publicProjects = all('SELECT p.id FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=? AND p.visibility="public"', [id]);
       if (privateProjects.length > 0 && publicProjects.length === 0) {
-        if (!req.user || (!isAdmin(req.user) && !privateProjects.some(p => p.user_id === req.user.id) && model.user_id !== req.user.id)) {
+        if (!req.user || (!can(req.user, 'manageAllCollections') && !privateProjects.some(p => p.user_id === req.user.id) && model.user_id !== req.user.id)) {
           return res.status(403).json({ error: 'Access denied to private model' });
         }
       }
@@ -412,7 +412,7 @@ function cleanCreditText(value) {
 }
 
 // ─── POST /api/models ─────────────────────────────────────────────────────────
-router.post('/', authenticate, requireUploader, (req, res) => {
+router.post('/', authenticate, requirePermission('upload'), (req, res) => {
   const userId = req.user.id;
   try {
     let { name, description, print_tips, source_url, creator, license, category_id, tags, custom_meta, parent_folder, create_subfolder, auto_rename } = req.body;
@@ -570,9 +570,9 @@ router.put('/:id', authenticate, (req, res) => {
 });
 
 // ─── PUT /api/models/:id/owner ────────────────────────────────────────────────
-// Admins only (#48): hands a model to another account, which may then change it.
+// Accounts that may change a model's owner (#48; admins): hands a model to another account, which may then change it.
 // Also gives an owner back to a model left without one when its account was deleted.
-router.put('/:id/owner', authenticate, requireAdmin, (req, res) => {
+router.put('/:id/owner', authenticate, requirePermission('changeModelOwner'), (req, res) => {
   try {
     const id = Number(req.params.id);
     const model = get('SELECT id, user_id, content_hash FROM models WHERE id=?', [id]);
@@ -591,11 +591,11 @@ router.put('/:id/owner', authenticate, requireAdmin, (req, res) => {
 // ─── DELETE /api/models/:id ───────────────────────────────────────────────────
 router.delete('/:id', authenticate, (req, res) => {
   try {
-    if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot delete data' });
+    if (!canDeleteSomeModels(req.user)) return res.status(403).json({ error: 'Your role can\'t delete models' });
     const id = Number(req.params.id);
     const model = get('SELECT user_id FROM models WHERE id=?', [id]);
     if (!model) return res.status(404).json({ error: 'Model not found' });
-    if (!canEditModel(req.user, model)) return res.status(403).json({ error: 'Forbidden' });
+    if (!canDeleteModel(req.user, model)) return res.status(403).json({ error: 'Forbidden' });
     const deleteDisk = req.query.deleteDisk === 'true';
     const success = deleteModelInternal(id, deleteDisk);
     if (!success) return res.status(404).json({ error: 'Model not found' });
@@ -606,14 +606,14 @@ router.delete('/:id', authenticate, (req, res) => {
 // ─── POST /api/models/bulk-delete ─────────────────────────────────────────────
 router.post('/bulk-delete', authenticate, (req, res) => {
   try {
-    if (!req.user || req.user.role === 'viewer') return res.status(403).json({ error: 'Viewer accounts cannot delete data' });
+    if (!canDeleteSomeModels(req.user)) return res.status(403).json({ error: 'Your role can\'t delete models' });
     const { ids, deleteDisk } = req.body;
     if (!Array.isArray(ids)) return res.status(400).json({ error: 'IDs array required' });
     let count = 0;
     for (const id of ids) {
       const numId = Number(id);
       const model = get('SELECT user_id FROM models WHERE id=?', [numId]);
-      if (model && canEditModel(req.user, model)) {
+      if (model && canDeleteModel(req.user, model)) {
         if (deleteModelInternal(numId, !!deleteDisk)) count++;
       }
     }
@@ -967,10 +967,11 @@ router.put('/:id/projects', authenticate, (req, res) => {
 
     // Only the collections this user may change are touched: the model stays in
     // other people's collections (which they may not even see), and is not added to them.
-    const userIsAdmin = isAdmin(req.user);
+    const mayChangeAll = can(req.user, 'manageAllCollections');
+    const mayChangeOwn = can(req.user, 'createCollections');
     const mayChange = pid => {
       const p = get('SELECT user_id FROM projects WHERE id=?', [Number(pid)]);
-      return !!p && (userIsAdmin || p.user_id === req.user.id);
+      return !!p && (mayChangeAll || (mayChangeOwn && p.user_id === req.user.id));
     };
     const current = all('SELECT project_id FROM project_models WHERE model_id=?', [modelId]).map(r => r.project_id);
     const wanted = new Set(project_ids.map(Number));
@@ -989,7 +990,7 @@ router.put('/:id/projects', authenticate, (req, res) => {
       else refused.push(pid);
     }
     if (refused.length) {
-      return res.status(403).json({ error: 'Only the owner of a collection or an admin can add models to it', project_ids: refused });
+      return res.status(403).json({ error: 'Only the owner of a collection, or an account that may manage every collection, can add models to it', project_ids: refused });
     }
 
     const updatedProjects = all('SELECT p.id, p.name, p.visibility FROM projects p JOIN project_models pm ON p.id=pm.project_id WHERE pm.model_id=?', [modelId]);

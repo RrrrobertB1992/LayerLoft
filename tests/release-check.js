@@ -568,6 +568,54 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('Permissions: the page and the server share one role table, and each built-in role keeps exactly what it could do', () => {
+    const roles = require('../server/utils/roles');
+    const keys = roles.PERMISSIONS.map(p => p.key);
+    assert(new Set(keys).size === keys.length && keys.length === roles.PERMISSION_KEYS.length, 'Each permission should be named once');
+    for (const p of roles.PERMISSIONS) assert(p.group && p.label && p.description, `${p.key} needs a group, a label and a description for the page`);
+    assert(JSON.stringify(roles.ROLE_PERMISSIONS) === JSON.stringify(UI.ROLE_PERMISSIONS), 'The page\'s role table should match the server\'s');
+    assert(JSON.stringify(roles.SETTINGS_PERMISSIONS) === JSON.stringify(UI.SETTINGS_PERMISSIONS), 'The page\'s Settings permissions should match the server\'s');
+    const own = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'sendToPrinter'];
+    const want = { owner: keys, admin: keys, uploader: own, user: own, viewer: [] };
+    for (const [role, list] of Object.entries(want)) {
+      const got = roles.permissionsForRole(role).slice().sort();
+      assert(JSON.stringify(got) === JSON.stringify(list.slice().sort()), `${role} should have ${list.join(', ') || 'nothing'}, got ${got.join(', ') || 'nothing'}`);
+      for (const k of keys) {
+        const u = { id: 5, role };
+        assert(roles.can(u, k) === list.includes(k), `Server: ${role} ${list.includes(k) ? 'should' : 'should not'} have ${k}`);
+        assert(UI.can(k, u) === list.includes(k), `Page: ${role} ${list.includes(k) ? 'should' : 'should not'} have ${k}`);
+      }
+    }
+    // The Owner has every permission whatever the table says; nobody signed in has none.
+    assert(keys.every(k => roles.can({ id: 1, role: 'owner', permissions: [] }, k) && UI.can(k, { id: 1, role: 'owner', permissions: [] })), 'The Owner should always have every permission');
+    assert(keys.every(k => !roles.can(null, k) && !UI.can(k, null)), 'Nobody signed in should have no permission');
+    assert(roles.permissionsForRole('no-such-role').length === 0, 'An unknown role should have no permission');
+    let threw = false;
+    try { roles.can({ id: 1, role: 'admin' }, 'noSuchPermission'); } catch (e) { threw = true; }
+    assert(threw, 'Asking for a permission that does not exist should be a mistake, not a quiet no');
+    // The page goes by the permissions the server sent with the account when it has them.
+    assert(UI.can('manageTaxonomy', { id: 7, role: 'uploader', permissions: ['manageTaxonomy'] }) && !UI.can('upload', { id: 7, role: 'uploader', permissions: ['manageTaxonomy'] }), 'The page should use the permissions the server sent');
+    // Collections: your own with createCollections, anyone's with manageAllCollections.
+    assert(roles.mayChangeCollection({ id: 2, role: 'uploader' }, { user_id: 2 }) && !roles.mayChangeCollection({ id: 2, role: 'uploader' }, { user_id: 3 }), 'An uploader may change only their own collections');
+    assert(roles.mayChangeCollection({ id: 9, role: 'admin' }, { user_id: 3 }) && !roles.mayChangeCollection({ id: 2, role: 'viewer' }, { user_id: 2 }), 'An admin may change any collection and a viewer none');
+    // Deleting: your own with deleteOwnModels, any with deleteAnyModel.
+    const { canDeleteModel } = require('../server/utils/editLock');
+    assert(canDeleteModel({ id: 2, role: 'uploader' }, { user_id: 2 }) && !canDeleteModel({ id: 2, role: 'uploader' }, { user_id: 3 }) && canDeleteModel({ id: 9, role: 'admin' }, { user_id: 3 }) && !canDeleteModel({ id: 2, role: 'viewer' }, { user_id: 2 }), 'Deleting a model should follow deleteOwnModels and deleteAnyModel');
+  });
+
+  await check('Permissions: the Settings menu shows each account only the tabs its role may open', () => {
+    const tabsFor = user => UI.settingsGroupsFor(user).flatMap(g => g.tabs.map(([tab]) => tab));
+    const all = ['categories', 'tags', 'materials', 'ui', 'printers', 'ai', 'modelSites', 'mcp', 'smtp', 'system', 'backup', 'maintenance', 'users', 'security', 'about'];
+    assert(JSON.stringify(tabsFor({ id: 1, role: 'owner' })) === JSON.stringify(all), `The Owner should see every tab: ${tabsFor({ id: 1, role: 'owner' })}`);
+    assert(JSON.stringify(tabsFor({ id: 2, role: 'admin' })) === JSON.stringify(all), 'An admin should see every tab');
+    assert(!UI.canOpenSettings({ id: 3, role: 'uploader' }) && !UI.canOpenSettings({ id: 4, role: 'viewer' }), 'Uploaders and viewers should not open Settings');
+    // An account that may only read the logs sees the Library tabs (read-only), Maintenance & Logs and About.
+    const logReader = { id: 5, role: 'uploader', permissions: ['viewLogs'] };
+    assert(UI.canOpenSettings(logReader) && JSON.stringify(tabsFor(logReader)) === JSON.stringify(['categories', 'tags', 'materials', 'maintenance', 'about']), `A log reader's tabs: ${tabsFor(logReader)}`);
+    assert(UI.settingsGroupsFor(logReader).every(g => g.tabs.length), 'An empty group should be left out of the menu');
+    assert(!UI.canOpenSettingsTab('users', logReader) && !UI.canOpenSettingsTab('nope', { id: 1, role: 'owner' }), 'A tab the account may not open, or one that does not exist, should not open');
+  });
+
   await check('Edit lock (#48): the page and the server agree on who may change a model, and only admins get Change Owner', () => {
     const { canEditModel } = require('../server/utils/editLock');
     const users = [null, { id: 1, role: 'admin' }, { id: 2, role: 'uploader' }, { id: 2, role: 'user' }, { id: 3, role: 'uploader' }, { id: 2, role: 'viewer' }];
@@ -1589,7 +1637,7 @@ async function runStaticAndUiChecks() {
     assert(savedListHtml.includes('href="/api/system/backups/layerloft-backup-2026-12-15T21-03-05-123Z.zip"') && savedListHtml.includes("App.restoreSavedBackup(") && savedListHtml.includes("App.deleteSavedBackup("), 'Expected Download, Restore and Delete for a saved backup');
     const summaryHtml = UI.infoImportSummary({ applied: false, mode: 'merge', message: 'x', summary: { matched: 1, willChange: 1, notFoundNames: ['<img src=x onerror=alert(1)>'] } });
     assert(!summaryHtml.includes('<img src=x') && summaryHtml.includes('App.applyInfoImport()'), 'The import preview should escape names and offer Import');
-    assert(appCode.includes("['backup', 'Backup & Data Protection']") && appCode.includes("tab === 'backup'"), 'Expected the Backup & Data Protection settings tab');
+    assert(compCode.includes("['backup', 'Backup & Data Protection']") && appCode.includes("tab === 'backup'"), 'Expected the Backup & Data Protection settings tab');
     for (const fn of ['getBackups', 'saveBackupSettings', 'backupNow', 'restoreSavedBackup', 'deleteSavedBackup', 'infoImport']) assert(typeof API[fn] === 'function', `Expected API.${fn} in api.js`);
     assert(!appCode.includes("currentVersion: '2.0.2'"), 'The About tab still shows a hard-coded version');
 
@@ -7297,6 +7345,93 @@ async function runResetToStockTests() {
   }
 }
 
+// ─── NAMED PERMISSIONS: WHAT EACH ROLE MAY DO ───────────────────────────────
+
+async function runPermissionTests() {
+  console.log('\n\x1b[1m[Permissions] Every role check asks for a named permission\x1b[0m');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-perms-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  const register = (base, username) => fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, email: `${username}@test.local`, password: 'Password123!' }) });
+  const server = await startTestServer({ dataDir, libDir });
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const base = server.baseUrl;
+    assert([200, 201].includes((await register(base, 'pm_owner')).status), 'Registering the Owner failed');
+    const owner = await loginSession(base, 'pm_owner', 'Password123!');
+    const api = (endpoint, opts) => sessionFetch(base, owner, endpoint, opts);
+    await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+    for (const name of ['pm_admin', 'pm_uploader', 'pm_viewer']) await register(base, name);
+    const users = (await api('/api/users')).data;
+    const idOf = name => users.find(u => u.username === name).id;
+    await api(`/api/users/${idOf('pm_admin')}/role`, { method: 'PUT', body: { role: 'admin' } });
+    await api(`/api/users/${idOf('pm_viewer')}/role`, { method: 'PUT', body: { role: 'viewer' } });
+    const sessions = {
+      owner,
+      admin: await loginSession(base, 'pm_admin', 'Password123!'),
+      uploader: await loginSession(base, 'pm_uploader', 'Password123!'),
+      viewer: await loginSession(base, 'pm_viewer', 'Password123!')
+    };
+    const roles = require('../server/utils/roles');
+
+    await check('Permissions: logging in and /me send the account\'s permissions, the same as the role table', async () => {
+      for (const [role, session] of Object.entries(sessions)) {
+        const me = await sessionFetch(base, session, '/api/auth/me');
+        const want = roles.permissionsForRole(role).slice().sort();
+        assert(me.status === 200 && JSON.stringify((me.data.permissions || []).slice().sort()) === JSON.stringify(want), `/me for ${role}: ${JSON.stringify(me.data.permissions)}`);
+      }
+      const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'pm_uploader', password: 'Password123!' }) });
+      const data = await login.json();
+      assert(JSON.stringify((data.user.permissions || []).slice().sort()) === JSON.stringify(roles.permissionsForRole('uploader').slice().sort()), `Login for an uploader: ${JSON.stringify(data.user)}`);
+    });
+
+    await check('Permissions: each route lets in exactly the roles whose permissions allow it', async () => {
+      // [what, permission, request]. Each request is safe to repeat and changes nothing that matters.
+      const routes = [
+        ['open System settings', 'manageSettings', { endpoint: '/api/settings/system' }],
+        ['open the SMTP settings', 'manageSettings', { endpoint: '/api/settings/smtp' }],
+        ['open the AI settings', 'manageSettings', { endpoint: '/api/ai/settings' }],
+        ['list saved backups', 'manageBackups', { endpoint: '/api/system/backups' }],
+        ['read the logs', 'viewLogs', { endpoint: '/api/system/logs' }],
+        ['list users', 'manageUsers', { endpoint: '/api/users' }],
+        ['read the sorting rules', 'organizeLibrary', { endpoint: '/api/store/sorting-rules' }],
+        ['look for duplicates', 'organizeLibrary', { endpoint: '/api/system/duplicates' }],
+        ['add a category', 'manageTaxonomy', { endpoint: '/api/categories', method: 'POST', body: { name: 'Perm check', color: '#123456' } }],
+        ['make a collection', 'createCollections', { endpoint: '/api/projects', method: 'POST', body: { name: 'Perm check', description: '', visibility: 'private' } }]
+      ];
+      for (const [what, permission, req] of routes) {
+        for (const [role, session] of Object.entries(sessions)) {
+          const r = await sessionFetch(base, session, req.endpoint, { method: req.method || 'GET', body: req.body || null });
+          const allowed = roles.can({ id: 0, role }, permission);
+          if (allowed) assert(r.status !== 403 && r.status < 500, `${role} should be able to ${what} (${permission}), got ${r.status} ${JSON.stringify(r.data)}`);
+          else assert(r.status === 403, `${role} should not be able to ${what} (${permission}), got ${r.status}`);
+        }
+      }
+      // A refusal names the permission it needed, so a custom role can be fixed later.
+      const refused = await sessionFetch(base, sessions.uploader, '/api/store/sorting-rules');
+      assert(refused.data.permission === 'organizeLibrary', `The refusal should name the permission: ${JSON.stringify(refused.data)}`);
+      // The viewer's write block still names viewers, as the page expects.
+      const viewerWrite = await sessionFetch(base, sessions.viewer, '/api/projects', { method: 'POST', body: { name: 'x' } });
+      assert(viewerWrite.status === 403 && /Viewer accounts cannot modify data/.test(viewerWrite.data.error), `A viewer's write: ${JSON.stringify(viewerWrite.data)}`);
+    });
+
+    await check('Permissions: Owner-only steps stay Owner-only for an Admin', async () => {
+      const r = await sessionFetch(base, sessions.admin, '/api/system/secrets/reveal', { method: 'POST', body: { secret: 'smtp', password: 'Password123!' } });
+      assert(r.status === 403, `An admin should not show saved keys: ${r.status}`);
+      const owners = (await api('/api/users')).data.filter(u => u.role === 'owner');
+      const change = await sessionFetch(base, sessions.admin, `/api/users/${owners[0].id}/role`, { method: 'PUT', body: { role: 'viewer' } });
+      assert(change.status === 400, `An admin should not change the Owner's role: ${change.status}`);
+    });
+  } catch (e) {
+    fail('Permissions: server tests', e);
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 // ─── SHOW A SAVED KEY (OWNER ONLY) ─────────────────────────────────────────
 
 async function runSavedSecretTests() {
@@ -7464,6 +7599,7 @@ async function runSavedSecretTests() {
   await runBackupTests();
   await runResetToStockTests();
   await runSavedSecretTests();
+  await runPermissionTests();
   await runE2ETests();
   await runModelSiteTests();
   await runUpdateScriptTests();

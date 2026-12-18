@@ -1,4 +1,4 @@
-const { isAdmin, OWNER } = require('../utils/roles');
+const { can, permissionsOf, OWNER } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
@@ -51,7 +51,7 @@ router.post('/register', authLimiter, async (req, res) => {
 });
 
 router.post('/invite', authenticate, async (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' });
+  if (!can(req.user, 'manageUsers')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const email = String(req.body.email ?? '').trim();
     if (!email) return res.status(400).json({ error: 'Email is required' });
@@ -103,7 +103,7 @@ router.post('/login', loginLimiter, async (req, res) => {
       maxAge: 30 * 24 * 60 * 60 * 1000 
     });
     
-    res.json({ csrfToken, user: { id: user.id, username: user.username, role: user.role, email: user.email } });
+    res.json({ csrfToken, user: { id: user.id, username: user.username, role: user.role, email: user.email, permissions: permissionsOf(user) } });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Login failed' }); }
 });
 
@@ -114,7 +114,11 @@ router.post('/logout', (req, res) => {
 
 router.get('/me', authenticate, (req, res) => {
   const user = get('SELECT id, username, email, role, preferred_slicer FROM users WHERE id=?', [req.user.id]);
-  if (user) user.csrfToken = req.user.csrfToken;
+  if (user) {
+    user.csrfToken = req.user.csrfToken;
+    // What this account may do, so the page shows only what the server allows.
+    user.permissions = permissionsOf(user);
+  }
   res.json(user);
 });
 
