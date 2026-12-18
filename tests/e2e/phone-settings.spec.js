@@ -27,6 +27,7 @@ test('every Settings tab fits a phone screen', async ({ page }) => {
 });
 
 test('on a phone the save bar is slim and titles wrap instead of being cut off', async ({ page }) => {
+  await page.goto('/#/dashboard');
   // A long category name, to see it whole.
   const long = await api(page, 'POST', '/api/categories', { name: 'E2E Phone Calibration & Test Prints', color: '#22c55e' });
   expect(long.status).toBe(201);
