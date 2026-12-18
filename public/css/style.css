@@ -1419,6 +1419,10 @@ html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
 .browse-wrapper{display:flex;gap:20px;align-items:flex-start}
 .browse-tree{min-width:240px}
 @media (max-width: 768px) {
+  /* A toolbar's column of dropdowns is one line as wide as the page. With wrapping
+     on, the line took the width of the widest dropdown (a long category name). */
+  .toolbar{flex-wrap:nowrap}
+  .toolbar .filter-select{min-width:0;max-width:100%}
   .browse-wrapper{flex-direction:column;align-items:stretch;gap:14px}
   .browse-tree{min-width:0;width:100%}
   .browse-header-tools{width:100%}
