@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.6.7 (December 18, 2026): AGENTS.md: one update.sh command for a change split over several PRs
 
-- **AGENTS.md: one update.sh command for a change split over several PRs ([#187](https://github.com/RrrrobertB1992/LayerLoft/pull/187)):** when one change is split over several pull requests that are tested together, the owner gets one command with every pull request number on one line, such as `./update.sh 179 181 182 183 --start`, in the order they should be merged.
+- **AGENTS.md: one update.sh command for a change split over several PRs ([#187](https://github.com/RrrrobertB1992/LayerLoft/pull/188)):** when one change is split over several pull requests that are tested together, the owner gets one command with every pull request number on one line, such as `./update.sh 179 181 182 183 --start`, in the order they should be merged.
 
 ### 4.6.6 (December 18, 2026): update.sh loads several pull requests at once
 
