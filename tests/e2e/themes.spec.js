@@ -15,9 +15,9 @@ const THEMES = [
 // A color typed into an inline style, which would stay the same in every theme.
 const TYPED_COLOR = /(?<![\w(&/])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![\w-])|\brgba?\(/;
 // Elements that show a fixed color on purpose: accent and model color choices,
-// the logo's glow, color pickers, file-type placeholder art, and the colors
+// the logo's glow, color pickers (the browser's and the category color picker), file-type placeholder art, and the colors
 // people give their categories and tags.
-const FIXED = '.accent-color-btn, .viewer-swatch, img[src*="logo-icon"], input[type="color"], .model-card-placeholder, ' +
+const FIXED = '.accent-color-btn, .viewer-swatch, img[src*="logo-icon"], input[type="color"], .color-swatch, .color-picker-preview, .taxonomy-color-dot, .model-card-placeholder, ' +
   '.badge-category, .color-dot, .activity-dot, .sidebar-sub-item .dot';
 
 /** Inline styles on the page that type a color instead of using the theme's. */

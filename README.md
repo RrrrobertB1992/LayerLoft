@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🎨 **A clearer category color picker:** preset colors with a ring and an easy-to-see check on the chosen one, and a **Custom color** button with sliders and a hex code box.
 - 👥 **Users & Roles tidied up:** accounts in rows with a role guide, **Invite** in a pop-up, and an invite link to copy when email isn't set up.
 - ✏️ **Rename categories, tags and materials:** Settings > Categories, Tags and Materials have an **Edit** button on each row to rename it (and recolor a category); models keep it under the new name, and each row shows how many models use it.
 - 📌 **Settings menu stays in view:** on a long Settings tab the menu stays on screen and scrolls on its own, so every tab is a click away.

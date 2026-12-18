@@ -1542,10 +1542,16 @@ const UI = {
       tags: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
       materials: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path></svg>'
     };
+    // A category's Add box has a color button that opens the color picker under it.
     const colorInput = type === 'categories' ? `
-          <label class="taxonomy-color" title="Color for the new category">
-            <input type="color" id="add-${type}-color" value="#8b5cf6" aria-label="Color for the new category">
-          </label>` : '';
+            <button type="button" class="taxonomy-color color-picker-toggle" aria-expanded="false" aria-controls="add-${type}-color-panel" title="Color for the new category" aria-label="Color for the new category">
+              <span class="taxonomy-color-dot" data-color-of="add-${type}-color" style="background:#8b5cf6"></span>
+              <svg class="color-picker-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>` : '';
+    const colorPanel = type === 'categories' ? `
+          <div class="taxonomy-add-color" id="add-${type}-color-panel" hidden>
+            ${this.colorPicker({ id: `add-${type}-color`, value: '#8b5cf6', label: 'Color for the new category' })}
+          </div>` : '';
     const def = (() => { try { return localStorage.getItem('gv_default_material') || 'PLA'; } catch (e) { return 'PLA'; } })();
     const defaultMat = type === 'materials' ? `
         <div class="form-group taxonomy-default">
@@ -1569,10 +1575,13 @@ const UI = {
         <div class="panel-body">
           ${defaultMat}
           ${isAdmin ? `
-          <div class="add-inline taxonomy-add">
-            <input class="form-input" id="add-${type}-input" maxlength="100" placeholder="New ${w.one} name" aria-label="New ${w.one} name" onkeydown="if (event.key === 'Enter') { event.preventDefault(); App.addSettingsItem('${type}'); }">
-            ${colorInput}
-            <button type="button" class="btn btn-primary btn-sm" onclick="App.addSettingsItem('${type}')">Add</button>
+          <div class="taxonomy-add">
+            <div class="add-inline">
+              <input class="form-input" id="add-${type}-input" maxlength="100" placeholder="New ${w.one} name" aria-label="New ${w.one} name" onkeydown="if (event.key === 'Enter') { event.preventDefault(); App.addSettingsItem('${type}'); }">
+              ${colorInput}
+              <button type="button" class="btn btn-primary btn-sm" onclick="App.addSettingsItem('${type}')">Add</button>
+            </div>
+            ${colorPanel}
           </div>` : ''}
           ${filter}
           <div class="taxonomy-list-box">${this.taxonomyList(type, items, { isAdmin })}</div>
@@ -1621,8 +1630,8 @@ const UI = {
         </div>
         ${type === 'categories' ? `
         <div class="form-group">
-          <label class="form-label" for="taxonomy-color">Color</label>
-          <input id="taxonomy-color" type="color" name="color" class="taxonomy-color-input" value="${this.escapeHtml(item.color || '#8b5cf6')}">
+          <span class="form-label" id="taxonomy-color-label">Color</span>
+          ${this.colorPicker({ id: 'taxonomy-color', name: 'color', value: item.color || '#8b5cf6', label: 'Color' })}
         </div>` : ''}
         ${note || rulesNote ? `<p class="form-hint">${note}${rulesNote}</p>` : ''}
         <div class="form-actions">
@@ -1630,6 +1639,75 @@ const UI = {
           <button type="submit" class="btn btn-primary">Save</button>
         </div>
       </form>`;
+  },
+
+  // ── Color picker (a category's color) ──
+  // LayerLoft's own picker instead of the browser's: a row of preset colors, a
+  // Custom color button that opens Hue, Saturation and Lightness sliders and a hex
+  // box, and the chosen color with its name and hex code on top. The color is kept
+  // in a hidden input with the given id and name, so a form reads it like any field.
+  // ColorPicker (at the end of this file) makes it work.
+
+  /** The preset colors, as [hex, name]. */
+  COLOR_PRESETS: [
+    ['#ef4444', 'Red'], ['#f97316', 'Orange'], ['#f59e0b', 'Amber'], ['#eab308', 'Yellow'],
+    ['#84cc16', 'Lime'], ['#22c55e', 'Green'], ['#10b981', 'Emerald'], ['#14b8a6', 'Teal'],
+    ['#06b6d4', 'Cyan'], ['#0ea5e9', 'Sky'], ['#3b82f6', 'Blue'], ['#6366f1', 'Indigo'],
+    ['#8b5cf6', 'Violet'], ['#a855f7', 'Purple'], ['#ec4899', 'Pink'], ['#f43f5e', 'Rose'],
+    ['#78716c', 'Stone'], ['#64748b', 'Slate']
+  ],
+
+  /**
+   * The color picker's HTML. `id` and `name` go on the hidden input that holds the
+   * color; `label` names the picker for screen readers.
+   */
+  colorPicker({ id, name = '', value, label = 'Color' } = {}) {
+    const hex = ColorPicker.normalize(value) || '#8b5cf6';
+    const preset = this.COLOR_PRESETS.find(([h]) => h === hex);
+    const check = '<svg class="color-swatch-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="5 12.5 10 17.5 19 7"/></svg>';
+    const swatches = this.COLOR_PRESETS.map(([h, n]) => {
+      const on = h === hex;
+      return `<button type="button" class="color-swatch${on ? ' selected' : ''}" role="radio" aria-checked="${on}" tabindex="${on || (!preset && h === this.COLOR_PRESETS[0][0]) ? 0 : -1}" data-color="${h}" title="${n}" aria-label="${n}" style="--swatch:${h};--swatch-ink:${ColorPicker.inkFor(h)}">${check}</button>`;
+    }).join('');
+    const hsl = ColorPicker.hexToHsl(hex);
+    // The Saturation and Lightness tracks show the colors they would give.
+    const tracks = {
+      h: '',
+      s: `linear-gradient(to right, hsl(${hsl.h} 0% ${hsl.l}%), hsl(${hsl.h} 100% ${hsl.l}%))`,
+      l: `linear-gradient(to right, hsl(0 0% 0%), hsl(${hsl.h} ${hsl.s}% 50%), hsl(0 0% 100%))`
+    };
+    const slider = (key, text, max, val) => `
+          <label class="color-slider">
+            <span class="color-slider-label">${text}<span class="color-slider-value" data-value="${key}">${val}${key === 'h' ? '°' : '%'}</span></span>
+            <input type="range" class="color-range color-range-${key}" min="0" max="${max}" step="1" value="${val}" aria-label="${text}"${tracks[key] ? ` style="--track:${tracks[key]}"` : ''}>
+          </label>`;
+    return `
+      <div class="color-picker${preset ? '' : ' is-custom'}" data-color-picker id="${this.escapeHtml(id)}-picker">
+        <input type="hidden" id="${this.escapeHtml(id)}"${name ? ` name="${this.escapeHtml(name)}"` : ''} value="${hex}">
+        <div class="color-picker-current">
+          <span class="color-picker-preview" style="background:${hex}"></span>
+          <span class="color-picker-text">
+            <span class="color-picker-name">${preset ? preset[1] : 'Custom color'}</span>
+            <span class="color-picker-hex">${hex.toUpperCase()}</span>
+          </span>
+        </div>
+        <div class="color-picker-swatches" role="radiogroup" aria-label="${this.escapeHtml(label)}">${swatches}</div>
+        <button type="button" class="color-picker-custom-btn${preset ? '' : ' selected'}" aria-expanded="${!preset}" aria-controls="${this.escapeHtml(id)}-custom">
+          <span class="color-picker-rainbow" aria-hidden="true"></span>
+          <span>Custom color</span>
+          <svg class="color-picker-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="color-picker-custom" id="${this.escapeHtml(id)}-custom"${preset ? ' hidden' : ''}>
+          ${slider('h', 'Hue', 360, hsl.h)}
+          ${slider('s', 'Saturation', 100, hsl.s)}
+          ${slider('l', 'Lightness', 100, hsl.l)}
+          <label class="color-hex-field">
+            <span class="color-slider-label">Hex code</span>
+            <input type="text" class="form-input color-hex-input" value="${hex}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hex code" placeholder="#8b5cf6">
+          </label>
+          <p class="form-hint color-hex-hint">Type a code like #8b5cf6, or drag the sliders.</p>
+        </div>
+      </div>`;
   },
 
   // ── Settings > Users & Roles ──
@@ -4172,3 +4250,240 @@ ${App.currentUser && App.currentUser.id === 1 ? this.resetToStockSection() : ''}
     `;
   }
 };
+
+/* ─── Color picker behavior ─────────────────────────────────────────────── */
+// Works every picker that UI.colorPicker draws, wherever it is on the page, by
+// listening on the document: clicks and arrow keys on the preset colors, the
+// Custom color button, the sliders and the hex box. Each change sets the hidden
+// input and fires an input event on it.
+const ColorPicker = {
+  // The check mark on a chosen color is dark or light by that color, not by the theme.
+  INK_DARK: '#0b0f19',
+  INK_LIGHT: '#ffffff',
+
+  // A hex code in any usual form (with or without the #, three or six digits) as
+  // lowercase '#rrggbb'; anything else as null.
+  normalize(value) {
+    let v = String(value ?? '').trim().toLowerCase();
+    if (v.startsWith('#')) v = v.slice(1);
+    if (/^[0-9a-f]{3}$/.test(v)) v = v.split('').map(c => c + c).join('');
+    return /^[0-9a-f]{6}$/.test(v) ? `#${v}` : null;
+  },
+
+  /** The color's relative luminance (WCAG), 0 for black to 1 for white. */
+  luminance(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  },
+
+  /** The dark or light ink, whichever stands out more on the color (for the check mark). */
+  inkFor(hex) {
+    const l = this.luminance(this.normalize(hex) || '#8b5cf6');
+    const dark = (l + 0.05) / (this.luminance(this.INK_DARK) + 0.05);
+    const light = (this.luminance(this.INK_LIGHT) + 0.05) / (l + 0.05);
+    return dark >= light ? this.INK_DARK : this.INK_LIGHT;
+  },
+
+  hexToHsl(hex) {
+    const n = parseInt((this.normalize(hex) || '#8b5cf6').slice(1), 16);
+    const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    const l = (max + min) / 2;
+    let h = 0, s = 0;
+    if (d) {
+      s = d / (1 - Math.abs(2 * l - 1));
+      if (max === r) h = ((g - b) / d) % 6;
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
+  },
+
+  hslToHex(h, s, l) {
+    s /= 100; l /= 100;
+    const k = n => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+  },
+
+  /** The hidden input that holds a picker's color. */
+  input(picker) { return picker.querySelector('input[type="hidden"]'); },
+
+  /** The picker's color, as '#rrggbb'. */
+  value(picker) { return this.normalize(this.input(picker)?.value) || '#8b5cf6'; },
+
+  /**
+   * Shows `hex` as the picker's color. `from` says which control set it, so that
+   * control isn't rewritten while someone types or drags in it.
+   */
+  set(picker, hex, { from = '' } = {}) {
+    hex = this.normalize(hex);
+    if (!picker || !hex) return;
+    const input = this.input(picker);
+    const changed = input && input.value !== hex;
+    if (input) input.value = hex;
+    const preset = UI.COLOR_PRESETS.find(([h]) => h === hex);
+    picker.classList.toggle('is-custom', !preset);
+    const preview = picker.querySelector('.color-picker-preview');
+    if (preview) preview.style.background = hex;
+    const nameEl = picker.querySelector('.color-picker-name');
+    if (nameEl) nameEl.textContent = preset ? preset[1] : 'Custom color';
+    const hexEl = picker.querySelector('.color-picker-hex');
+    if (hexEl) hexEl.textContent = hex.toUpperCase();
+    const swatches = [...picker.querySelectorAll('.color-swatch')];
+    swatches.forEach(s => {
+      const on = s.dataset.color === hex;
+      s.classList.toggle('selected', on);
+      s.setAttribute('aria-checked', String(on));
+    });
+    // One preset color is in the Tab order: the chosen one, or the first.
+    const focusable = swatches.find(s => s.dataset.color === hex) || swatches[0];
+    swatches.forEach(s => { s.tabIndex = s === focusable ? 0 : -1; });
+    const customBtn = picker.querySelector('.color-picker-custom-btn');
+    if (customBtn) customBtn.classList.toggle('selected', !preset);
+    if (from !== 'slider') {
+      const hsl = this.hexToHsl(hex);
+      for (const key of ['h', 's', 'l']) {
+        const range = picker.querySelector(`.color-range-${key}`);
+        if (range) range.value = hsl[key];
+      }
+    }
+    this.paintSliders(picker);
+    const hexInput = picker.querySelector('.color-hex-input');
+    if (hexInput && from !== 'hex') {
+      hexInput.value = hex;
+      hexInput.classList.remove('invalid');
+      hexInput.removeAttribute('aria-invalid');
+    }
+    if (input?.id) document.querySelectorAll(`[data-color-of="${input.id}"]`).forEach(el => { el.style.background = hex; });
+    if (changed) input.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+
+  /** Opens or closes a picker that sits under a toggle button (the Add box's color). */
+  togglePanel(btn, open) {
+    const panel = document.getElementById(btn.getAttribute('aria-controls'));
+    if (!panel) return;
+    const show = open ?? panel.hidden;
+    panel.hidden = !show;
+    btn.setAttribute('aria-expanded', String(show));
+    if (show) {
+      const picker = panel.querySelector('.color-picker');
+      if (picker) this.paintSliders(picker);
+      (panel.querySelector('.color-swatch[tabindex="0"]') || panel.querySelector('button'))?.focus();
+    }
+  },
+
+  /** Colors each slider's track for the other two values, and shows the numbers. */
+  paintSliders(picker) {
+    const get = key => Number(picker.querySelector(`.color-range-${key}`)?.value || 0);
+    const h = get('h'), s = get('s'), l = get('l');
+    const sTrack = picker.querySelector('.color-range-s');
+    if (sTrack) sTrack.style.setProperty('--track', `linear-gradient(to right, hsl(${h} 0% ${l}%), hsl(${h} 100% ${l}%))`);
+    const lTrack = picker.querySelector('.color-range-l');
+    if (lTrack) lTrack.style.setProperty('--track', `linear-gradient(to right, hsl(0 0% 0%), hsl(${h} ${s}% 50%), hsl(0 0% 100%))`);
+    for (const [key, unit] of [['h', '°'], ['s', '%'], ['l', '%']]) {
+      const out = picker.querySelector(`[data-value="${key}"]`);
+      if (out) out.textContent = `${get(key)}${unit}`;
+    }
+  },
+
+  /** Opens or closes the Custom color sliders. */
+  toggleCustom(picker, open) {
+    const btn = picker.querySelector('.color-picker-custom-btn');
+    const panel = picker.querySelector('.color-picker-custom');
+    if (!btn || !panel) return;
+    const show = open ?? panel.hidden;
+    panel.hidden = !show;
+    btn.setAttribute('aria-expanded', String(show));
+    if (show) this.paintSliders(picker);
+  },
+
+  /** Listens on the document once; every picker drawn later works too. */
+  init() {
+    if (this.ready) return;
+    this.ready = true;
+    document.addEventListener('click', e => {
+      const toggle = e.target.closest('.color-picker-toggle');
+      if (toggle) {
+        this.togglePanel(toggle);
+        return;
+      }
+      const swatch = e.target.closest('.color-picker .color-swatch');
+      if (swatch) {
+        this.set(swatch.closest('.color-picker'), swatch.dataset.color);
+        return;
+      }
+      const customBtn = e.target.closest('.color-picker .color-picker-custom-btn');
+      if (customBtn) {
+        const picker = customBtn.closest('.color-picker');
+        this.toggleCustom(picker);
+        if (!picker.querySelector('.color-picker-custom').hidden) picker.querySelector('.color-range-h')?.focus();
+      }
+    });
+    document.addEventListener('keydown', e => {
+      const swatch = e.target.closest?.('.color-picker .color-swatch');
+      if (swatch) {
+        // Arrow keys move along the preset colors and choose, as in a radio group.
+        const all = [...swatch.closest('.color-picker-swatches').querySelectorAll('.color-swatch')];
+        const i = all.indexOf(swatch);
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        let next = null;
+        if (step) next = all[(i + step + all.length) % all.length];
+        else if (e.key === 'Home') next = all[0];
+        else if (e.key === 'End') next = all[all.length - 1];
+        if (next) {
+          e.preventDefault();
+          this.set(next.closest('.color-picker'), next.dataset.color);
+          next.focus();
+        }
+        return;
+      }
+      const hexInput = e.target.closest?.('.color-picker .color-hex-input');
+      if (hexInput && e.key === 'Enter') {
+        // Enter takes the typed code and doesn't send the form while it's wrong.
+        const hex = this.normalize(hexInput.value);
+        if (!hex) {
+          e.preventDefault();
+          hexInput.classList.add('invalid');
+          hexInput.setAttribute('aria-invalid', 'true');
+        } else {
+          this.set(hexInput.closest('.color-picker'), hex);
+          if (!hexInput.form) e.preventDefault();
+        }
+      }
+    });
+    document.addEventListener('input', e => {
+      const range = e.target.closest?.('.color-picker .color-range');
+      if (range) {
+        const picker = range.closest('.color-picker');
+        const get = key => Number(picker.querySelector(`.color-range-${key}`).value);
+        this.set(picker, this.hslToHex(get('h'), get('s'), get('l')), { from: 'slider' });
+        return;
+      }
+      const hexInput = e.target.closest?.('.color-picker .color-hex-input');
+      if (hexInput) {
+        const hex = this.normalize(hexInput.value);
+        hexInput.classList.toggle('invalid', !hex && hexInput.value.trim() !== '');
+        if (hex) {
+          hexInput.removeAttribute('aria-invalid');
+          this.set(hexInput.closest('.color-picker'), hex, { from: 'hex' });
+        }
+      }
+    });
+    // Leaving the hex box with a wrong code puts the picker's color back in it.
+    document.addEventListener('focusout', e => {
+      const hexInput = e.target.closest?.('.color-picker .color-hex-input');
+      if (hexInput && !this.normalize(hexInput.value)) {
+        hexInput.value = this.value(hexInput.closest('.color-picker'));
+        hexInput.classList.remove('invalid');
+        hexInput.removeAttribute('aria-invalid');
+      }
+    });
+  }
+};
+// The tests load this file where there is no page.
+if (typeof document !== 'undefined' && document.addEventListener) ColorPicker.init();

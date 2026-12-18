@@ -83,6 +83,15 @@
   --yellow: #eab308;  --yellow-text-soft: #fde047;
   --purple: #a855f7;  --purple-text: #c084fc;
   --indigo: #6366f1;  --indigo-text: #818cf8;  --indigo-text-soft: #a5b4fc;
+
+  /* The color picker: every hue, as a ring for the Custom color button and as a
+     line for the Hue slider. A preset color, its check mark and a slider's track
+     are set on each element (--swatch, --swatch-ink, --track). */
+  --rainbow: conic-gradient(#ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  --rainbow-line: linear-gradient(to right, #ff0000, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000);
+  --swatch: transparent;
+  --swatch-ink: var(--text-primary);
+  --track: var(--border);
 }
 
 /* Base Theme (Matte Flat Dark - Default) */
@@ -1115,9 +1124,14 @@ select option{background:var(--bg-card);color:var(--text-primary)}
 .taxonomy-default { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .taxonomy-default .form-select { max-width: 260px; }
 .taxonomy-add { margin: 0 0 14px; }
-.taxonomy-color { width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; overflow: hidden; border: 2px solid var(--border); position: relative; cursor: pointer; }
-.taxonomy-color input { width: 150%; height: 150%; position: absolute; top: -25%; left: -25%; border: none; background: none; cursor: pointer; }
-.taxonomy-color-input { width: 56px; height: 36px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); cursor: pointer; }
+.taxonomy-add .add-inline { margin-top: 0; }
+/* The color button in a category's Add box, and the picker it opens under the box. */
+.taxonomy-color { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 6px; flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-secondary); cursor: pointer; transition: border-color var(--transition), color var(--transition); }
+.taxonomy-color:hover, .taxonomy-color[aria-expanded="true"] { border-color: var(--border-hover); color: var(--text-primary); }
+.taxonomy-color:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.taxonomy-color-dot { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shade) 25%, transparent); }
+.taxonomy-add-color { margin-top: 10px; padding: 16px; max-width: 440px; border: 1px solid var(--border-hover); border-radius: var(--radius-md); background: var(--bg-secondary); box-shadow: var(--shadow-md); }
+.taxonomy-add-color[hidden] { display: none; }
 .taxonomy-filter { margin-bottom: 12px; }
 .taxonomy-item { gap: 12px; }
 .taxonomy-item-main { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -1125,6 +1139,50 @@ select option{background:var(--bg-card);color:var(--text-primary)}
 .taxonomy-item .settings-item-name > span:not(.color-dot):not(.printer-chip) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .taxonomy-uses { font-size: 0.775rem; color: var(--text-muted); white-space: nowrap; }
 .taxonomy-empty { color: var(--text-muted); font-size: 0.875rem; padding: 8px 0; }
+
+/* ─── Color picker (a category's color) ───────────────────────────────────── */
+/* Preset colors with a ring and a check on the chosen one, a Custom color button
+   that opens sliders and a hex box, and the chosen color's name and code on top.
+   The ring's gap takes --picker-bg, the color of what the picker sits on. */
+.color-picker { --picker-bg: var(--bg-secondary); display: flex; flex-direction: column; gap: 14px; }
+html[data-theme="light"] .modal .color-picker { --picker-bg: var(--bg-card); }
+.color-picker-current { display: flex; align-items: center; gap: 12px; }
+.color-picker-preview { width: 44px; height: 44px; flex-shrink: 0; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shade) 20%, transparent), 0 2px 10px color-mix(in srgb, var(--shade) 30%, transparent); transition: background var(--transition); }
+.color-picker-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.color-picker-name { font-size: 0.925rem; font-weight: 600; color: var(--text-primary); }
+.color-picker-hex { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.03em; color: var(--text-secondary); }
+.color-picker-swatches { display: grid; grid-template-columns: repeat(9, 32px); gap: 10px; padding: 4px; }
+.color-swatch { width: 32px; height: 32px; padding: 0; border: none; border-radius: 50%; display: grid; place-items: center; background: var(--swatch); color: var(--swatch-ink); cursor: pointer; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shade) 20%, transparent); transition: transform .12s ease, box-shadow .12s ease; }
+.color-swatch:hover { transform: scale(1.1); }
+.color-swatch-check { width: 18px; height: 18px; opacity: 0; transform: scale(.4); transition: opacity .12s ease, transform .12s ease; }
+.color-swatch.selected { transform: scale(1.08); box-shadow: 0 0 0 3px var(--picker-bg), 0 0 0 5px var(--text-primary), 0 3px 10px 3px color-mix(in srgb, var(--shade) 35%, transparent); }
+.color-swatch.selected .color-swatch-check { opacity: 1; transform: none; }
+.color-swatch:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 6px; }
+.color-picker-custom-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 5px; border: 1px solid var(--border-hover); border-radius: 999px; background: transparent; color: var(--text-primary); font: inherit; font-size: 0.85rem; font-weight: 500; cursor: pointer; transition: border-color var(--transition), background var(--transition); }
+.color-picker-custom-btn:hover { background: var(--bg-card-hover); }
+.color-picker-custom-btn.selected { border-color: var(--text-primary); }
+.color-picker-custom-btn:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.color-picker-rainbow { width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; background: var(--rainbow); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shade) 20%, transparent); }
+.color-picker-chevron { flex-shrink: 0; transition: transform var(--transition); }
+[aria-expanded="true"] > .color-picker-chevron { transform: rotate(180deg); }
+.color-picker-custom { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--tint) 3%, transparent); }
+.color-picker-custom[hidden] { display: none; }
+.color-slider, .color-hex-field { display: flex; flex-direction: column; gap: 6px; }
+.color-slider-label { display: flex; justify-content: space-between; gap: 8px; font-size: 0.78rem; font-weight: 500; color: var(--text-secondary); }
+.color-slider-value { font-family: var(--font-mono); color: var(--text-muted); }
+.color-range { -webkit-appearance: none; appearance: none; width: 100%; height: 14px; margin: 4px 0; border-radius: 999px; background: var(--track); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shade) 20%, transparent); cursor: pointer; }
+.color-range-h { --track: var(--rainbow-line); }
+.color-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--on-accent); border: none; box-shadow: 0 0 0 1px color-mix(in srgb, var(--shade) 40%, transparent), 0 2px 6px color-mix(in srgb, var(--shade) 45%, transparent); }
+.color-range::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--on-accent); border: none; box-shadow: 0 0 0 1px color-mix(in srgb, var(--shade) 40%, transparent), 0 2px 6px color-mix(in srgb, var(--shade) 45%, transparent); }
+.color-range:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 4px; }
+.color-hex-input { max-width: 150px; font-family: var(--font-mono); }
+.color-hex-input.invalid { border-color: var(--error); }
+.color-hex-hint { margin: 0; }
+@media (max-width: 480px) {
+  .color-picker-swatches { grid-template-columns: repeat(6, 36px); gap: 12px; }
+  .color-swatch { width: 36px; height: 36px; }
+  .taxonomy-add-color { max-width: none; }
+}
 
 /* ─── Settings > 3D Printers ─────────────────────────────────────────────── */
 .printers-toggle { margin-bottom: 16px; }

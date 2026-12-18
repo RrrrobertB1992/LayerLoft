@@ -4762,6 +4762,9 @@ const App = {
       } else if (type === 'tags') await API.createTag(data);
       else await API.createMaterial(data);
       input.value = '';
+      // The color stays chosen for the next one; its picker closes.
+      const colorBtn = document.querySelector(`.color-picker-toggle[aria-controls="add-${type}-color-panel"]`);
+      if (colorBtn) ColorPicker.togglePanel(colorBtn, false);
       this.toast(`${w.one[0].toUpperCase()}${w.one.slice(1)} "${name}" added`);
       await this.refreshTaxonomyTab(type);
       input.focus();

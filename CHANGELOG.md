@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.5.2 (December 18, 2026): Categories: a clearer color picker
+
+- **Categories: a clearer color picker ([#167](https://github.com/RrrrobertB1992/LayerLoft/pull/167)):** a category's color is now chosen in LayerLoft's own picker instead of the browser's. It shows 18 preset colors; the chosen one gets a ring around it and a check mark that is dark or light to stand out on that color (before, the white check mark blended into most colors). A **Custom color** button opens **Hue**, **Saturation** and **Lightness** sliders and a **Hex code** box, and the top of the picker shows the chosen color with its name and code. A category whose color isn't a preset opens with Custom color already showing. In the **Add** box, the color button opens the same picker under the box. It works with the keyboard (arrow keys move along the presets) and on a phone, in every theme.
+
 ### 4.5.1 (December 18, 2026): Users & Roles: rows, Invite pop-up and invite links
 
 - **Users & Roles: rows, Invite pop-up and invite links ([#165](https://github.com/RrrrobertB1992/LayerLoft/pull/165)):** **Settings > Users & Roles** now lists accounts in the same row style as 3D Printers: a letter badge, the username, the email, a role dropdown and Delete. The Master Admin comes first and shows its role as a fixed Admin, your own account is marked **You**, and neither has a Delete button any more (the server already refused both). A short guide at the top says what Admin, Uploader and Viewer may do. **Invite** is now a button that opens a pop-up. Before, an invite with no email set up still said "Invitation sent successfully" though nothing went out and the link was never shown. Now, when no email can go out, the pop-up shows the invite link with a **Copy** button so you can send it yourself, and says why the email didn't go. An address that already has an account, in any capitals, or that isn't an email address, is refused. Changing your own role away from Admin asks first, since you lose Settings at once. Role changes and deletes say which account changed and only redraw the list.
