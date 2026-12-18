@@ -112,7 +112,8 @@ async function closeModal(page) {
   await page.waitForTimeout(300);
 }
 
-test('phone audit, portrait and landscape', async ({ page }) => {
+test('phone audit, portrait and landscape', async ({ page: firstPage }) => {
+  let page = firstPage;
   // Some content to look at.
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/#/dashboard');
@@ -127,14 +128,21 @@ test('phone audit, portrait and landscape', async ({ page }) => {
 
   page.setDefaultTimeout(8000);
   const S = step;
+  const mainPage = page;
   for (const orientation of ['portrait', 'landscape']) {
-    await page.setViewportSize(orientation === 'portrait' ? PORTRAIT : LANDSCAPE);
+    if (orientation === 'landscape') {
+      const lctx = await mainPage.context().browser().newContext({ baseURL: BASE_URL, storageState: await mainPage.context().storageState(), viewport: LANDSCAPE, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      page = await preparePage(await lctx.newPage());
+      page.setDefaultTimeout(8000);
+    }
     const p = orientation === 'portrait' ? '' : 'land-';
     await S('dashboard', async () => { await page.goto('/#/dashboard'); await settle(page); await shot(page, p + 'dashboard'); });
     await S('sidebar', async () => { await page.locator('.mobile-menu-btn').click(); await shot(page, p + 'sidebar-open', { full: false }); await page.evaluate(() => App.toggleMobileSidebar(false)); });
     await S('grid', async () => { await page.evaluate(() => App.setViewMode('grid')); await page.goto('/#/models'); await settle(page); await shot(page, p + 'models-grid'); });
     if (orientation === 'landscape') {
-      await S('land model', async () => { await page.goto(`/#/models/${a}`); await settle(page); await page.waitForTimeout(1500); await shot(page, p + 'model-page'); });
+      await S('land model', async () => { await page.goto(`/#/models/${a}`); await settle(page); await page.waitForTimeout(2000); await shot(page, p + 'model-page'); });
+      await S('land models list', async () => { await page.goto('/#/models'); await settle(page); await page.locator('#view-mode-folders').click(); await settle(page); await shot(page, p + 'folders'); await page.evaluate(() => App.setViewMode('grid')); });
+      await S('land toast', async () => { await page.goto('/#/dashboard'); await page.evaluate(() => App.toast('A message that says something happened, a little long', 'success')); await page.waitForTimeout(300); await shot(page, p + 'toast', { full: false }); });
       await S('land new', async () => { await page.evaluate(() => App.showCreateModel()); await page.waitForTimeout(500); await shot(page, p + 'new-model-dialog', { full: false }); await closeModal(page); });
       await S('land settings', async () => { await page.goto('/#/settings?tab=categories'); await settle(page); await shot(page, p + 'settings-categories'); });
       await S('land collections', async () => { await page.goto('/#/collections'); await settle(page); await shot(page, p + 'collections'); });
@@ -145,7 +153,7 @@ test('phone audit, portrait and landscape', async ({ page }) => {
     await S('folders', async () => { await page.locator('#view-mode-folders').click(); await settle(page); await shot(page, 'folders'); });
     await S('folders-in', async () => { await page.locator('#browse-content .model-card[data-path]').first().click({ force: true }); await settle(page); await shot(page, 'folders-inside'); });
     await S('grid back', async () => { await page.evaluate(() => App.setViewMode('grid')); });
-    await S('search', async () => { await page.goto('/#/models'); await page.locator('#topbar-search-input').fill('Phone'); await page.waitForTimeout(1000); await shot(page, 'search', { full: false }); await page.locator('#topbar-search-input').fill(''); });
+    await S('search', async () => { await page.goto('/#/models'); await page.locator('#topbar-search-input').fill('Phone'); await page.waitForTimeout(1000); await shot(page, 'search', { full: false }); await page.locator('#topbar-search-input').fill(''); await page.waitForTimeout(1500); });
     await S('model', async () => { await page.goto(`/#/models/${a}`); await settle(page); await page.waitForTimeout(2000); await shot(page, 'model-page'); });
     await S('model tabs', async () => {
       const tabs = page.locator('.model-detail-tab-btn');
@@ -180,7 +188,7 @@ test('phone audit, portrait and landscape', async ({ page }) => {
 
   // A guest: login and register.
   await S('guest', async () => {
-    const ctx = await page.context().browser().newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, viewport: PORTRAIT, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const ctx = await mainPage.context().browser().newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, viewport: PORTRAIT, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     const guest = await preparePage(await ctx.newPage());
     guest.setDefaultTimeout(8000);
     await guest.goto('/#/dashboard'); await settle(guest); await shot(guest, 'guest-dashboard');
