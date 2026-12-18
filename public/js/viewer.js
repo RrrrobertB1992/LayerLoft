@@ -20,6 +20,19 @@ const Viewer = {
     return ['3mf', 'obj', 'step', 'amf', 'gltf', 'ply', 'gcode'].includes(ext) ? ext : 'stl';
   },
 
+  /** Stops and frees one viewer whose canvas has left the page. */
+  release(v) {
+    this.activeViewers = this.activeViewers.filter(other => other !== v);
+    if (v.animId) cancelAnimationFrame(v.animId);
+    if (v.resizeObserver) v.resizeObserver.disconnect();
+    if (v.onKeyDown) window.removeEventListener('keydown', v.onKeyDown);
+    if (v.controls) v.controls.dispose();
+    if (v.renderer) {
+      v.renderer.dispose();
+      if (v.renderer.forceContextLoss) v.renderer.forceContextLoss();
+    }
+  },
+
   cleanup() {
     for (const v of this.activeViewers) {
       if (v.animId) cancelAnimationFrame(v.animId);
@@ -1581,6 +1594,14 @@ const Viewer = {
     }, true);
 
     const animate = () => {
+      // Once the viewer is no longer on the page (another page or dialog replaced it),
+      // stop drawing and let its WebGL context go. Otherwise it keeps drawing a model
+      // nobody sees, for as long as the tab is open.
+      if (!renderer.domElement.isConnected) {
+        viewer.animId = null;
+        Viewer.release(viewer);
+        return;
+      }
       viewer.animId = requestAnimationFrame(animate);
       controls.update();
       renderer.render(scene, camera);
@@ -1606,6 +1627,8 @@ const Viewer = {
 
   async takeSnapshot(modelId, renderer, scene, camera) {
     if (!renderer || !scene || !camera) return;
+    // A viewer that has left the page (the page changed while it waited) saves nothing.
+    if (!renderer.domElement || !renderer.domElement.isConnected) return;
     
     // Render one frame with specific settings for thumbnail
     renderer.render(scene, camera);
@@ -1629,6 +1652,9 @@ const Viewer = {
     if (typeof THREE === 'undefined' || !THREE.STLLoader) return;
     const targets = document.querySelectorAll('.stl-thumb-target');
     if (targets.length === 0) return;
+    // Claim every card now, so a second call (the grid drawn again while this one is
+    // still drawing) doesn't draw and save the same pictures again.
+    targets.forEach(target => target.classList.remove('stl-thumb-target'));
 
     // Create a single off-screen renderer
     const width = 300;
@@ -1647,7 +1673,8 @@ const Viewer = {
     if (typeof fflate !== 'undefined') { window.fflate = fflate; THREE.fflate = fflate; }
 
     for (const target of targets) {
-      target.classList.remove('stl-thumb-target'); 
+      // A card that left the page (the page changed while earlier pictures were drawn) is skipped.
+      if (!target.isConnected) continue;
       const url = target.dataset.stlUrl;
       if (!url) continue;
 

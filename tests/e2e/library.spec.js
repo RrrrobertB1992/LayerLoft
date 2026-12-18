@@ -133,6 +133,44 @@ test('a slow dashboard does not draw over the page opened after it', async ({ pa
   expectNoBrowserErrors(page);
 });
 
+// Issue #142: a model page that loaded late drew itself over the Models page opened
+// after it, so the Models page's buttons were gone. And a model page's 3D viewer kept
+// drawing after the page was left.
+test('a slow model page does not draw over the page opened after it, and its 3D viewer stops when the page is left', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  const id = await createModel(page, { name: 'E2E Late Model Page', files: ['cube.stl'], variant: 'latepage' });
+  await expectViewerLoaded(page, id);
+  const viewers = () => page.evaluate(() => Viewer.activeViewers.length);
+
+  // Leaving the model page stops its viewer.
+  await page.goto('/#/models');
+  await expect(page.locator('#view-mode-folders')).toBeVisible();
+  await expect.poll(viewers).toBe(0);
+
+  // Hold the model's answer back until the Models page is open again.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const isModel = url => new URL(url).pathname === `/api/models/${id}`;
+  const matchModel = url => isModel(url.href);
+  await page.route(matchModel, async route => { await held; await route.continue(); });
+  const modelAsked = page.waitForRequest(req => isModel(req.url()));
+  await page.goto(`/#/models/${id}`);
+  await modelAsked;
+  await page.goto('/#/models');
+  await expect(page.locator('#view-mode-folders')).toBeVisible();
+  const modelDone = page.waitForResponse(res => isModel(res.url()));
+  release();
+  await modelDone;
+  // Give the model page time to finish (its viewer starts 100 ms after it draws).
+  await page.waitForTimeout(800);
+  await expect(page.locator('.page-title')).toHaveText('Models');
+  await expect(page.locator('.detail-title')).toHaveCount(0);
+  await expect(page.locator('#view-mode-folders')).toBeVisible();
+  expect(await viewers()).toBe(0);
+  await page.unroute(matchModel);
+  expectNoBrowserErrors(page);
+});
+
 // A model that is only in a private collection is not on the Models page or the
 // Dashboard for anyone who can't open it (#104, #110), and its search finds nothing.
 test('the Models page and the Dashboard leave out a model that is only in a private collection for a guest', async ({ page, browser }) => {

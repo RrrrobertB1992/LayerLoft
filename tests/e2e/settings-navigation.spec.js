@@ -14,6 +14,18 @@ async function loaded(page, title) {
 const tabTop = page => page.evaluate(() => Math.round(document.getElementById('settings-content').getBoundingClientRect().top));
 const topBarBottom = page => page.evaluate(() => Math.round(document.querySelector('.app-topbar').getBoundingClientRect().bottom));
 
+/**
+ * Scrolls the page at once. LayerLoft scrolls smoothly (scroll-behavior: smooth on the
+ * page), so a plain window.scrollTo only starts moving the page, and reading
+ * window.scrollY right after it could still give the old place (issue #156).
+ */
+const scrollPage = (page, where) => page.evaluate(top => {
+  const y = top === 'bottom' ? document.documentElement.scrollHeight
+    : top === 'middle' ? Math.max(0, document.documentElement.scrollHeight - window.innerHeight) / 2
+    : top;
+  window.scrollTo({ top: y, behavior: 'instant' });
+}, where);
+
 test('the System tab buttons and the menu open a tab at its top, and a reload or Back keeps it', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/#/settings?tab=system');
@@ -22,7 +34,7 @@ test('the System tab buttons and the menu open a tab at its top, and a reload or
   // Open MCP Server sits low on the System tab (#137).
   const mcpButton = page.getByRole('button', { name: 'Open MCP Server' });
   await mcpButton.scrollIntoViewIfNeeded();
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
   await mcpButton.click();
   await loaded(page, 'Model Context Protocol (MCP) Server');
   await expect(page.locator('.settings-nav-btn[data-tab="mcp"]')).toHaveClass(/active/);
@@ -46,8 +58,11 @@ test('the System tab buttons and the menu open a tab at its top, and a reload or
   await expect(page).toHaveURL(/#\/settings\?tab=backup$/);
 
   // Picking a tab from the menu at the bottom of a long tab opens it at its top.
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  // (The tab's storage numbers may still be loading, so scroll again until the page is long enough.)
+  await expect.poll(async () => {
+    await scrollPage(page, 'bottom');
+    return page.evaluate(() => window.scrollY);
+  }).toBeGreaterThan(200);
   await page.locator('.settings-nav-btn[data-tab="about"]').click();
   await loaded(page, 'About LayerLoft');
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
@@ -61,7 +76,8 @@ test('the System tab buttons and the menu open a tab at its top, and a reload or
   // Drawing the open tab again, after a change on it, keeps the page where it was.
   await page.locator('.settings-nav-btn[data-tab="ui"]').click();
   await loaded(page, 'User Interface');
-  await page.evaluate(() => window.scrollTo(0, 600));
+  await scrollPage(page, 600);
+  expect(await page.evaluate(() => window.scrollY)).toBe(600);
   await page.evaluate(() => App.switchSettingsTab('ui'));
   await loaded(page, 'User Interface');
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(600);
@@ -142,7 +158,7 @@ test('on a computer the Settings menu stays in view and every tab can be reached
 
   // At the top of the page and halfway down a long tab, the whole menu is in the window.
   expect(await inWindow(), 'the menu fits in the window at the top').toBe(true);
-  await page.evaluate(() => window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - window.innerHeight) / 2));
+  await scrollPage(page, 'middle');
   expect(await inWindow(), 'the menu stays in the window while the tab scrolls').toBe(true);
 
   // When the menu is taller than the window it scrolls on its own, without moving the page.
@@ -164,7 +180,7 @@ test('on a computer the Settings menu stays in view and every tab can be reached
   // Opening a tab near the end of the menu shows its button in the menu.
   await page.goto('/#/settings?tab=about');
   await page.reload();
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await scrollPage(page, 0);
   await loaded(page);
   await expect(page.locator('.settings-nav-btn[data-tab="about"]')).toBeInViewport();
   expect(await inWindow(), 'the menu fits in the window').toBe(true);
