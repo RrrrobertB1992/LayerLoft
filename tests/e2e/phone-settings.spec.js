@@ -27,6 +27,7 @@ test('every Settings tab fits a phone screen', async ({ page }) => {
 });
 
 test('on a phone the save bar is slim and titles wrap instead of being cut off', async ({ page }) => {
+  await page.goto('/#/dashboard');
   // A long category name, to see it whole.
   const long = await api(page, 'POST', '/api/categories', { name: 'E2E Phone Calibration & Test Prints', color: '#22c55e' });
   expect(long.status).toBe(201);
@@ -37,14 +38,31 @@ test('on a phone the save bar is slim and titles wrap instead of being cut off',
     await api(page, 'DELETE', `/api/categories/${long.body.id}`);
   }
 
+  // A printer with a long name, to see it whole.
+  const system = (await api(page, 'GET', '/api/settings/system')).body;
+  const printers = system.printers || '[]';
+  const longPrinter = { id: 'e2e-phone-long', name: 'E2E Snapmaker U1 Phone Printer', bed_width: 270, bed_depth: 270, bed_height: 270 };
+  await api(page, 'POST', '/api/settings/system', { enable_printers: 'true', printers: JSON.stringify([...JSON.parse(printers), longPrinter]) });
+  try {
+    await openTab(page, 'printers');
+    await expect(page.locator('.printer-item-name').filter({ hasText: longPrinter.name })).toBeVisible();
+    expect(await cutTitles(page, '.printer-item-name > span:last-child'), 'printer names cut off').toEqual([]);
+  } finally {
+    await api(page, 'POST', '/api/settings/system', { printers, enable_printers: String(system.enable_printers ?? 'false') });
+  }
+
   await openTab(page, 'ui');
   const form = page.locator('form[data-tab="ui"]');
   const bar = form.locator('.settings-save-bar');
   const barBox = await bar.boundingBox();
   expect(barBox.height, 'the save bar is one slim row').toBeLessThan(70);
   // Short words on the phone, the same names for screen readers.
-  await expect(form.getByRole('button', { name: 'Save User Interface Settings' })).toHaveText('Save');
-  await expect(form.getByRole('button', { name: 'Discard changes' })).toHaveText('Discard');
+  for (const [name, short] of [['Save User Interface Settings', 'Save'], ['Discard changes', 'Discard']]) {
+    const button = form.getByRole('button', { name, exact: true });
+    await expect(button.locator('.label-short')).toBeVisible();
+    await expect(button.locator('.label-short')).toHaveText(short);
+    await expect(button.locator('.label-long')).toBeHidden();
+  }
   // The theme dropdown stays inside its box.
   const theme = await page.locator('#ui-theme-selector').boundingBox();
   const themeBox = await page.locator('#ui-theme-selector').evaluate(el => el.closest('[style*="grid-template-columns"]').getBoundingClientRect().right);
