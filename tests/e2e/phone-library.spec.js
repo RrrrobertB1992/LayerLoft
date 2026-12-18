@@ -2,7 +2,7 @@
 const { test, expect, expectNoBrowserErrors, api, createModel, modal } = require('./support/test');
 const { PHONE, expectFitsScreen } = require('./support/phone');
 
-test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
 
 test('the top bar, the Models filters and the footer fit a phone', async ({ page }) => {
   await page.goto('/#/dashboard');
