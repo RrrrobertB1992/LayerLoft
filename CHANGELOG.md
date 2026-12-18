@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.5.2 (December 18, 2026): Owner role in place of Master Admin
+### 4.5.3 (December 18, 2026): Owner role in place of Master Admin
 
 - **Owner role in place of Master Admin ([#169](https://github.com/RrrrobertB1992/LayerLoft/pull/169)):** the first account is now the **Owner**, a role of its own instead of an Admin with a "Master Admin" badge. The Owner can do everything with no limits, including showing saved keys and **Reset LayerLoft to stock**; it can't be deleted, its role can't be changed, and nobody else can be made the Owner. **Admin** stays as it was: everything except what only the Owner can do. On the first start after updating, the existing first account becomes the Owner by itself, so nothing needs doing. **Settings > Users & Roles** shows the Owner first with an **Owner** badge, the role guide explains it, and the sidebar under your name says Owner. The first account made on a new install, also through single sign-on, is the Owner, and a single sign-on group can't change it.
+
+### 4.5.2 (December 18, 2026): One save style on User Interface, System and Security
+
+- **One save style on User Interface, System and Security ([#166](https://github.com/RrrrobertB1992/LayerLoft/pull/166)):** in **Settings > User Interface**, **System & Storage** and **Security**, some switches saved the moment you flipped them while the text boxes next to them waited for a Save button at the end of a long page. Now nothing on these three tabs saves until you press **Save**. A save bar stays at the bottom of the window, says when you have unsaved changes, and has **Discard changes** next to Save. Theme, accent color and grid density show right away as a preview and only stick when you save; Discard puts your look back. Leaving the tab, the page or the browser with unsaved changes asks first. The saved message names the tab (before, Security said "System settings saved"). If a save fails, your changes stay on the form so you can try again. System & Storage no longer shows a fixed "MCP Protocol Server Active" box that didn't check anything; it points to the **Backup & Data Protection** and **MCP Server** tabs instead.
 
 ### 4.5.1 (December 18, 2026): Users & Roles: rows, Invite pop-up and invite links
 

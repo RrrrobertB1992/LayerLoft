@@ -86,6 +86,14 @@ const App = {
     }
     
     window.addEventListener('hashchange', () => this.route());
+    // Closing or reloading the page with unsaved Settings changes asks first too.
+    window.addEventListener('beforeunload', (e) => {
+      const form = this.settingsForm;
+      if (form && form.isConnected && this.settingsFormChanges(form).length) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
     
     // Setup keyboard shortcuts (Ctrl+K for search, Ctrl+B for sidebar toggle)
     window.addEventListener('keydown', (e) => {
@@ -681,6 +689,13 @@ const App = {
 
   // ── Routing ──
   route() {
+    // Leaving Settings with unsaved changes on User Interface, System or Security asks
+    // first; staying puts the address back, without drawing the page again.
+    const openForm = this.settingsForm;
+    if (openForm && openForm.isConnected && !this.confirmLeaveSettingsForm()) {
+      history.replaceState(null, '', `#/settings?tab=${openForm.dataset.tab}`);
+      return;
+    }
     // Each page change gets a number. A page that loads data checks it after the load,
     // so an older page that finishes late doesn't draw over the page now open.
     this.routeSeq = (this.routeSeq || 0) + 1;
@@ -1861,7 +1876,7 @@ const App = {
   
   selectViewMode(mode) {
     const input = document.getElementById('setting-library-view-mode');
-    if (input) input.value = mode;
+    if (input) { input.value = mode; this.settingsFieldChanged(input); }
     document.querySelectorAll('.view-mode-card').forEach(card => {
       card.classList.toggle('active', card.dataset.mode === mode);
     });
@@ -1869,7 +1884,7 @@ const App = {
 
   selectScanMode(mode) {
     const input = document.getElementById('setting-scan-grouping-mode');
-    if (input) input.value = mode;
+    if (input) { input.value = mode; this.settingsFieldChanged(input); }
     document.querySelectorAll('.scan-mode-card').forEach(card => {
       card.classList.toggle('active', card.dataset.mode === mode);
     });
@@ -1923,41 +1938,156 @@ const App = {
     }
   },
 
+  // ── One save style for User Interface, System & Storage and Security ──
+  // Every switch and field on these tabs waits for Save, as on the other Settings tabs.
+  // The form remembers what is saved; the save bar at its end says when something
+  // differs, and leaving the tab or Settings with unsaved changes asks first.
+
+  /** The values of a Settings form, a switch as 'true' or 'false'. */
+  settingsFormValues(form) {
+    const values = {};
+    Array.from(form.elements).forEach(el => {
+      if (!el.name || el.disabled) return;
+      if (el.type === 'checkbox') values[el.name] = el.checked ? 'true' : 'false';
+      else if (el.type === 'radio') { if (el.checked) values[el.name] = el.value; }
+      else if (el.type !== 'submit' && el.type !== 'button') values[el.name] = el.value;
+    });
+    return values;
+  },
+
+  /** The names of the fields that differ from what is saved. */
+  settingsFormChanges(form) {
+    if (!form || !form._savedValues) return [];
+    const now = this.settingsFormValues(form);
+    return Object.keys(now).filter(k => now[k] !== form._savedValues[k]);
+  },
+
+  /** Starts watching a Settings form for changes, with what is on it now as saved. */
+  watchSettingsForm(form) {
+    if (!form) return;
+    form._savedValues = this.settingsFormValues(form);
+    this.settingsForm = form;
+    const update = () => this.updateSettingsSaveBar(form);
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    update();
+  },
+
+  /** A field changed by code, like a hidden input behind a row of cards. */
+  settingsFieldChanged(input) {
+    if (input && input.form) input.dispatchEvent(new Event('change', { bubbles: true }));
+  },
+
+  updateSettingsSaveBar(form) {
+    const dirty = this.settingsFormChanges(form).length > 0;
+    form.classList.toggle('is-dirty', dirty);
+    const status = form.querySelector('[data-save-status]');
+    if (status) status.textContent = dirty ? 'You have unsaved changes' : 'No unsaved changes';
+    form.querySelectorAll('[data-save], [data-discard]').forEach(btn => { btn.disabled = !dirty || form.classList.contains('is-saving'); });
+  },
+
+  /** Puts this browser's theme, accent and grid size back to what it has saved. */
+  restoreLocalLook() {
+    const theme = localStorage.getItem('gv_theme') || (this.publicConfig && this.publicConfig.default_theme) || 'glass';
+    document.documentElement.setAttribute('data-theme', theme);
+    this.updateThemeIcon();
+    document.documentElement.setAttribute('data-accent', localStorage.getItem('gv_accent') || 'blue');
+    this.applyFeatureToggles();
+  },
+
+  /** Discard changes: the tab is drawn again from what is saved. */
+  discardSettingsForm(form) {
+    if (!form) return;
+    this.settingsForm = null;
+    this.restoreLocalLook();
+    this.switchSettingsTab(form.dataset.tab);
+  },
+
+  /**
+   * True when it's fine to leave the open Settings form: nothing is unsaved, or the
+   * person agrees to leave without saving. Leaving puts this browser's look back.
+   */
+  confirmLeaveSettingsForm() {
+    const form = this.settingsForm;
+    if (!form || !form.isConnected || !this.settingsFormChanges(form).length) return true;
+    if (!confirm(`You have unsaved changes on ${form.dataset.settingsForm}. Leave without saving them?`)) return false;
+    this.settingsForm = null;
+    this.restoreLocalLook();
+    return true;
+  },
+
+  /** The theme picker on User Interface: shows the theme now; Save keeps it. */
+  previewSettingsTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    this.updateThemeIcon();
+  },
+
+  /** An accent color on User Interface: shows it now; Save keeps it. */
+  previewSettingsAccent(accent) {
+    document.documentElement.setAttribute('data-accent', accent);
+    document.querySelectorAll('.accent-color-btn').forEach(btn => {
+      const isSelected = btn.dataset.accent === accent;
+      btn.style.boxShadow = isSelected ? '0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary)' : 'none';
+      btn.style.outline = 'none';
+    });
+    const input = document.getElementById('setting-default-accent');
+    if (input) { input.value = accent; this.settingsFieldChanged(input); }
+  },
+
+  /** Gallery Grid Density on User Interface: marks the pick; Save keeps it in this browser. */
+  previewSettingsDensity(density, btn) {
+    const input = document.getElementById('setting-grid-density');
+    if (input) { input.value = density; this.settingsFieldChanged(input); }
+    const group = btn && btn.parentElement;
+    if (group) {
+      group.querySelectorAll('.density-btn').forEach(b => {
+        b.classList.toggle('active', b === btn);
+        b.classList.toggle('btn-ghost', b !== btn);
+      });
+    }
+  },
+
   async handleSaveSystemSettings(e) {
     e.preventDefault();
-    const fd = new FormData(e.target);
-    const data = Object.fromEntries(fd.entries());
-    if (e.target.querySelector('[name="open_registration"]')) {
-      data.open_registration = fd.has('open_registration') ? 'true' : 'false';
-    }
-    if (e.target.querySelector('[name="require_login_to_view"]')) {
-      data.require_login_to_view = fd.has('require_login_to_view') ? 'true' : 'false';
-    }
-    if (e.target.querySelector('[name="scan_zip_archives"]')) {
-      data.scan_zip_archives = fd.has('scan_zip_archives') ? 'true' : 'false';
-    }
+    const form = e.target;
+    const values = this.settingsFormValues(form);
+    // Fields named local_ are kept in this browser, not on the server.
+    const data = {};
+    Object.entries(values).forEach(([k, v]) => { if (!k.startsWith('local_')) data[k] = v; });
+    // An empty secret box keeps the saved secret (the server skips it).
+    const label = form.dataset.settingsForm || 'Settings';
+    form.classList.add('is-saving');
+    this.updateSettingsSaveBar(form);
     try {
-      const prevScanMode = this.cachedSystemSettings?.scan_grouping_mode || 'folder';
       await API.saveSystemSettings(data);
+      // The look picked on User Interface is this browser's from now on too.
+      if (data.default_theme) localStorage.setItem('gv_theme', data.default_theme);
+      if (data.default_accent) localStorage.setItem('gv_accent', data.default_accent);
+      if (values.local_grid_density) localStorage.setItem('gv_grid_density', values.local_grid_density);
       try {
         this.publicConfig = await API.getPublicConfig();
-        this.applyFeatureToggles();
       } catch (err) {}
+      this.applyFeatureToggles();
+      this.restoreLocalLook();
       // Saving the default view drops this browser's own Grid / Folders pick.
       if (data.library_view_mode) localStorage.removeItem('layerloft_library_view');
       await this.loadViewMode(); // refresh the cached view mode
-      this.toast('System settings saved');
-
-      const newScanMode = data.scan_grouping_mode || 'folder';
-      if (data.scan_grouping_mode && prevScanMode !== newScanMode) {
-        if (this.cachedSystemSettings) {
-          this.cachedSystemSettings.scan_grouping_mode = newScanMode;
-        }
-        // The grouping applies to the next Import Folder; models already in the store stay as they are.
-      } else if (this.cachedSystemSettings) {
-        Object.assign(this.cachedSystemSettings, data);
-      }
-    } catch(e) { this.toast(e.message, 'error'); }
+      // The Import Folder grouping applies to the next import; models already in the store stay as they are.
+      if (this.cachedSystemSettings) Object.assign(this.cachedSystemSettings, data);
+      // A typed secret is saved; the box empties again, as it shows when the tab opens.
+      form.querySelectorAll('input[type="password"][name]').forEach(box => {
+        if (box.value) box.placeholder = '•••••••• (Secret Configured)';
+        box.value = '';
+      });
+      form._savedValues = this.settingsFormValues(form);
+      this.toast(`${label} settings saved`);
+    } catch (err) {
+      // Nothing was saved, so the changes stay on the form, still marked unsaved.
+      this.toast(err.message || 'Failed to save the settings', 'error');
+    } finally {
+      form.classList.remove('is-saving');
+      this.updateSettingsSaveBar(form);
+    }
   },
 
   /** The saved printers, from the 'printers' system setting. */
@@ -4108,6 +4238,13 @@ const App = {
     // tab that finishes loading late draws into a box that is no longer on the page
     // and can't cover the tab picked after it.
     const switchTab = async (tab, { fromUser = false } = {}) => {
+      // Unsaved changes on User Interface, System or Security ask before they're lost.
+      if (fromUser && !this.confirmLeaveSettingsForm()) {
+        navBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.tab === shownTab));
+        if (navSelect && shownTab) navSelect.value = shownTab;
+        return;
+      }
+      this.settingsForm = null;
       // Drawing the open tab again, after a change on it, keeps the page where it was.
       const keepScroll = tab === shownTab ? window.scrollY : null;
       shownTab = tab;
@@ -4158,6 +4295,7 @@ const App = {
               <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Security & Access Control</div></div>
               <div class="panel-body">${UI.securitySettingsForm(config)}</div>
             </div>`;
+          this.watchSettingsForm(content.querySelector('form[data-settings-form]'));
           setTimeout(() => App.loadBlockedIps(), 50);
         } else if (tab === 'maintenance') {
           const logs = await API.getSystemLogs();
@@ -4198,6 +4336,7 @@ const App = {
               <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>User Interface & Display</div></div>
               <div class="panel-body">${UI.uiSettingsForm(config)}</div>
             </div>`;
+          this.watchSettingsForm(content.querySelector('form[data-settings-form]'));
         } else if (tab === 'system') {
           const config = await API.getSystemSettings();
           this.cachedSystemSettings = config;
@@ -4206,6 +4345,7 @@ const App = {
               <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>System & Storage</div></div>
               <div class="panel-body">${UI.systemSettingsForm(config)}</div>
             </div>`;
+          this.watchSettingsForm(content.querySelector('form[data-settings-form]'));
           API.getStorageInfo()
             .then(info => { const el = document.getElementById('system-storage-info'); if (el) el.innerHTML = UI.storageInfo(info); })
             .catch(err => { const el = document.getElementById('system-storage-info'); if (el) el.innerHTML = UI.storageInfo({ error: err.message || 'unknown error' }); });

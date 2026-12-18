@@ -1560,6 +1560,15 @@ async function runStaticAndUiChecks() {
     assert(/never changes, moves or deletes the files/.test(systemSettingsHtml), 'System settings should say LayerLoft never changes your own files');
     assert(!/Scanning Engine|data\/store/.test(systemSettingsHtml), 'System settings still describe the old scanning engine or a hard-coded data/store path');
     assert(systemSettingsHtml.includes('id="system-storage-info"') && systemSettingsHtml.includes('Import Folder Grouping'), 'Expected the store info box and the Import Folder grouping choice in system settings');
+    // One save style (step 4 of the Settings redesign): no switch on User Interface, System
+    // & Storage or Security saves when flipped; each tab has the save bar with Discard changes.
+    const securitySettingsHtml = UI.securitySettingsForm({ oidc_enabled: 'true' });
+    for (const [name, html] of [['User Interface', uiSettingsHtml], ['System & Storage', systemSettingsHtml], ['Security', securitySettingsHtml]]) {
+      assert(!html.includes('handleToggleSystemSetting'), `${name} settings still save a switch the moment it is flipped`);
+      assert(html.includes('class="settings-save-bar"') && html.includes('Discard changes') && html.includes('data-settings-form='), `${name} settings should end with the save bar`);
+    }
+    assert(!systemSettingsHtml.includes('MCP Protocol Server Active') && !systemSettingsHtml.includes('Serving 6 tools'), 'System & Storage should not claim a fixed MCP server status');
+    assert(typeof App.watchSettingsForm === 'function' && typeof App.discardSettingsForm === 'function' && typeof App.confirmLeaveSettingsForm === 'function', 'Expected the Settings save-bar helpers in app.js');
     // The backup and restore moved to their own tab, Backup & Data Protection (#55).
     const backupHtml = UI.backupSettingsForm(null);
     assert(systemSettingsHtml.includes("App.switchSettingsTab('backup')") && !systemSettingsHtml.includes('/api/system/backup"'), 'System & Storage should point to the Backup & Data Protection tab instead of holding the backup');
