@@ -1967,10 +1967,32 @@ const App = {
     if (!form) return;
     form._savedValues = this.settingsFormValues(form);
     this.settingsForm = form;
-    const update = () => this.updateSettingsSaveBar(form);
+    const update = () => {
+      this.undoSettingsAutofill(form);
+      this.updateSettingsSaveBar(form);
+    };
     form.addEventListener('input', update);
     form.addEventListener('change', update);
     update();
+    // A browser can fill in a saved login a moment after the tab is drawn.
+    setTimeout(() => { if (form.isConnected) update(); }, 600);
+  },
+
+  /**
+   * A browser's password manager sees a text box followed by a password box (Security's
+   * Client ID and Client Secret) as a login and fills in your saved LayerLoft username
+   * and password. That isn't a change you made, and a Save would store your password as
+   * the single sign-on secret, so such a field goes back to what is saved.
+   */
+  undoSettingsAutofill(form) {
+    const filled = el => ['autofill', '-webkit-autofill'].some(state => {
+      try { return el.matches(`:${state}`); } catch (_) { return false; }
+    });
+    form.querySelectorAll('input[name]').forEach(el => {
+      if (!filled(el)) return;
+      const saved = form._savedValues ? form._savedValues[el.name] : undefined;
+      el.value = saved === undefined ? '' : saved;
+    });
   },
 
   /** A field changed by code, like a hidden input behind a row of cards. */
