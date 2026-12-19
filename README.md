@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🧊 **3D viewer on a phone:** every view button and color fits, and full screen covers the top bar.
 - 📱 **Settings on a phone:** titles wrap instead of being cut off, and the save bar is one slim row.
 - 📱 **Models page on a phone:** filters two to a row, no Ctrl K in the top bar, and tick boxes that show on a touch screen.
 - 📱 **Fits a phone screen:** the Dashboard and the Folders view no longer make the page shrink on a phone, and the selection bar and messages stay on the screen.
