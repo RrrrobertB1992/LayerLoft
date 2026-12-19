@@ -397,7 +397,7 @@ const UI = {
   bulkActionBar(count) {
     return `
       <div class="bulk-action-bar ${count > 0 ? 'active' : ''}">
-        <div class="bulk-count">${count} items selected</div>
+        <div class="bulk-count">${count} ${count === 1 ? 'item' : 'items'} selected</div>
         <div class="bulk-actions">
           <button class="btn btn-secondary btn-sm" onclick="App.openBulkTag()" style="display:inline-flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>Tag</button>
           <button class="btn btn-secondary btn-sm" onclick="App.openBulkMove()" style="display:inline-flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>Category</button>
@@ -412,7 +412,7 @@ const UI = {
   bulkBrowseActionBar(count, isAllSelected) {
     return `
       <div class="bulk-action-bar ${count > 0 ? 'active' : ''}">
-        <div class="bulk-count">${count} items selected</div>
+        <div class="bulk-count">${count} ${count === 1 ? 'item' : 'items'} selected</div>
         <div class="bulk-actions">
           <button class="btn btn-secondary btn-sm" onclick="App.toggleBrowseSelectAll()">${isAllSelected ? '✕ Deselect All' : '✓ Select All'}</button>
           <button class="btn btn-secondary btn-sm" onclick="App.openBulkBrowseMove()" style="display:inline-flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>Move</button>
@@ -1492,7 +1492,7 @@ const UI = {
     ).join('');
 
     return `
-      <div class="toolbar">
+      <div class="toolbar models-toolbar">
         <div class="search-box">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input type="text" placeholder="Search models, tags, categories..." id="search-input" oninput="App.handleSearch(this.value)">
@@ -1529,7 +1529,7 @@ const UI = {
           <option value="48">48 per page</option>
           <option value="96">96 per page</option>
         </select>
-        <div style="display:flex;gap:4px;margin-left:auto;border-left:1px solid var(--border);padding-left:12px">
+        <div class="toolbar-view-modes">
           <button class="btn btn-ghost btn-sm" id="view-mode-grid" onclick="App.setViewMode('grid')" title="Grid View" style="padding:8px">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
           </button>
@@ -1600,7 +1600,7 @@ const UI = {
     buttons += `<button class="btn btn-secondary btn-sm" ${nextDisabled}>Next →</button>`;
 
     return `
-      <div class="pagination-container" style="display: flex; justify-content: center; gap: 6px; margin-top: 32px; padding-bottom: 24px;">
+      <div class="pagination-container" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 32px; padding-bottom: 24px;">
         ${buttons}
       </div>
     `;
@@ -2414,8 +2414,8 @@ const UI = {
         <div class="settings-save-bar" data-save-bar>
           <span class="settings-save-status" data-save-status role="status">No unsaved changes</span>
           <div class="settings-save-actions">
-            <button type="button" class="btn btn-secondary" data-discard disabled onclick="App.discardSettingsForm(this.form)">Discard changes</button>
-            <button type="submit" class="btn btn-primary" data-save disabled>${this.esc(label)}</button>
+            <button type="button" class="btn btn-secondary" data-discard disabled onclick="App.discardSettingsForm(this.form)" aria-label="Discard changes"><span class="label-long">Discard changes</span><span class="label-short">Discard</span></button>
+            <button type="submit" class="btn btn-primary" data-save disabled aria-label="${this.escapeHtml(label)}"><span class="label-long">${this.esc(label)}</span><span class="label-short">Save</span></button>
           </div>
         </div>`;
   },
@@ -2437,7 +2437,7 @@ const UI = {
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Personalize your visual theme and highlight colors across the application.</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px 22px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 28px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px 22px;">
             <div style="display: flex; flex-direction: column; justify-content: space-between;">
               <div>
                 <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Application Theme</label>
@@ -2672,7 +2672,7 @@ const UI = {
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Adjust model card sizing and choose which metadata elements are displayed on cards.</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 16px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; margin-bottom: 16px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
               <label style="font-weight: 600; font-size: 0.875rem; color: var(--text-primary); display: block; margin-bottom: 8px;">Gallery Grid Density</label>
               <input type="hidden" name="local_grid_density" id="setting-grid-density" value="${this.esc(currentDensity)}">
@@ -2750,7 +2750,7 @@ const UI = {
 
   /** The store's real location and size, filled in after the System & Storage page loads. */
   storageInfo(info) {
-    const row = (label, value) => `<div style="display:flex;gap:12px;padding:4px 0;font-size:0.8rem"><span style="color:var(--text-muted);min-width:110px">${label}</span><span style="color:var(--text-primary);word-break:break-all">${value}</span></div>`;
+    const row = (label, value) => `<div style="display:flex;flex-wrap:wrap;column-gap:12px;row-gap:2px;padding:4px 0;font-size:0.8rem"><span style="color:var(--text-muted);min-width:110px">${label}</span><span style="color:var(--text-primary);overflow-wrap:anywhere;min-width:0;flex:1 1 180px">${value}</span></div>`;
     if (!info) {
       return `<div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 18px; font-size: 0.8rem; color: var(--text-muted);">Reading the store…</div>`;
     }
@@ -3252,11 +3252,11 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
               <span class="toggle-switch"></span>
             </label>
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px;">
               <div style="grid-column: 1 / -1">
                 <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 4px;">Issuer Discovery URL</label>
-                <div style="display: flex; gap: 8px;">
-                  <input type="url" name="oidc_issuer_url" value="${this.esc(config.oidc_issuer_url || '')}" placeholder="https://auth.example.com/application/o/layerloft/" class="form-input" style="flex: 1">
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                  <input type="url" name="oidc_issuer_url" value="${this.esc(config.oidc_issuer_url || '')}" placeholder="https://auth.example.com/application/o/layerloft/" class="form-input" style="flex: 1 1 220px; min-width: 0">
                   <button type="button" class="btn btn-secondary btn-sm" onclick="App.testOidcDiscovery()" style="white-space: nowrap">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/></svg>
                     Test Discovery
@@ -3426,7 +3426,7 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Connect over HTTP Server-Sent Events (SSE) or standard input/output (stdio).</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 6px;">SSE Endpoint (Web / Network Clients)</label>
               <div style="display: flex; gap: 8px;">
@@ -3455,7 +3455,7 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">Add LayerLoft to your AI tool configuration files (e.g. <code>claude_desktop_config.json</code> or Cursor MCP settings).</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                 <span style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary)">Claude Desktop / Cursor (Stdio)</span>
@@ -3484,7 +3484,7 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
           </h3>
           <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;">The following actions are exposed to connected AI assistants:</p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px;">
             <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 16px;">
               <div style="font-family: monospace; font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan); margin-bottom: 4px;">search_models</div>
               <div style="font-size: 0.78rem; color: var(--text-muted);">Search models by query, tags, category, or print status with result limits.</div>
@@ -3788,16 +3788,16 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
   // Add or take out models: every library model with a tick for those in the collection.
   addModelsToCollectionModal(models = [], currentModelIds = [], projectId) {
     const items = models.map(m => `
-        <label class="collection-model-picker-item" style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:6px;cursor:pointer;user-select:none">
+        <label class="collection-model-picker-item" style="display:flex;align-items:center;flex-wrap:wrap;column-gap:10px;row-gap:2px;padding:8px 12px;border-radius:6px;cursor:pointer;user-select:none">
           <input type="checkbox" name="model_ids" value="${m.id}" ${currentModelIds.includes(m.id) ? 'checked' : ''} style="accent-color:var(--accent-cyan);width:16px;height:16px;cursor:pointer">
-          <span style="font-weight:500;font-size:.88rem;color:var(--text-primary);flex:1">${this.esc(m.name)}</span>
-          ${m.category_name ? `<span style="font-size:.72rem;color:var(--text-muted)">${this.esc(m.category_name)}</span>` : ''}
+          <span style="font-weight:500;font-size:.88rem;color:var(--text-primary);flex:1 1 160px;min-width:0;overflow-wrap:anywhere">${this.esc(m.name)}</span>
+          ${m.category_name ? `<span style="font-size:.72rem;color:var(--text-muted);margin-left:auto">${this.esc(m.category_name)}</span>` : ''}
         </label>`).join('');
     return `
       <form onsubmit="App.handleAddModelsToCollectionSubmit(event, ${Number(projectId)})">
         <p style="font-size:.85rem;color:var(--text-secondary);margin-bottom:10px">Ticked models are in this collection. Untick a model to take it out; it stays in your library.</p>
-        <div style="display:flex;gap:8px;margin-bottom:12px">
-          <input type="text" class="form-input" placeholder="Search models..." oninput="App.filterModelPickerList(this.value)" style="flex:1;font-size:.85rem;padding:8px 12px">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          <input type="text" class="form-input" placeholder="Search models..." oninput="App.filterModelPickerList(this.value)" style="flex:1 1 160px;min-width:0;font-size:.85rem;padding:8px 12px">
           <button type="button" class="btn btn-secondary btn-sm" onclick="App.toggleSelectAllPickerModels()">Tick / untick all shown</button>
         </div>
         <div id="model-picker-list" style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;margin-bottom:18px;border:1px solid var(--border);border-radius:8px;padding:6px;background:var(--bg-secondary)">
@@ -4363,7 +4363,7 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
         <!-- Highlights Content -->
         <div id="whatsnew-content-highlights" style="display:block">
           <!-- 4-Card Bento Grid -->
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:12px;margin-bottom:18px">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr));gap:12px;margin-bottom:18px">
             <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:15px;display:flex;gap:12px;align-items:flex-start;box-shadow:0 2px 8px color-mix(in srgb, var(--shade) 15%, transparent)">
               <div style="width:38px;height:38px;border-radius:10px;background:color-mix(in srgb, var(--accent-cyan) 15%, transparent);color:var(--accent-cyan);display:flex;align-items:center;justify-content:center;flex-shrink:0">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
