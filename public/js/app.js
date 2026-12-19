@@ -1025,9 +1025,9 @@ const App = {
         <div><h1 class="page-title">Models</h1><p class="page-subtitle">Folders view: one folder per category, and one per model</p></div>
       </div>
       ${toolbar}
-      <div id="browse-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; min-height:36px;"></div>
-      <div id="browse-wrapper" style="display:flex;gap:20px;align-items:flex-start">
-        <div id="browse-tree" style="min-width:240px"><div class="skeleton" style="width:240px;height:300px;border-radius:8px"></div></div>
+      <div id="browse-header" class="browse-header"></div>
+      <div id="browse-wrapper" class="browse-wrapper">
+        <div id="browse-tree" class="browse-tree"><div class="skeleton" style="width:240px;height:300px;border-radius:8px"></div></div>
         <div id="browse-content" style="flex:1;min-width:0"><div class="model-grid">${'<div class="model-card"><div class="model-card-thumb"><div class="skeleton" style="width:100%;height:100%"></div></div><div class="model-card-body"><div class="skeleton" style="width:70%;height:18px;margin-bottom:8px"></div><div class="skeleton" style="width:40%;height:14px"></div></div></div>'.repeat(6)}</div></div>
       </div>`;
 
@@ -1052,14 +1052,14 @@ const App = {
       if (headerEl) {
         const fileCount = data.files.filter(f => f.type !== 'image').length;
         headerEl.innerHTML = `
-          <div style="flex:1;display:flex;align-items:center;gap:12px">
+          <div class="browse-header-path">
             ${UI.breadcrumbs(data.currentPath)}
             ${this.can('organizeLibrary') && (!data.virtual || data.currentPath === '@store') ? `<button class="btn btn-secondary btn-sm" onclick="App.handleCreateFolder(${UI.jsArg(data.currentPath)})">${data.virtual ? '+ New Category' : '+ New Folder'}</button>` : ''}
             ${data.virtual && data.model_id ? `<button class="btn btn-secondary btn-sm" onclick="App.navigate('/models/${data.model_id}')">Open model page</button>` : ''}
           </div>
-          <div style="display:flex;align-items:center;gap:12px">
+          <div class="browse-header-tools">
             <span style="font-size:0.85rem;color:var(--text-muted);white-space:nowrap" id="browse-counter">Showing ${data.folders.length} Folders / ${fileCount} Files</span>
-            <div style="width:250px">
+            <div class="browse-filter">
               <input type="text" id="browse-search" placeholder="Filter this folder..." class="form-input" onkeyup="App.handleBrowseSearch(event)" style="padding:6px 12px; font-size:.9rem;">
             </div>
           </div>

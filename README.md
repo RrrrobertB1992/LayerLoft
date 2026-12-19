@@ -13,6 +13,8 @@
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
 - 📱 **Models page on a phone:** filters two to a row, no Ctrl K in the top bar, and tick boxes that show on a touch screen.
+- 📱 **Fits a phone screen:** the Dashboard and the Folders view no longer make the page shrink on a phone, and the selection bar and messages stay on the screen.
+- 🧪 **Try several pull requests at once:** `./update.sh 25 27 31 --start` loads them together on one branch, and says which ones clash if they change the same lines.
 - 🔓 **Log in as often as you like:** only wrong passwords count toward the 5-tries login limit, and **Unblock** in Settings > Security lets a locked address in again straight away.
 - 🎨 **A clearer category color picker:** preset colors with a ring and an easy-to-see check on the chosen one, and a **Custom color** button above them that swaps the presets for sliders and a hex code box, set to the chosen color.
 - 🔒 **Security without false warnings:** opening Settings > Security no longer says you have unsaved changes when your browser fills in its sign-on boxes.
@@ -167,7 +169,10 @@ Two scripts do the same in one command each (Node.js 20+ required):
 ./update.sh           # updates this copy to the latest main
 ./update.sh 25        # updates to pull request #25, to try it before it is merged
 ./update.sh 25 --start  # update, then start
+./update.sh 25 27 31  # loads pull requests #25, #27 and #31 together, to try them as one
 ```
+
+With more than one number, `update.sh` takes the latest main and merges each pull request on top of it, in the order you give, on a branch of its own named after the numbers (`prs-25-27-31`). These merges stay on your computer and are never pushed. Running the same command again builds the branch again from the newest versions. If two of the pull requests (or one of them and main) change the same lines, nothing is changed: the script says which ones clash and in which files, so you can try them one at a time. The version number in `package.json` and the notes in `CHANGELOG.md` and `README.md`, which every pull request changes, are combined by themselves: the notes keep the lines of each, and `package.json` keeps the first version number. This needs git 2.38 or newer. `./update.sh` on its own goes back to the latest main.
 
 `update.sh` first stops a LayerLoft server that is running from this folder, gently (SIGTERM), so it saves the database before it stops. It finds the server through `layerloft.pid` in the data folder, or else through the port, and only ever stops a process that is LayerLoft's own server: anything else is left running. If the server hasn't stopped after 30 seconds, nothing is updated. Without `--start` it reminds you to start LayerLoft again.
 

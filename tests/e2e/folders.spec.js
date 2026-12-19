@@ -145,3 +145,30 @@ test('the Folder Explorer landing page opens the Models page in the Folders view
   }
   expectNoBrowserErrors(page);
 });
+
+// Issue #185: inside a model's folder, a 3MF's card asked for its picture at
+// /uploads/thumbs/..., which doesn't exist, so the picture was broken. The picture
+// lives in the model's own thumbs/ folder in the store, like the folder card above it.
+test('a file card inside a model\'s folder shows the file\'s picture from the store', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  const id = await createModel(page, { name: 'E2E Folder Picture Model', files: ['cube-picture.3mf'], variant: 'folderpicture' });
+  const category = (await api(page, 'GET', `/api/models/${id}`)).body.category_name;
+  expect(category, 'the model was sorted into a category').toBeTruthy();
+
+  await page.goto('/#/models');
+  await page.locator('#view-mode-folders').click();
+  await page.locator('#browse-content .model-card[data-path]').filter({ has: page.locator('.model-card-name', { hasText: category }) }).first().click();
+  const modelFolder = page.locator('#browse-content .model-card[data-path]').filter({ has: page.locator('.model-card-name', { hasText: 'E2E Folder Picture Model' }) });
+  await expect(modelFolder).toHaveCount(1);
+  const folderPicture = await modelFolder.locator('img').first().getAttribute('src');
+  expect(folderPicture, 'the model folder shows the 3MF\'s picture').toMatch(/^\/store-files\/.+\/thumbs\//);
+  await modelFolder.click();
+
+  const fileCard = page.locator('#browse-content .model-card').filter({ has: page.locator('.model-card-name', { hasText: 'cube-picture-folderpicture.3mf' }) });
+  await expect(fileCard).toHaveCount(1);
+  const picture = fileCard.locator('img').first();
+  await expect(picture).toHaveAttribute('src', /^\/store-files\/.+\/thumbs\//);
+  expect(await picture.getAttribute('src'), 'the file card and its folder card show the same picture').toBe(folderPicture);
+  await expect.poll(() => picture.evaluate(img => img.complete && img.naturalWidth), { message: 'the picture loads' }).toBeGreaterThan(0);
+  expectNoBrowserErrors(page);
+});
