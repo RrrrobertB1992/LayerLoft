@@ -1492,7 +1492,7 @@ const UI = {
     ).join('');
 
     return `
-      <div class="toolbar">
+      <div class="toolbar models-toolbar">
         <div class="search-box">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input type="text" placeholder="Search models, tags, categories..." id="search-input" oninput="App.handleSearch(this.value)">
@@ -1529,7 +1529,7 @@ const UI = {
           <option value="48">48 per page</option>
           <option value="96">96 per page</option>
         </select>
-        <div style="display:flex;gap:4px;margin-left:auto;border-left:1px solid var(--border);padding-left:12px">
+        <div class="toolbar-view-modes">
           <button class="btn btn-ghost btn-sm" id="view-mode-grid" onclick="App.setViewMode('grid')" title="Grid View" style="padding:8px">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
           </button>
@@ -3788,16 +3788,16 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
   // Add or take out models: every library model with a tick for those in the collection.
   addModelsToCollectionModal(models = [], currentModelIds = [], projectId) {
     const items = models.map(m => `
-        <label class="collection-model-picker-item" style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:6px;cursor:pointer;user-select:none">
+        <label class="collection-model-picker-item" style="display:flex;align-items:center;flex-wrap:wrap;column-gap:10px;row-gap:2px;padding:8px 12px;border-radius:6px;cursor:pointer;user-select:none">
           <input type="checkbox" name="model_ids" value="${m.id}" ${currentModelIds.includes(m.id) ? 'checked' : ''} style="accent-color:var(--accent-cyan);width:16px;height:16px;cursor:pointer">
-          <span style="font-weight:500;font-size:.88rem;color:var(--text-primary);flex:1">${this.esc(m.name)}</span>
-          ${m.category_name ? `<span style="font-size:.72rem;color:var(--text-muted)">${this.esc(m.category_name)}</span>` : ''}
+          <span style="font-weight:500;font-size:.88rem;color:var(--text-primary);flex:1 1 160px;min-width:0;overflow-wrap:anywhere">${this.esc(m.name)}</span>
+          ${m.category_name ? `<span style="font-size:.72rem;color:var(--text-muted);margin-left:auto">${this.esc(m.category_name)}</span>` : ''}
         </label>`).join('');
     return `
       <form onsubmit="App.handleAddModelsToCollectionSubmit(event, ${Number(projectId)})">
         <p style="font-size:.85rem;color:var(--text-secondary);margin-bottom:10px">Ticked models are in this collection. Untick a model to take it out; it stays in your library.</p>
-        <div style="display:flex;gap:8px;margin-bottom:12px">
-          <input type="text" class="form-input" placeholder="Search models..." oninput="App.filterModelPickerList(this.value)" style="flex:1;font-size:.85rem;padding:8px 12px">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          <input type="text" class="form-input" placeholder="Search models..." oninput="App.filterModelPickerList(this.value)" style="flex:1 1 160px;min-width:0;font-size:.85rem;padding:8px 12px">
           <button type="button" class="btn btn-secondary btn-sm" onclick="App.toggleSelectAllPickerModels()">Tick / untick all shown</button>
         </div>
         <div id="model-picker-list" style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;margin-bottom:18px;border:1px solid var(--border);border-radius:8px;padding:6px;background:var(--bg-secondary)">

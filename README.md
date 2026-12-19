@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 📱 **Models page on a phone:** filters two to a row, no Ctrl K in the top bar, and tick boxes that show on a touch screen.
 - 📱 **Fits a phone screen:** the Dashboard and the Folders view no longer make the page shrink on a phone, and the selection bar and messages stay on the screen.
 - 🧪 **Try several pull requests at once:** `./update.sh 25 27 31 --start` loads them together on one branch, and says which ones clash if they change the same lines.
 - 🔓 **Log in as often as you like:** only wrong passwords count toward the 5-tries login limit, and **Unblock** in Settings > Security lets a locked address in again straight away.
