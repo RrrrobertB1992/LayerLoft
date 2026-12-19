@@ -135,6 +135,8 @@ process.on('SIGTERM', () => {
     fs.writeFileSync(path.join(seedDir, 'start.sh'), '#!/usr/bin/env sh\necho started > started.txt\n');
     fs.writeFileSync(path.join(seedDir, '.gitignore'), 'data/\nmydata/\n.env\nstarted.txt\n');
     fs.writeFileSync(path.join(seedDir, 'version.txt'), 'one\n');
+    fs.writeFileSync(path.join(seedDir, 'package.json'), '{\n  "name": "layerloft",\n  "version": "1.0.0"\n}\n');
+    fs.writeFileSync(path.join(seedDir, 'CHANGELOG.md'), '# Changelog\n\n### 1.0.0: First\n\n- First.\n');
     fs.chmodSync(path.join(seedDir, 'update.sh'), 0o755);
     fs.chmodSync(path.join(seedDir, 'start.sh'), 0o755);
     git(seedDir, 'init', '--quiet', '-b', 'main');
@@ -197,6 +199,69 @@ process.on('SIGTERM', () => {
     } else {
       console.log('  (port check skipped: neither lsof nor ss is installed)');
     }
+
+    // Pull requests on the test origin: each a branch from main, pushed to refs/pull/N/head
+    // like GitHub does. Every one of them raises the version and adds a CHANGELOG line.
+    const makePr = (number, version, files) => {
+      git(seedDir, 'checkout', '--quiet', '-b', `pr${number}`, 'main');
+      for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(seedDir, name), text);
+      fs.writeFileSync(path.join(seedDir, 'package.json'), `{\n  "name": "layerloft",\n  "version": "${version}"\n}\n`);
+      const log = fs.readFileSync(path.join(seedDir, 'CHANGELOG.md'), 'utf8');
+      fs.writeFileSync(path.join(seedDir, 'CHANGELOG.md'), log.replace('# Changelog\n\n', `# Changelog\n\n### ${version}: Pull request ${number}\n\n- Change ${number}.\n\n`));
+      git(seedDir, 'add', '-A');
+      git(seedDir, 'commit', '--quiet', '-m', `pull request ${number}`);
+      git(seedDir, 'push', '--quiet', 'origin', `HEAD:refs/pull/${number}/head`);
+      git(seedDir, 'checkout', '--quiet', 'main');
+    };
+    makePr(5, '1.0.1', { 'five.txt': 'five\n' });
+    makePr(6, '1.0.2', { 'six.txt': 'six\n' });
+    makePr(7, '1.0.1', { 'version.txt': 'seven\n' });
+    makePr(8, '1.0.1', { 'version.txt': 'eight\n' });
+    fs.writeFileSync(path.join(workDir, '.env'), `PORT=${await freePort()}\n`);
+
+    await check('update.sh 5 6 loads two pull requests together, combining the version number and CHANGELOG lines', async () => {
+      const res = await runUpdate(['5', '6'], {});
+      assert(res.code === 0, `update.sh should succeed, exit ${res.code}: ${res.out}`);
+      assert(git(workDir, 'branch', '--show-current') === 'prs-5-6', `Should be on branch prs-5-6: ${res.out}`);
+      assert(fs.existsSync(path.join(workDir, 'five.txt')) && fs.existsSync(path.join(workDir, 'six.txt')), 'Both pull requests should be in the copy');
+      assert(fs.readFileSync(path.join(workDir, 'version.txt'), 'utf8') === 'two\n', 'The latest main should be underneath');
+      const pkg = JSON.parse(fs.readFileSync(path.join(workDir, 'package.json'), 'utf8'));
+      assert(pkg.version === '1.0.1', `package.json should keep the first version number, got ${pkg.version}`);
+      const log = fs.readFileSync(path.join(workDir, 'CHANGELOG.md'), 'utf8');
+      assert(log.includes('Change 5.') && log.includes('Change 6.') && !/^(<<<<<<<|=======|>>>>>>>)/m.test(log), `CHANGELOG.md should keep both entries without conflict markers:\n${log}`);
+      assert(/Updated to pull requests #5 and #6 together/.test(res.out) && /CHANGELOG\.md/.test(res.out), `Output should say what was loaded and combined: ${res.out}`);
+      const again = await runUpdate(['5', '6'], {});
+      assert(again.code === 0, `Loading the same pull requests again should rebuild the branch: ${again.out}`);
+    });
+
+    await check('update.sh changes nothing and names the pull requests when two of them change the same lines', async () => {
+      const before = git(workDir, 'rev-parse', 'HEAD');
+      const res = await runUpdate(['7', '5', '8'], {});
+      assert(res.code === 1, `update.sh should stop, exit ${res.code}: ${res.out}`);
+      assert(/#8 clashes with #7/.test(res.out) && /version\.txt/.test(res.out) && /Nothing was changed/.test(res.out), `Output should name the clash: ${res.out}`);
+      assert(git(workDir, 'rev-parse', 'HEAD') === before && git(workDir, 'branch', '--show-current') === 'prs-5-6', 'The copy should be left as it was');
+      assert(!git(workDir, 'branch', '--list', 'prs-7-5-8'), 'No branch should be made for a clash');
+      assert(git(workDir, 'status', '--porcelain') === '', `The folder should be unchanged: ${git(workDir, 'status', '--porcelain')}`);
+    });
+
+    await check('update.sh refuses a number given twice, and still loads one pull request on its own', async () => {
+      const twice = await runUpdate(['5', '05'], {});
+      assert(twice.code === 1 && /twice/.test(twice.out), `A number given twice should be refused: ${twice.out}`);
+      const one = await runUpdate(['6'], {});
+      assert(one.code === 0 && git(workDir, 'branch', '--show-current') === 'pr-6', `./update.sh 6 should load pull request #6 alone: ${one.out}`);
+      assert(!fs.existsSync(path.join(workDir, 'five.txt')) && fs.existsSync(path.join(workDir, 'six.txt')), 'Only pull request #6 should be in the copy');
+    });
+
+    await check('update.sh leaves a combined branch alone when it has commits of your own', async () => {
+      git(workDir, 'checkout', '--quiet', 'prs-5-6');
+      fs.writeFileSync(path.join(workDir, 'mine.txt'), 'mine\n');
+      git(workDir, 'add', 'mine.txt');
+      git(workDir, 'commit', '--quiet', '-m', 'my own commit');
+      const mine = git(workDir, 'rev-parse', 'HEAD');
+      const res = await runUpdate(['5', '6'], {});
+      assert(res.code === 1 && /did not put there/.test(res.out), `update.sh should refuse: ${res.out}`);
+      assert(git(workDir, 'rev-parse', 'prs-5-6') === mine, 'Your commit should still be on the branch');
+    });
   } finally {
     for (const c of children) { try { c.kill('SIGKILL'); } catch (e) {} }
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
@@ -3345,6 +3410,27 @@ async function runHashLibraryTests() {
       assert(f.url.startsWith('/store-files/') && f.name === 'dragon_bust.stl', `File entry wrong: ${JSON.stringify(f)}`);
       const dl = await fetch(base + f.url, { headers: { Cookie: session.cookie } });
       assert(dl.status === 200 && (await dl.text()) === makeStl('dragon', 14), 'File from the folder view is not served');
+    });
+
+    await check('Folders: a file card inside a model\'s folder gets its picture from the store, like the model folder (#185)', async () => {
+      const imported = await importFiles([['folder-picture.3mf', make3mf('folder-picture')]], { name: 'Folder Picture' });
+      assert(imported.data.status === 'imported', JSON.stringify(imported.data));
+      const modelId = imported.data.model_id;
+      const top = await browse();
+      let folder = null;
+      for (const c of top.data.folders) {
+        const cat = await browse(c.path);
+        folder = (cat.data.folders || []).find(f => f.model_id === modelId);
+        if (folder) break;
+      }
+      assert(folder && folder.thumbnails.length === 1 && folder.thumbnails[0].startsWith('/store-files/'), `Model folder picture wrong: ${JSON.stringify(folder)}`);
+      const inside = await browse(folder.path);
+      const file = inside.data.files.find(f => f.name === 'folder-picture.3mf');
+      assert(file && file.thumbnailUrl, `The 3MF should have a picture: ${JSON.stringify(inside.data.files)}`);
+      assert(file.thumbnailUrl === folder.thumbnails[0], `File card picture ${file.thumbnailUrl} should be the store's ${folder.thumbnails[0]}`);
+      const pic = await fetch(base + file.thumbnailUrl, { headers: { Cookie: session.cookie } });
+      assert(pic.status === 200, `The file card's picture is not served: ${pic.status}`);
+      await api(`/api/models/${modelId}?deleteDisk=true`, { method: 'DELETE' });
     });
 
     await check('Folders: model and category folders carry size, dates, prints and creator for sorting', async () => {
