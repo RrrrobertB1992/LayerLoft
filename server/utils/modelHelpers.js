@@ -279,10 +279,6 @@ function hashFileStream(filePath) {
 
 
 /**
- * Safely extracts an AdmZip entry buffer, falling back to raw zlib inflate + central directory
- * CRC32 check when streaming ZIP64 data descriptors cause ADM-ZIP DESCRIPTOR_FAULTY (#77).
- */
-/**
  * A Content-Disposition value that works for any file name: a plain ASCII name for old
  * programs and the real name (UTF-8) in filename*. Put raw in the header, a name outside
  * Latin-1 makes Node throw, and encodeURIComponent inside quotes saves "My%20Model.zip".
@@ -294,7 +290,19 @@ function contentDisposition(type, name) {
   return `${type}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 }
 
+/** The largest file LayerLoft unpacks from inside a ZIP: the upload limit (500 MB). */
+const MAX_ZIP_ENTRY_BYTES = 500 * 1024 * 1024;
+
+/**
+ * Safely extracts an AdmZip entry buffer, falling back to raw zlib inflate + central directory
+ * CRC32 check when streaming ZIP64 data descriptors cause ADM-ZIP DESCRIPTOR_FAULTY (#77).
+ */
 function getZipEntryBuffer(entry) {
+  // A small ZIP can unpack to a huge file (a "ZIP bomb"): refuse before unpacking.
+  const declared = entry && entry.header ? Number(entry.header.size) : 0;
+  if (declared > MAX_ZIP_ENTRY_BYTES) {
+    throw Object.assign(new Error(`This file inside the ZIP is larger than ${MAX_ZIP_ENTRY_BYTES / (1024 * 1024)} MB`), { code: 'ZIP_ENTRY_TOO_LARGE' });
+  }
   try {
     return entry.getData();
   } catch (err) {
@@ -304,7 +312,7 @@ function getZipEntryBuffer(entry) {
     if (method === 0) {
       out = Buffer.from(compressed);
     } else if (method === 8) {
-      out = zlib.inflateRawSync(compressed);
+      out = zlib.inflateRawSync(compressed, { maxOutputLength: MAX_ZIP_ENTRY_BYTES });
     } else {
       throw err;
     }
@@ -320,6 +328,7 @@ function getZipEntryBuffer(entry) {
 }
 
 module.exports = {
+  MAX_ZIP_ENTRY_BYTES,
   contentDisposition,
   getZipEntryBuffer,
   getFileUrl,

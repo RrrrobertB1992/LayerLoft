@@ -4456,6 +4456,27 @@ async function runSmartCollectionTests() {
       assert(zip.status === 200, `A collection with a non-Latin name should download (got ${zip.status})`);
     });
 
+    await check('ZIP files: a file inside a ZIP that claims to be huge is refused with 413, not unpacked', async () => {
+      const id = await makeModel('admin', 'Zip Bomb Model', ['zip']);
+      const zipBuffer = Buffer.from(makeZip({ 'inside/big.stl': makeStl('zip-bomb-inside') }));
+      // Change the size the ZIP says the file will have (in its central directory) to 600 MB.
+      const at = zipBuffer.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+      assert(at >= 0, 'The test ZIP has no central directory');
+      zipBuffer.writeUInt32LE(600 * 1024 * 1024, at + 24);
+      const form = new FormData();
+      form.append('files', new Blob([makeStl('zip-bomb-outer')]), 'outer.stl');
+      form.append('files', new Blob([zipBuffer]), 'bomb.zip');
+      const up = await as('admin', `/api/models/${id}/files`, { method: 'POST', body: form });
+      assert(up.status === 201, `Upload failed: ${up.status} ${JSON.stringify(up.data)}`);
+      const files = (await as('admin', `/api/models/${id}`)).data.files;
+      const entry = files.find(f => f.is_archive_entry);
+      assert(entry, `The ZIP's file should be listed: ${JSON.stringify(files.map(f => f.original_name))}`);
+      const stream = await as('admin', `/api/files/${entry.id}/stream`);
+      assert(stream.status === 413, `A file inside a ZIP that claims 600 MB should be refused with 413, got ${stream.status}`);
+      const download = await as('admin', `/api/files/${entry.id}/download`);
+      assert(download.status === 413, `Its download should be refused with 413 too, got ${download.status}`);
+    });
+
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
       const benchy = made['Smart Benchy'];
       const tries = [
@@ -6712,6 +6733,11 @@ async function runE2ETests() {
       assert(restoreRes.status === 200, `Expected 200 on restore, got ${restoreRes.status}: ${JSON.stringify(restoreData)}`);
       assert(restoreData.success === true, 'Expected success=true in restore response');
       assert(/^Database (and \d+ pictures? )?restored successfully$/.test(restoreData.message), `Restore message should say what was restored: ${restoreData.message}`);
+      // The browser that restored gets a login made with the restored database's secret.
+      const newCookie = (restoreRes.headers.get('set-cookie') || '').split(';')[0];
+      assert(/^pv_token=/.test(newCookie), 'A restore should give the browser a login for the restored database');
+      const meAfter = await fetch(`http://127.0.0.1:${testPort}/api/auth/me`, { headers: { Cookie: newCookie } });
+      assert(meAfter.status === 200, `The new login should work after a restore, got ${meAfter.status}`);
     });
 
     await check('Native Model Context Protocol (MCP) Server: protocol negotiation, tools/list & tools/call', async () => {
