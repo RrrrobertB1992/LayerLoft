@@ -230,6 +230,16 @@ const MIGRATIONS = [
     up(db) {
       db.run('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
     }
+  },
+  {
+    // Logging out ends that login for good: its id (jti) is kept here until the login
+    // would have run out anyway. An older LayerLoft can't open a database with this
+    // table in it.
+    version: 10,
+    name: 'revoked-logins',
+    up(db) {
+      db.run('CREATE TABLE revoked_logins (jti TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)');
+    }
   }
 ];
 

@@ -5,8 +5,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { get, run } = require('../database');
-const { authenticate, getJwtSecret } = require('../middleware/auth');
-const { authLimiter, loginLimiter } = require('../middleware/rateLimit');
+const { authenticate, getJwtSecret, revokeLogin, newLoginId } = require('../middleware/auth');
+const { authLimiter, loginLimiter, passwordCheckLimiter } = require('../middleware/rateLimit');
 const { getSettingBool } = require('../utils/modelHelpers');
 
 router.post('/register', authLimiter, async (req, res) => {
@@ -95,7 +95,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     }
     
     const csrfToken = crypto.randomBytes(32).toString('hex');
-    const token = jwt.sign({ id: user.id, role: user.role, csrfToken, tv: user.token_version || 0 }, getJwtSecret(), { expiresIn: '30d' });
+    const token = jwt.sign({ id: user.id, role: user.role, csrfToken, tv: user.token_version || 0 }, getJwtSecret(), { expiresIn: '30d', jwtid: newLoginId() });
     
     res.cookie('pv_token', token, { 
       httpOnly: true, 
@@ -109,8 +109,17 @@ router.post('/login', loginLimiter, async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
+  // The login in this browser ends for good, so a copy of the cookie stops working too.
+  try { if (req.cookies.pv_token) revokeLogin(jwt.verify(req.cookies.pv_token, getJwtSecret())); } catch (e) { /* not a valid login: nothing to end */ }
   res.clearCookie('pv_token');
   res.json({ message: 'Logged out' });
+});
+
+// Signs this account out everywhere: every login and API key made so far stops working.
+router.post('/logout-all', authenticate, (req, res) => {
+  run('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [req.user.id]);
+  res.clearCookie('pv_token');
+  res.json({ message: 'Signed out everywhere' });
 });
 
 router.get('/me', authenticate, (req, res) => {
@@ -124,10 +133,10 @@ router.get('/me', authenticate, (req, res) => {
   res.json(user);
 });
 
-router.put('/profile', authenticate, async (req, res) => {
+router.put('/profile', passwordCheckLimiter, authenticate, async (req, res) => {
   try {
-    const { username, email, password, preferred_slicer } = req.body;
-    for (const v of [username, email, password]) {
+    const { username, email, password, current_password, preferred_slicer } = req.body;
+    for (const v of [username, email, password, current_password]) {
       if (v !== undefined && v !== null && typeof v !== 'string') return res.status(400).json({ error: 'Username, email and password must be text' });
     }
     const updates = [], params = [];
@@ -136,6 +145,13 @@ router.put('/profile', authenticate, async (req, res) => {
     if (email) { updates.push('email=?'); params.push(email); }
     if (preferred_slicer !== undefined) { updates.push('preferred_slicer=?'); params.push(preferred_slicer); }
     if (password) { 
+      // The current password is asked for, so a stolen login can't lock the owner out.
+      // An account made by single sign-on has no password of its own to ask for.
+      const account = get('SELECT password_hash FROM users WHERE id=?', [req.user.id]);
+      const hasPassword = account && !String(account.password_hash || '').startsWith('!oidc_');
+      if (hasPassword && !(current_password && await bcrypt.compare(current_password, account.password_hash))) {
+        return res.status(403).json({ error: 'Enter your current password to set a new one' });
+      }
       if (password.length < 8 || !/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
         return res.status(400).json({ error: 'Password must be at least 8 characters long and contain both letters and numbers' });
       }
@@ -151,7 +167,7 @@ router.put('/profile', authenticate, async (req, res) => {
     if (passwordChanged && req.cookies.pv_token) {
       // This browser stays signed in: it gets a login for the new version.
       const fresh = get('SELECT id, role, token_version FROM users WHERE id=?', [req.user.id]);
-      const token = jwt.sign({ id: fresh.id, role: fresh.role, csrfToken: req.user.csrfToken, tv: fresh.token_version }, getJwtSecret(), { expiresIn: '30d' });
+      const token = jwt.sign({ id: fresh.id, role: fresh.role, csrfToken: req.user.csrfToken, tv: fresh.token_version }, getJwtSecret(), { expiresIn: '30d', jwtid: newLoginId() });
       res.cookie('pv_token', token, {
         httpOnly: true,
         secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
@@ -166,13 +182,25 @@ router.put('/profile', authenticate, async (req, res) => {
   }
 });
 
+// An API key runs out after `expires_in_days` days (1 to 3650; 365 when not given).
+// 0 makes a key that never runs out.
+const DEFAULT_API_KEY_DAYS = 365;
 router.post('/api-key', authenticate, (req, res) => {
   try {
+    let days = req.body && req.body.expires_in_days;
+    if (days === undefined || days === null || days === '') days = DEFAULT_API_KEY_DAYS;
+    days = Number(days);
+    if (!Number.isInteger(days) || days < 0 || days > 3650) {
+      return res.status(400).json({ error: 'Days must be a whole number from 1 to 3650, or 0 for a key that never runs out' });
+    }
+    const options = days ? { expiresIn: `${days}d` } : {};
     const token = jwt.sign(
       { id: req.user.id, username: req.user.username, role: req.user.role, tv: req.user.token_version || 0 },
-      getJwtSecret()
+      getJwtSecret(),
+      options
     );
-    res.json({ api_key: token });
+    const decoded = jwt.decode(token);
+    res.json({ api_key: token, expires_at: decoded.exp ? new Date(decoded.exp * 1000).toISOString() : null });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Failed to generate API Key' });
@@ -442,7 +470,7 @@ router.get('/oidc/callback', authLimiter, async (req, res) => {
     clearOidcCookies();
 
     const csrfToken = crypto.randomBytes(32).toString('hex');
-    const token = jwt.sign({ id: user.id, role: user.role, csrfToken, tv: user.token_version || 0 }, getJwtSecret(), { expiresIn: '30d' });
+    const token = jwt.sign({ id: user.id, role: user.role, csrfToken, tv: user.token_version || 0 }, getJwtSecret(), { expiresIn: '30d', jwtid: newLoginId() });
 
     res.cookie('pv_token', token, {
       httpOnly: true,
