@@ -4390,6 +4390,8 @@ async function runSmartCollectionTests() {
       assert(bad.status === 400, `A username that is not text should be refused with 400 (got ${bad.status})`);
       const prof = await as('alice', '/api/auth/profile', { method: 'PUT', body: { email: ['a@b.c'] } });
       assert(prof.status === 400, `An email that is not text should be refused with 400 (got ${prof.status})`);
+    });
+
     await check('Collections: a model you may not open can\'t be put in your collection, the login secret stays out of Settings, and a collection with a non-Latin name downloads', async () => {
       const secret = made['Alice Secret Vase'];
       // Bob may not open Alice's secret vase. Adding it to his own collection must not change that.
