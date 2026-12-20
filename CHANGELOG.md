@@ -4,12 +4,24 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.6.13 (December 20, 2026): Downloads with any file name, shares leave out server paths, descriptions, bulk counts
+### 4.6.15 (December 20, 2026): Downloads with any file name, shares leave out server paths, descriptions, bulk counts
 
 - **Downloads work with any file name ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** the 3MF, model ZIP and archive-file downloads failed with an error for names outside Latin-1 (for example モデル), or saved the file with `%20` in its name. The name is now sent in a form every browser reads.
 - **A share link no longer shows the server's folders ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** the shared model's page data included the paths of the files on the server.
 - **Descriptions show links, pictures and code correctly ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** a link or picture address containing `&` was broken, and bold, headers and lists were applied inside code.
 - **Smaller fixes ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** bulk update counts the models it really changed, a print logged with `successful: "false"` is saved as failed, a model list asks for at most 500 per page, and the archive-file viewer checks the file is inside the store like the downloads do.
+
+### 4.6.14 (December 20, 2026): Sign-in and account checks: reset answer, single sign-on, odd values
+
+- **The reset-password answer is the same for every address ([#190](https://github.com/RrrrobertB1992/LayerLoft/pull/190)):** asking for a reset used to answer differently for an address with an account (and failed when mail was not set up) than for one without, so it showed who has an account. It now always answers the same, and a mail that can't be sent is only logged.
+- **Single sign-on checks the answer ([#190](https://github.com/RrrrobertB1992/LayerLoft/pull/190)):** the sign-in answer must carry the nonce LayerLoft sent, and an email address the identity provider says it has not verified no longer links to an existing account.
+- **Wrong kinds of values are refused ([#190](https://github.com/RrrrobertB1992/LayerLoft/pull/190)):** a registration or profile change with a username, email or password that is not text answers 400 instead of a server error.
+
+### 4.6.13 (December 20, 2026): Fixes found in a bug review: private models, the login secret, collection downloads
+
+- **A model you can't open can't be put in your collection:** adding a model that is only in someone else's private collection to your own collection (from the collection or from the model page) used to make it open to you, or to everyone in a public collection. The model must now be one you may open.
+- **The login secret stays out of Settings:** an Admin could read the secret that signs logins from the Settings data and use it to sign in as the Owner. It is no longer sent or saved through Settings. Logins and API keys keep working.
+- **A collection with a non-Latin name downloads:** downloading the ZIP of a collection named, for example, モデル failed with an error.
 
 ### 4.6.12 (December 19, 2026): Model page and 3D viewer fit a phone
 
