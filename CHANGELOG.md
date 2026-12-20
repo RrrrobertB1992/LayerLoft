@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.16 (December 20, 2026): Reset links can't be pointed at another site; web address setting
+
+- **Reset links can't be pointed at another site (#PR):** the link in a password reset email was built from the `Host` header of the request, which anyone can forge, so a reset requested for someone else's address could carry a link to another site. The link now starts with the new **LayerLoft web address** (Settings > SMTP & Mail), or, when none is saved, with the address in the request only if it names your own network (an IP address, `localhost`, a name with no dot, or one ending in `.local` or `.lan`). Behind a public name, save the web address, or reset emails are not sent (the server log says why).
+- **Mail settings only save mail settings (#PR):** the SMTP & Mail form's route wrote any key it was sent into the settings, including the secret that signs logins. It now saves only `smtp_` keys and the web address, and refuses values that are not text.
+
 ### 4.6.15 (December 20, 2026): Downloads with any file name, shares leave out server paths, descriptions, bulk counts
 
 - **Downloads work with any file name ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** the 3MF, model ZIP and archive-file downloads failed with an error for names outside Latin-1 (for example モデル), or saved the file with `%20` in its name. The name is now sent in a form every browser reads.

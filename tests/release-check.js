@@ -4456,6 +4456,43 @@ async function runSmartCollectionTests() {
       assert(zip.status === 200, `A collection with a non-Latin name should download (got ${zip.status})`);
     });
 
+    await check('Reset links: a forged Host cannot put another site in the mail, and the web address is saved in SMTP & Mail', async () => {
+      // The mail code with the database stood in for, so each case sets the saved address.
+      const dbPath = require.resolve('../server/database');
+      const emailPath = require.resolve('../server/utils/email');
+      const savedDb = require.cache[dbPath];
+      const savedEmail = require.cache[emailPath];
+      let configured = '';
+      require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: { get: () => (configured ? { value: configured } : undefined), all: () => [] } };
+      delete require.cache[emailPath];
+      try {
+        const email = require('../server/utils/email');
+        const trusted = (host, fwd) => email.resolveTrustedBaseUrl({ headers: { host, ...(fwd ? { 'x-forwarded-host': fwd } : {}) }, secure: false });
+        assert(trusted('evil.example.com') === null, 'A public name in Host must not be used when no address is saved');
+        assert(trusted('layerloft.local:3000') === 'http://layerloft.local:3000', 'A .local name is on the own network');
+        assert(trusted('192.168.1.20:3000') === 'http://192.168.1.20:3000', 'An address is on the own network');
+        assert(trusted('localhost:3000') === 'http://localhost:3000', 'localhost is on this computer');
+        assert(trusted('192.168.1.20:3000', 'evil.example.com') === null, 'A forged X-Forwarded-Host must not be used either');
+        configured = 'https://models.example.org/';
+        assert(trusted('evil.example.com') === 'https://models.example.org', 'The saved address wins over any Host');
+        assert(email.cleanInstanceUrl('javascript:alert(1)') === null && email.cleanInstanceUrl('https://u:p@x.example') === null, 'Only plain http(s) addresses are accepted');
+        assert(email.cleanInstanceUrl(' https://a.example/sub/ ') === 'https://a.example/sub' && email.cleanInstanceUrl('') === '', 'The address is tidied: no spaces or ending slash');
+      } finally {
+        if (savedDb) require.cache[dbPath] = savedDb; else delete require.cache[dbPath];
+        if (savedEmail) require.cache[emailPath] = savedEmail; else delete require.cache[emailPath];
+      }
+
+      // The settings route saves the address, refuses a wrong one, and writes no other key.
+      const save = await as('admin', '/api/settings/smtp', { method: 'POST', body: { smtp_host: 'mail.example.org', instance_url: 'https://models.example.org/', jwt_secret: 'x'.repeat(40) } });
+      assert(save.status === 200, `Saving mail settings failed: ${save.status}`);
+      const read = await as('admin', '/api/settings/smtp');
+      assert(read.data.instance_url === 'https://models.example.org' && read.data.smtp_host === 'mail.example.org', `The saved address was not kept: ${JSON.stringify(read.data)}`);
+      assert((await as('admin', '/api/auth/me')).status === 200, 'Saving mail settings must not change the secret that signs logins');
+      assert((await as('admin', '/api/settings/smtp', { method: 'POST', body: { instance_url: 'ftp://x.example' } })).status === 400, 'A wrong web address should be refused');
+      assert((await as('admin', '/api/settings/smtp', { method: 'POST', body: { smtp_host: { a: 1 } } })).status === 400, 'A value that is not text should be refused');
+      await as('admin', '/api/settings/smtp', { method: 'POST', body: { instance_url: '' } });
+    });
+
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
       const benchy = made['Smart Benchy'];
       const tries = [
