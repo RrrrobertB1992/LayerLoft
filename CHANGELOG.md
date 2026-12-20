@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.7.1 (December 20, 2026): Browsers keep 3D model files instead of downloading them again
+
+- **Browsers keep 3D model files ([#197](https://github.com/RrrrobertB1992/LayerLoft/pull/197)):** the files LayerLoft serves for the 3D viewer and the model cards (`/store-files`, `/library-files`, `/uploads` and `/api/files/<id>/stream`) now come with a `Cache-Control: private` time: a day for files in the store (their folder is named after their content) and an hour for the rest. Opening a model again no longer downloads its file again, and after that time the browser only asks whether it changed (a short 304 answer). The access check for private collections still runs on that question, and `private` keeps a proxy in front of LayerLoft from storing the files. No database change.
+
 ### 4.7.0 (December 20, 2026): Logins end when the password changes; TRUST_PROXY for the login lock behind a reverse proxy
 
 - **New setting TRUST_PROXY, for the login lock behind a reverse proxy ([#194](https://github.com/RrrrobertB1992/LayerLoft/pull/194)):** behind nginx, Traefik, Caddy or Nginx Proxy Manager every visitor seemed to come from the proxy, so 5 wrong passwords from anyone locked everyone out, and Blocked IP Addresses listed only the proxy. Set `TRUST_PROXY=1` in `.env` (the number of proxies in front of LayerLoft; also `loopback`, `uniquelocal` or addresses) and the lock counts each visitor's own address. Unset, nothing changes. The Docker Compose file passes it on.
