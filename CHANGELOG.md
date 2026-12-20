@@ -6,8 +6,8 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.6.16 (December 20, 2026): A restore keeps you signed in, and a huge file inside a ZIP is refused
 
-- **A restore keeps you signed in (#PR):** restoring a backup brought back the backup's login secret, but LayerLoft kept using the old one until the next restart, when every login stopped working without a reason. LayerLoft now uses the restored secret at once, and the browser that restored gets a new login (when its account is in the backup).
-- **A huge file inside a ZIP is refused (#PR):** a small ZIP can claim to hold a file of many gigabytes ("ZIP bomb"). Opening or downloading a file from inside a ZIP now stops with a message when it is larger than 500 MB, the upload limit.
+- **A restore keeps you signed in ([#195](https://github.com/RrrrobertB1992/LayerLoft/pull/195)):** restoring a backup brought back the backup's login secret, but LayerLoft kept using the old one until the next restart, when every login stopped working without a reason. LayerLoft now uses the restored secret at once, and the browser that restored gets a new login (when its account is in the backup).
+- **A huge file inside a ZIP is refused ([#195](https://github.com/RrrrobertB1992/LayerLoft/pull/195)):** a small ZIP can claim to hold a file of many gigabytes ("ZIP bomb"). Opening or downloading a file from inside a ZIP now stops with a message when it is larger than 500 MB, the upload limit.
 
 ### 4.6.15 (December 20, 2026): Downloads with any file name, shares leave out server paths, descriptions, bulk counts
 
