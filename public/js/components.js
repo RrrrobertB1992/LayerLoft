@@ -3561,6 +3561,12 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
               ${config.smtp_has_pass ? `<div style="margin-top: 6px;">${this.secretReveal('smtp', 'password')}</div>` : ''}
             </div>
 
+            <div style="grid-column: 1 / -1">
+              <label for="instance-url-input" style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">LayerLoft web address</label>
+              <input type="url" id="instance-url-input" name="instance_url" value="${this.esc(config.instance_url || '')}" placeholder="https://layerloft.example.com" class="form-input" style="width: 100%">
+              <span style="font-size: 0.725rem; color: var(--text-muted); display: block; margin-top: 4px;">The address people open LayerLoft at. Links in password reset and invitation emails start with it. Without it, reset emails are only sent when LayerLoft is opened by an address on your own network (such as 192.168.1.20 or layerloft.local).</span>
+            </div>
+
             <div>
               <label style="font-weight: 600; font-size: 0.85rem; color: var(--text-primary); display: block; margin-bottom: 5px;">Sender Email (From)</label>
               <input type="text" name="smtp_from" value="${this.esc(config.smtp_from || '')}" placeholder="LayerLoft &lt;noreply@example.com&gt;" class="form-input" style="width: 100%">

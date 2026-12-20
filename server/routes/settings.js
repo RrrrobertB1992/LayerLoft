@@ -554,7 +554,7 @@ router.get('/system/duplicates', authenticate, async (req, res) => {
 // ─── SMTP SETTINGS ──────────────────────────────────────────────────────────
 router.get('/settings/smtp', authenticate, (req, res) => {
   if (!can(req.user, 'manageSettings')) return res.status(403).json({ error: 'Forbidden' });
-  const settings = all('SELECT * FROM system_settings WHERE key LIKE "smtp_%"');
+  const settings = all('SELECT * FROM system_settings WHERE key LIKE "smtp_%" OR key = "instance_url"');
   const config = {};
   settings.forEach(s => {
     if (s.key === 'smtp_pass') {
@@ -570,12 +570,24 @@ router.get('/settings/smtp', authenticate, (req, res) => {
 router.post('/settings/smtp', authenticate, (req, res) => {
   if (!can(req.user, 'manageSettings')) return res.status(403).json({ error: 'Forbidden' });
   try {
-    const config = req.body;
-    for (const [key, value] of Object.entries(config)) {
+    const config = req.body || {};
+    // Only the mail settings and the web address links in mails use. Any other key
+    // (the login secret, say) is never written from here.
+    const entries = Object.entries(config).filter(([key]) => key.startsWith('smtp_') || key === 'instance_url');
+    for (const [key, value] of entries) {
+      if (value !== null && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+        return res.status(400).json({ error: `The value of ${key} must be text` });
+      }
+    }
+    const cleanUrl = config.instance_url === undefined ? undefined : require('../utils/email').cleanInstanceUrl(config.instance_url);
+    if (cleanUrl === null) {
+      return res.status(400).json({ error: 'The web address must start with http:// or https://, with no user name, ? or # in it' });
+    }
+    for (const [key, value] of entries) {
       if (key === 'smtp_pass' && (value === '••••••••' || value === '')) {
         continue; // Keep existing stored password when mask is submitted
       }
-      run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, value]);
+      run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, key === 'instance_url' ? cleanUrl : String(value)]);
     }
     res.json({ success: true });
   } catch (e) {
