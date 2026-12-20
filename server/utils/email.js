@@ -1,3 +1,4 @@
+const net = require('net');
 const nodemailer = require('nodemailer');
 const { get, all } = require('../database');
 
@@ -49,12 +50,51 @@ function resolveBaseUrl(originOrReq) {
   return 'http://localhost:' + (process.env.PORT || 3000);
 }
 
+/**
+ * The cleaned-up web address saved in Settings > SMTP & Mail ("instance_url"), or ''
+ * for none: an http(s) address with no login, query or ending slash.
+ * Returns null for a value that is not an address.
+ */
+function cleanInstanceUrl(value) {
+  const raw = String(value === undefined || value === null ? '' : value).trim();
+  if (!raw) return '';
+  let u;
+  try { u = new URL(raw); } catch (e) { return null; }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password || u.search || u.hash) return null;
+  return (u.origin + u.pathname).replace(/\/+$/, '');
+}
+
+// A name that only this computer or its own network can reach: an address, "localhost",
+// a name with no dot, or one of the endings home networks use.
+function isLocalHostName(host) {
+  const name = String(host).replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+  if (!name) return false;
+  if (net.isIP(name) !== 0) return true;
+  return !name.includes('.') || /\.(local|lan|home|internal|localdomain|localhost|home\.arpa)$/.test(name);
+}
+
+/**
+ * The address for a link in a mail that anyone can ask for without logging in (a
+ * password reset). The Host header comes from whoever sends the request, so it is only
+ * used when it names this computer or its own network; otherwise the address saved
+ * in Settings is needed, or a forged Host could put a link to another site in the mail.
+ * Returns null when there is no safe address.
+ */
+function resolveTrustedBaseUrl(req) {
+  const configured = cleanInstanceUrl(get('SELECT value FROM system_settings WHERE key="instance_url"')?.value);
+  if (configured) return configured;
+  const host = req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host);
+  if (host && /^[a-zA-Z0-9.:\-_[\]]+$/.test(host) && isLocalHostName(host)) return resolveBaseUrl(req);
+  return null;
+}
+
 async function sendResetEmail(email, token, originOrReq) {
   const transporter = await getTransporter();
   if (!transporter) throw new Error('SMTP not configured');
   
   const from = get('SELECT value FROM system_settings WHERE key="smtp_from"')?.value || 'LayerLoft <noreply@layerloft.local>';
-  const baseUrl = resolveBaseUrl(originOrReq);
+  const baseUrl = resolveTrustedBaseUrl(originOrReq);
+  if (!baseUrl) throw new Error('No safe web address for the reset link: save LayerLoft\'s web address in Settings > SMTP & Mail');
   const cleanToken = encodeURIComponent(String(token).replace(/[^a-zA-Z0-9]/g, ''));
   const resetUrl = `${baseUrl}/#/reset-password?token=${cleanToken}`;
 
@@ -126,4 +166,4 @@ async function sendInviteEmail(email, token, originOrReq) {
   });
 }
 
-module.exports = { sendResetEmail, sendTestEmail, sendInviteEmail, resolveBaseUrl };
+module.exports = { sendResetEmail, sendTestEmail, sendInviteEmail, resolveBaseUrl, resolveTrustedBaseUrl, cleanInstanceUrl };
