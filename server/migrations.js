@@ -220,6 +220,16 @@ const MIGRATIONS = [
         )
       `);
     }
+  },
+  {
+    // Login tokens carry the account's token_version. Changing or resetting the password
+    // raises it, so every login and API key made before stops working. An older LayerLoft
+    // can't open a database that has this column filled in by a newer one.
+    version: 9,
+    name: 'user-token-version',
+    up(db) {
+      db.run('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+    }
   }
 ];
 

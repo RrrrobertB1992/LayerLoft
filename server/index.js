@@ -45,6 +45,20 @@ const aiRoutes = require('./routes/ai');
 
 const app = express();
 
+// Behind a reverse proxy every request seems to come from the proxy, so the login lock
+// (and Settings > Security > Blocked IP Addresses) would count everyone as one address.
+// TRUST_PROXY says how many proxies are in front of LayerLoft (1 for one), or names the
+// ones to trust (loopback, uniquelocal, or addresses). Unset, the proxy is not trusted.
+function trustProxySetting(raw) {
+  const value = String(raw === undefined ? '' : raw).trim();
+  if (!value || /^(false|no|off|0)$/i.test(value)) return false;
+  if (/^(true|yes|on)$/i.test(value)) return true;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value;
+}
+const TRUST_PROXY = trustProxySetting(process.env.TRUST_PROXY);
+if (TRUST_PROXY !== false) app.set('trust proxy', TRUST_PROXY);
+
 // The websocket origins of the saved printers (ws://host:port or wss://...),
 // for the Content-Security-Policy. Only plain origins are passed on.
 function printerSocketSources() {
@@ -260,6 +274,7 @@ app.use((err, req, res, next) => {
   const server = app.listen(PORT, '0.0.0.0', () => {
     logger.info('System', `LayerLoft running on http://0.0.0.0:${PORT}`);
     logger.info('System', `Model store: ${STORE_PATH}`);
+    if (TRUST_PROXY !== false) logger.info('System', `Trusting the reverse proxy in front of LayerLoft (TRUST_PROXY=${process.env.TRUST_PROXY}): addresses come from X-Forwarded-For.`);
     if (fs.existsSync(LIBRARY_PATH)) {
       logger.info('System', `Old library folder: ${LIBRARY_PATH}. Its models are only read, until "Copy into the store" copies them. LayerLoft never changes, moves or deletes files there.`);
     }

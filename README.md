@@ -436,7 +436,7 @@ When a new version changes the database, it upgrades the file in `data/` by itse
  
 - **100% Local & Self-Hosted:** Everything lives on your own storage in a lightweight SQLite database. No mandatory cloud accounts, no third-party trackers, no telemetry.
 - **Strict Path Confinement:** LayerLoft only writes to its own store, `data/uploads` and the database. It never changes, moves or deletes your own files: folders you import from and an old `LIBRARY_PATH` are only read. File reads stay inside the store, `data/uploads` and `LIBRARY_PATH` — no directory escaping.
-- **Brute-Force Protection:** Rate limiting on logins and sensitive actions. Malicious IPs are temporarily blocked and can be inspected or unblocked from admin settings.
+- **Brute-Force Protection:** Rate limiting on logins and sensitive actions. Malicious IPs are temporarily blocked and can be inspected or unblocked from admin settings. Behind a reverse proxy, set `TRUST_PROXY=1` (the number of proxies in front of LayerLoft) in `.env`, so the lock counts each visitor's own address and not the proxy's. Changing or resetting a password also signs out every other login and API key of that account.
 - **Outside services only when you turn them on:** AI tag suggestions and Add from link send nothing anywhere until an admin turns them on and saves a key or token. Keys and tokens stay on the server and are never sent to the browser or written to the logs.
 - **Session Tokens & Safe Queries:** Parameterized database queries and securely generated session secrets keep your vault private.
 

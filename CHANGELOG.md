@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.7.0 (December 20, 2026): Logins end when the password changes; TRUST_PROXY for the login lock behind a reverse proxy
+
+- **New setting TRUST_PROXY, for the login lock behind a reverse proxy (#PR):** behind nginx, Traefik, Caddy or Nginx Proxy Manager every visitor seemed to come from the proxy, so 5 wrong passwords from anyone locked everyone out, and Blocked IP Addresses listed only the proxy. Set `TRUST_PROXY=1` in `.env` (the number of proxies in front of LayerLoft; also `loopback`, `uniquelocal` or addresses) and the lock counts each visitor's own address. Unset, nothing changes. The Docker Compose file passes it on.
+- **Changing or resetting a password signs out every other login and API key of that account (#PR):** before, a stolen login or API key kept working for 30 days (a key for ever) after the owner changed their password. The browser that changed it stays signed in. API keys made before the change must be made again (Profile > API & Integrations), also the ones the MCP server uses. This needs a small automatic database migration (the users table gets a `token_version` column); an older LayerLoft can't open the database afterwards.
+
 ### 4.6.15 (December 20, 2026): Downloads with any file name, shares leave out server paths, descriptions, bulk counts
 
 - **Downloads work with any file name ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** the 3MF, model ZIP and archive-file downloads failed with an error for names outside Latin-1 (for example モデル), or saved the file with `%20` in its name. The name is now sent in a form every browser reads.

@@ -4456,6 +4456,29 @@ async function runSmartCollectionTests() {
       assert(zip.status === 200, `A collection with a non-Latin name should download (got ${zip.status})`);
     });
 
+    await check('Sessions: changing the password signs out every other login and API key, and keeps this one', async () => {
+      const name = 'sess_user';
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: name, email: `${name}@test.local`, password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register ${name} failed: ${reg.status}`);
+      const here = await loginSession(base, name, 'Password123!');
+      const other = await loginSession(base, name, 'Password123!');
+      const key = (await sessionFetch(base, here, '/api/auth/api-key', { method: 'POST' })).data.api_key;
+      const withKey = () => fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${key}` } }).then(r => r.status);
+      assert((await sessionFetch(base, other, '/api/auth/me')).status === 200 && (await withKey()) === 200, 'Both should work before the change');
+      const changed = await sessionFetch(base, here, '/api/auth/profile', { method: 'PUT', body: { password: 'Newpass456!' } });
+      assert(changed.status === 200, `Changing the password failed: ${changed.status}`);
+      assert((await sessionFetch(base, other, '/api/auth/me')).status === 401, 'The other login must stop working after a password change');
+      assert((await withKey()) === 401, 'An API key made before the change must stop working');
+      assert((await sessionFetch(base, here, '/api/auth/me')).status === 401, 'The old cookie of this browser is replaced');
+      const fresh = { cookie: (changed.headers.get('set-cookie') || '').split(';')[0], csrfToken: here.csrfToken };
+      assert(/pv_token=/.test(fresh.cookie) && (await sessionFetch(base, fresh, '/api/auth/me')).status === 200, 'This browser should get a new login that works');
+      const again = await loginSession(base, name, 'Newpass456!');
+      const key2 = (await sessionFetch(base, again, '/api/auth/api-key', { method: 'POST' })).data.api_key;
+      assert((await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${key2}` } })).status === 200, 'A new API key works');
+      const mcp = await fetch(`${base}/api/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) });
+      assert(mcp.status === 401, `The MCP server must refuse the old API key too (got ${mcp.status})`);
+    });
+
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
       const benchy = made['Smart Benchy'];
       const tries = [
@@ -8138,6 +8161,38 @@ async function runLoginLimitTests() {
   }
 }
 
+async function runTrustProxyTests() {
+  console.log('\n\x1b[1m[Reverse proxy] TRUST_PROXY makes the login lock count each visitor\'s own address\x1b[0m');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-trust-proxy-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  const server = await startTestServer({ dataDir, libDir, extraEnv: { TRUST_PROXY: '1' } });
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const base = server.baseUrl;
+    const reg = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'proxy_owner', email: 'proxy_owner@example.com', password: 'Password123!' }) });
+    assert([200, 201].includes(reg.status), `Registering the Owner failed: ${reg.status}`);
+    const loginFrom = (ip, password) => fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip }, body: JSON.stringify({ username: 'proxy_owner', password }) });
+
+    await check('Reverse proxy: with TRUST_PROXY=1, wrong passwords lock only the visitor\'s own address', async () => {
+      for (let i = 1; i <= 6; i++) await loginFrom('203.0.113.9', 'WrongPassword1');
+      assert((await loginFrom('203.0.113.9', 'Password123!')).status === 429, 'The visitor with the wrong passwords should be locked');
+      const other = await loginFrom('198.51.100.4', 'Password123!');
+      assert(other.status === 200, `Another visitor behind the same proxy should still log in, got ${other.status}`);
+      const owner = { cookie: (other.headers.get('set-cookie') || '').split(';')[0], csrfToken: (await other.json()).csrfToken };
+      const blocked = await sessionFetch(base, owner, '/api/system/blocked-ips');
+      assert(blocked.data.length === 1 && blocked.data[0].ip === '203.0.113.9', `Blocked IPs should list the visitor's address: ${JSON.stringify(blocked.data)}`);
+    });
+  } catch (e) {
+    fail('Reverse proxy: server tests', e);
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 (async () => {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
@@ -8151,6 +8206,7 @@ async function runLoginLimitTests() {
   await runResetToStockTests();
   await runSavedSecretTests();
   await runLoginLimitTests();
+  await runTrustProxyTests();
   await runPermissionTests();
   await runRoleEditorTests();
   await runE2ETests();
