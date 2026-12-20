@@ -100,6 +100,7 @@ router.get('/:id/stream', (req, res, next) => {
 
       res.status(404).json({ error: 'File data not found on disk' });
     } catch (e) {
+      if (e && e.code === 'ZIP_ENTRY_TOO_LARGE') return res.status(413).json({ error: e.message });
       console.error('Stream error:', e);
       res.status(500).json({ error: 'Failed to stream file' });
     }
@@ -219,7 +220,10 @@ router.get('/:id/download/:filename?', heavyLimiter, (req, res, next) => {
       if (!confined) return res.status(403).json({ error: 'Access denied' });
 
       res.download(confined, file.original_name);
-    } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to download' }); }
+    } catch (e) {
+      if (e && e.code === 'ZIP_ENTRY_TOO_LARGE') return res.status(413).json({ error: e.message });
+      console.error(e); res.status(500).json({ error: 'Failed to download' });
+    }
   };
 
   if (shareSlug) {

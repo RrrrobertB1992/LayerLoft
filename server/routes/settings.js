@@ -14,7 +14,8 @@ const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('..
 const { version: APP_VERSION } = require('../../package.json');
 
 const LIBRARY_SCAN_REMOVED = 'LayerLoft no longer scans or syncs a library folder: it keeps its models in its own store and never changes your own files. Use Upload, Import Folder or "Copy into the store" instead.';
-const { authenticate } = require('../middleware/auth');
+const { authenticate, getJwtSecret, forgetJwtSecret } = require('../middleware/auth');
+const jwt = require('jsonwebtoken');
 const { getSettingBool, hashFileStream, logEvent } = require('../utils/modelHelpers');
 const { getBlockedIPs, unblockIP, authLimiter, revealLimiter } = require('../middleware/rateLimit');
 const bcrypt = require('bcryptjs');
@@ -137,6 +138,22 @@ async function restoreAndAnswer(req, res, buffer, mode, what) {
     logger.info('Restore', `Admin "${req.user.username}" restored the database (${mode}) and ${response.uploadsRestored} uploads from ${what}`);
     // The schedule's settings are in the database, so read them again.
     setupScheduledBackups();
+    // The restored database has its own login secret. Use it from now on, and give the
+    // browser that restored a login signed with it (when its account is in the backup),
+    // so nobody is signed out later, at the next restart, without knowing why.
+    forgetJwtSecret();
+    if (req.cookies && req.cookies.pv_token) {
+      const account = get('SELECT * FROM users WHERE id = ? AND username = ?', [req.user.id, req.user.username]);
+      if (account) {
+        const token = jwt.sign({ id: account.id, role: account.role, csrfToken: req.user.csrfToken, tv: account.token_version || 0 }, getJwtSecret(), { expiresIn: '30d' });
+        res.cookie('pv_token', token, {
+          httpOnly: true,
+          secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+          sameSite: 'strict',
+          maxAge: 30 * 24 * 60 * 60 * 1000
+        });
+      }
+    }
     res.json(response);
   } catch (err) {
     if (err.status === 400) return res.status(400).json({ error: err.message });

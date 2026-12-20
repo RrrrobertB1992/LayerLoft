@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.18 (December 20, 2026): A restore keeps you signed in, and a huge file inside a ZIP is refused
+
+- **A restore keeps you signed in ([#195](https://github.com/RrrrobertB1992/LayerLoft/pull/195)):** restoring a backup brought back the backup's login secret, but LayerLoft kept using the old one until the next restart, when every login stopped working without a reason. LayerLoft now uses the restored secret at once, and the browser that restored gets a new login (when its account is in the backup).
+- **A huge file inside a ZIP is refused ([#195](https://github.com/RrrrobertB1992/LayerLoft/pull/195)):** a small ZIP can claim to hold a file of many gigabytes ("ZIP bomb"). Opening or downloading a file from inside a ZIP now stops with a message when it is larger than 500 MB, the upload limit.
+
 ### 4.6.17 (December 20, 2026): Files in the store and uploads follow the private collection rule
 
 - **Files in the store and uploads follow the private collection rule ([#193](https://github.com/RrrrobertB1992/LayerLoft/pull/193)):** the files and pictures LayerLoft serves straight from its folders (`/store-files`, `/library-files` and `/uploads`) were not checked, so anyone who knew a file's address could open it, also when its model is only in someone else's private collection, or after a share link had expired. They now follow the model page's rule, and a share link (`?share=`) opens the files of the model it shares. A file that belongs to no model is no longer served.
