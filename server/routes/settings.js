@@ -14,7 +14,8 @@ const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('..
 const { version: APP_VERSION } = require('../../package.json');
 
 const LIBRARY_SCAN_REMOVED = 'LayerLoft no longer scans or syncs a library folder: it keeps its models in its own store and never changes your own files. Use Upload, Import Folder or "Copy into the store" instead.';
-const { authenticate } = require('../middleware/auth');
+const { authenticate, getJwtSecret, forgetJwtSecret } = require('../middleware/auth');
+const jwt = require('jsonwebtoken');
 const { getSettingBool, hashFileStream, logEvent } = require('../utils/modelHelpers');
 const { getBlockedIPs, unblockIP, authLimiter, revealLimiter } = require('../middleware/rateLimit');
 const bcrypt = require('bcryptjs');
@@ -137,6 +138,22 @@ async function restoreAndAnswer(req, res, buffer, mode, what) {
     logger.info('Restore', `Admin "${req.user.username}" restored the database (${mode}) and ${response.uploadsRestored} uploads from ${what}`);
     // The schedule's settings are in the database, so read them again.
     setupScheduledBackups();
+    // The restored database has its own login secret. Use it from now on, and give the
+    // browser that restored a login signed with it (when its account is in the backup),
+    // so nobody is signed out later, at the next restart, without knowing why.
+    forgetJwtSecret();
+    if (req.cookies && req.cookies.pv_token) {
+      const account = get('SELECT * FROM users WHERE id = ? AND username = ?', [req.user.id, req.user.username]);
+      if (account) {
+        const token = jwt.sign({ id: account.id, role: account.role, csrfToken: req.user.csrfToken, tv: account.token_version || 0 }, getJwtSecret(), { expiresIn: '30d' });
+        res.cookie('pv_token', token, {
+          httpOnly: true,
+          secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+          sameSite: 'strict',
+          maxAge: 30 * 24 * 60 * 60 * 1000
+        });
+      }
+    }
     res.json(response);
   } catch (err) {
     if (err.status === 400) return res.status(400).json({ error: err.message });
@@ -554,7 +571,7 @@ router.get('/system/duplicates', authenticate, async (req, res) => {
 // ─── SMTP SETTINGS ──────────────────────────────────────────────────────────
 router.get('/settings/smtp', authenticate, (req, res) => {
   if (!can(req.user, 'manageSettings')) return res.status(403).json({ error: 'Forbidden' });
-  const settings = all('SELECT * FROM system_settings WHERE key LIKE "smtp_%"');
+  const settings = all('SELECT * FROM system_settings WHERE key LIKE "smtp_%" OR key = "instance_url"');
   const config = {};
   settings.forEach(s => {
     if (s.key === 'smtp_pass') {
@@ -570,12 +587,24 @@ router.get('/settings/smtp', authenticate, (req, res) => {
 router.post('/settings/smtp', authenticate, (req, res) => {
   if (!can(req.user, 'manageSettings')) return res.status(403).json({ error: 'Forbidden' });
   try {
-    const config = req.body;
-    for (const [key, value] of Object.entries(config)) {
+    const config = req.body || {};
+    // Only the mail settings and the web address links in mails use. Any other key
+    // (the login secret, say) is never written from here.
+    const entries = Object.entries(config).filter(([key]) => key.startsWith('smtp_') || key === 'instance_url');
+    for (const [key, value] of entries) {
+      if (value !== null && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+        return res.status(400).json({ error: `The value of ${key} must be text` });
+      }
+    }
+    const cleanUrl = config.instance_url === undefined ? undefined : require('../utils/email').cleanInstanceUrl(config.instance_url);
+    if (cleanUrl === null) {
+      return res.status(400).json({ error: 'The web address must start with http:// or https://, with no user name, ? or # in it' });
+    }
+    for (const [key, value] of entries) {
       if (key === 'smtp_pass' && (value === '••••••••' || value === '')) {
         continue; // Keep existing stored password when mask is submitted
       }
-      run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, value]);
+      run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, key === 'instance_url' ? cleanUrl : String(value)]);
     }
     res.json({ success: true });
   } catch (e) {

@@ -25,6 +25,7 @@ const serverLock = require('./utils/serverLock');
 const { setUploadsDir } = require('./middleware/upload');
 const { userFromToken } = require('./middleware/auth');
 const { apiLimiter } = require('./middleware/rateLimit');
+const { guardFiles } = require('./middleware/fileAccess');
 const { getSettingBool } = require('./utils/modelHelpers');
 
 // Background Services
@@ -192,17 +193,19 @@ app.use('/js/vendor/occt', express.static(path.join(__dirname, '..', 'node_modul
   }
 }));
 
-app.use('/uploads', express.static(UPLOADS_DIR));
+app.use('/uploads', guardFiles('uploads', UPLOADS_DIR), express.static(UPLOADS_DIR));
 // Models from the old library folder that are not in the store yet are read from
 // there (read-only).
 if (fs.existsSync(LIBRARY_PATH)) {
-  app.use('/library-files', express.static(LIBRARY_PATH));
+  app.use('/library-files', guardFiles('library', LIBRARY_PATH), express.static(LIBRARY_PATH));
 }
+// Each of these three is checked first (server/middleware/fileAccess.js): a file is served
+// only to an account that may open its model, or with that model's share link.
 // Files of models in the hash store. Dotfiles (the .staging folder) are never served.
-app.use('/store-files', express.static(STORE_PATH, { dotfiles: 'ignore', index: false }));
+app.use('/store-files', guardFiles('store', STORE_PATH), express.static(STORE_PATH, { dotfiles: 'ignore', index: false }));
 
-// Direct file access fallback for uploads
-app.get('/uploads/:filename', (req, res) => {
+// Direct file access fallback for uploads (same check as above)
+app.get('/uploads/:filename', guardFiles('uploads', UPLOADS_DIR), (req, res) => {
   const safeFilename = path.basename(req.params.filename);
   const filePath = path.join(UPLOADS_DIR, safeFilename);
   if (fs.existsSync(filePath)) {
