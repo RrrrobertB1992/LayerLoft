@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.16 (December 20, 2026): Files in the store and uploads follow the private collection rule
+
+- **Files in the store and uploads follow the private collection rule (#PR):** the files and pictures LayerLoft serves straight from its folders (`/store-files`, `/library-files` and `/uploads`) were not checked, so anyone who knew a file's address could open it, also when its model is only in someone else's private collection, or after a share link had expired. They now follow the model page's rule, and a share link (`?share=`) opens the files of the model it shares. A file that belongs to no model is no longer served.
+
 ### 4.6.15 (December 20, 2026): Downloads with any file name, shares leave out server paths, descriptions, bulk counts
 
 - **Downloads work with any file name ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** the 3MF, model ZIP and archive-file downloads failed with an error for names outside Latin-1 (for example モデル), or saved the file with `%20` in its name. The name is now sent in a form every browser reads.

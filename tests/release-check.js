@@ -4456,6 +4456,31 @@ async function runSmartCollectionTests() {
       assert(zip.status === 200, `A collection with a non-Latin name should download (got ${zip.status})`);
     });
 
+    await check('Files served straight from the store and uploads follow the model page\'s rule for private collections', async () => {
+      const secret = made['Alice Secret Vase'];
+      const shared = made['Alice Shared Vase'];
+      const urlOf = async id => (await as('alice', `/api/models/${id}`)).data.files[0].url;
+      const secretUrl = await urlOf(secret);
+      const sharedUrl = await urlOf(shared);
+      assert(secretUrl.startsWith('/store-files/'), `Expected a store address, got ${secretUrl}`);
+      const open = async (who, url) => (who ? as(who, url) : sessionFetch(base, null, url)).then(r => r.status);
+      for (const [who, expected] of [['alice', 200], ['admin', 200], ['bob', 403], [null, 403]]) {
+        assert((await open(who, secretUrl)) === expected, `${who || 'A guest'} should get ${expected} for a file of a model only in a private collection`);
+      }
+      for (const who of ['alice', 'bob', null]) {
+        assert((await open(who, sharedUrl)) === 200, `${who || 'A guest'} should open a file of a model that is in a public collection too`);
+      }
+      // A share link opens the files of the model it shares, and no other.
+      const share = await as('alice', '/api/shares', { method: 'POST', body: { model_id: secret } });
+      assert((await open(null, `${secretUrl}?share=${share.data.slug}`)) === 200, 'A share link should open the shared model\'s file');
+      assert((await open(null, `${secretUrl}?share=nosuchshare`)) === 403, 'A wrong share link should not open the file');
+      // A file that belongs to no model is not served, and nothing outside the folders is.
+      assert((await open('admin', '/store-files/zz/' + 'f'.repeat(64) + '/files/x.stl')) === 404, 'A path no model owns should be 404');
+      assert((await open('admin', '/uploads/1700000000000-0123456789abcdef.stl')) === 404, 'An upload no model owns should be 404');
+      const outside = await fetch(`${base}/store-files/%2e%2e/%2e%2e/%2e%2e/etc/passwd`);
+      assert(!(await outside.text()).includes('root:'), 'A path outside the store must not be served');
+    });
+
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
       const benchy = made['Smart Benchy'];
       const tries = [
