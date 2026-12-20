@@ -4,6 +4,12 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.13 (December 20, 2026): Fixes found in a bug review: private models, the login secret, collection downloads
+
+- **A model you can't open can't be put in your collection:** adding a model that is only in someone else's private collection to your own collection (from the collection or from the model page) used to make it open to you, or to everyone in a public collection. The model must now be one you may open.
+- **The login secret stays out of Settings:** an Admin could read the secret that signs logins from the Settings data and use it to sign in as the Owner. It is no longer sent or saved through Settings. Logins and API keys keep working.
+- **A collection with a non-Latin name downloads:** downloading the ZIP of a collection named, for example, モデル failed with an error.
+
 ### 4.6.12 (December 19, 2026): Model page and 3D viewer fit a phone
 
 - **Model page and 3D viewer fit a phone ([#183](https://github.com/RrrrobertB1992/LayerLoft/pull/183), part of [#175](https://github.com/RrrrobertB1992/LayerLoft/issues/175)):** on a phone, the path at the top of a model page (Library / category / model) wraps whole parts instead of squeezing each into a narrow column, and the empty space of about 260 px between the badges and the **Download**, **Share** and **Edit** buttons is gone (it was there on any screen below 1024 px). In the 3D Studio the size label is on one line, **Spin**, **Cover** and **Upright** show as icons only, and the view buttons, colors and **Grid** under the model wrap onto two rows instead of running off the right edge. **Full screen** now covers the top bar and the sidebar: before, while the pointer was on the viewer (always, on a computer) they stayed on top of it.
