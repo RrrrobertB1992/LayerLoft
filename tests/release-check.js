@@ -4380,6 +4380,34 @@ async function runSmartCollectionTests() {
       assert(bobOpen.status === 403, `Bob should not open the folder of Alice's private model, got ${bobOpen.status}`);
     });
 
+    await check('Collections: a model you may not open can\'t be put in your collection, the login secret stays out of Settings, and a collection with a non-Latin name downloads', async () => {
+      const secret = made['Alice Secret Vase'];
+      // Bob may not open Alice's secret vase. Adding it to his own collection must not change that.
+      const bobProject = await as('bob', '/api/projects', { method: 'POST', body: { name: 'Bob Private', visibility: 'private' } });
+      assert(bobProject.status === 201, `Bob's collection was not made: ${bobProject.status}`);
+      const add = await as('bob', `/api/projects/${bobProject.data.id}/models`, { method: 'POST', body: { model_id: secret } });
+      assert(add.status === 404, `Bob should not be able to add a model he can't open (got ${add.status})`);
+      const bulk = await as('bob', `/api/projects/${bobProject.data.id}/models/bulk`, { method: 'POST', body: { model_ids: [secret] } });
+      assert(bulk.status === 200, `Bulk add should answer (got ${bulk.status})`);
+      const byModel = await as('bob', `/api/models/${secret}/projects`, { method: 'PUT', body: { project_ids: [bobProject.data.id] } });
+      assert(byModel.status === 404, `Bob should not be able to add it from the model page (got ${byModel.status})`);
+      assert((await as('bob', `/api/models/${secret}`)).status === 403, 'Bob must still be refused the secret vase');
+
+      // The secret that signs logins is never sent to the page or written from it.
+      const settings = await as('admin', '/api/settings/system');
+      assert(settings.status === 200 && !('jwt_secret' in settings.data), 'Settings must not include jwt_secret');
+      await as('admin', '/api/settings/system', { method: 'POST', body: { jwt_secret: 'x'.repeat(40) } });
+      assert((await as('admin', '/api/auth/me')).status === 200, 'Settings must not change the secret that signs logins');
+      const again = await as('admin', '/api/settings/system');
+      assert(!('jwt_secret' in again.data), 'Settings must not include jwt_secret after a save');
+
+      // A collection with a name outside Latin-1 downloads (the header used to throw).
+      const kana = await as('admin', '/api/projects', { method: 'POST', body: { name: 'モデル' } });
+      assert((await as('admin', `/api/projects/${kana.data.id}/models`, { method: 'POST', body: { model_id: made['Alice Shared Vase'] } })).status === 200, 'Adding to the collection failed');
+      const zip = await as('admin', `/api/projects/${kana.data.id}/download`);
+      assert(zip.status === 200, `A collection with a non-Latin name should download (got ${zip.status})`);
+    });
+
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
       const benchy = made['Smart Benchy'];
       const tries = [

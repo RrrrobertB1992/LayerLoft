@@ -975,6 +975,12 @@ router.put('/:id/projects', authenticate, (req, res) => {
     };
     const current = all('SELECT project_id FROM project_models WHERE model_id=?', [modelId]).map(r => r.project_id);
     const wanted = new Set(project_ids.map(Number));
+    // Only a model this account may open can be put in a collection: otherwise a model
+    // only in someone else's private collection could be opened by adding it to your own.
+    const access = viewableModelCondition(req.user);
+    if (access && !get(`SELECT 1 AS ok FROM models m WHERE m.id = ? AND ${access.sql}`, [modelId, ...access.params])) {
+      return res.status(404).json({ error: 'Model not found' });
+    }
     // A smart collection's models come from its rules (#53), so a model isn't put in one by hand.
     const smartIds = [...wanted].filter(pid => !current.includes(pid) && get("SELECT 1 AS smart FROM projects WHERE id=? AND smart_rules IS NOT NULL AND smart_rules != ''", [pid]));
     if (smartIds.length) {

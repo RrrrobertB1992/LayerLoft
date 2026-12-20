@@ -367,7 +367,7 @@ router.post('/system/info-import', authenticate, infoUpload.single('info'), (req
 router.get('/settings/system', authenticate, (req, res) => {
   if (!can(req.user, 'manageSettings')) return res.status(403).json({ error: 'Forbidden' });
   // SMTP has its own route; the AI settings (with their API keys) have /api/ai/settings.
-  const settings = all("SELECT * FROM system_settings WHERE key NOT LIKE 'smtp_%' AND substr(key, 1, 3) <> 'ai_' AND substr(key, 1, 6) <> 'roles_'");
+  const settings = all("SELECT * FROM system_settings WHERE key NOT LIKE 'smtp_%' AND substr(key, 1, 3) <> 'ai_' AND substr(key, 1, 6) <> 'roles_' AND key <> 'jwt_secret'");
   const config = {};
   settings.forEach(s => {
     if (s.key === 'oidc_client_secret') {
@@ -409,7 +409,7 @@ router.post('/settings/system', authenticate, (req, res) => {
       }
       // The AI settings are checked and saved by /api/ai/settings only, and the
       // backup settings by /api/system/backups/settings.
-      if (key.startsWith('ai_') || key.startsWith('backup_') || key.startsWith('roles_')) continue;
+      if (key.startsWith('ai_') || key.startsWith('backup_') || key.startsWith('roles_') || key === 'jwt_secret') continue;
       run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, String(value)]);
     }
     
