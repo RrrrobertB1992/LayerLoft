@@ -4380,6 +4380,18 @@ async function runSmartCollectionTests() {
       assert(bobOpen.status === 403, `Bob should not open the folder of Alice's private model, got ${bobOpen.status}`);
     });
 
+    await check('Accounts: the reset-password answer is the same for any address, and wrong kinds of values are refused', async () => {
+      const ask = email => sessionFetch(base, null, '/api/auth/forgot-password', { method: 'POST', body: { email } });
+      const known = await ask('smart_alice@test.local');
+      const unknown = await ask('nobody-at-all@example.com');
+      assert(known.status === unknown.status, `An address with an account (${known.status}) and one without (${unknown.status}) must get the same status`);
+      assert(JSON.stringify(known.data) === JSON.stringify(unknown.data), 'An address with an account and one without must get the same answer');
+      const bad = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: { a: 1 }, password: 'Passw0rdA1', email: 'x@example.com' } });
+      assert(bad.status === 400, `A username that is not text should be refused with 400 (got ${bad.status})`);
+      const prof = await as('alice', '/api/auth/profile', { method: 'PUT', body: { email: ['a@b.c'] } });
+      assert(prof.status === 400, `An email that is not text should be refused with 400 (got ${prof.status})`);
+    });
+
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
       const benchy = made['Smart Benchy'];
       const tries = [
