@@ -6,9 +6,9 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.6.13 (December 20, 2026): Sign-in and account checks: reset answer, single sign-on, odd values
 
-- **The reset-password answer is the same for every address (#PR):** asking for a reset used to answer differently for an address with an account (and failed when mail was not set up) than for one without, so it showed who has an account. It now always answers the same, and a mail that can't be sent is only logged.
-- **Single sign-on checks the answer (#PR):** the sign-in answer must carry the nonce LayerLoft sent, and an email address the identity provider says it has not verified no longer links to an existing account.
-- **Wrong kinds of values are refused (#PR):** a registration or profile change with a username, email or password that is not text answers 400 instead of a server error.
+- **The reset-password answer is the same for every address ([#190](https://github.com/RrrrobertB1992/LayerLoft/pull/190)):** asking for a reset used to answer differently for an address with an account (and failed when mail was not set up) than for one without, so it showed who has an account. It now always answers the same, and a mail that can't be sent is only logged.
+- **Single sign-on checks the answer ([#190](https://github.com/RrrrobertB1992/LayerLoft/pull/190)):** the sign-in answer must carry the nonce LayerLoft sent, and an email address the identity provider says it has not verified no longer links to an existing account.
+- **Wrong kinds of values are refused ([#190](https://github.com/RrrrobertB1992/LayerLoft/pull/190)):** a registration or profile change with a username, email or password that is not text answers 400 instead of a server error.
 
 ### 4.6.12 (December 19, 2026): Model page and 3D viewer fit a phone
 
