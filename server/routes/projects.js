@@ -8,6 +8,7 @@ const { get, all, run } = require('../database');
 const { UPLOADS_DIR } = require('../config');
 const { authenticate, requirePermission } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
+const { viewableModelCondition } = require('../utils/modelFilters');
 const { getFileUrl, getThumbUrl, mtlFilesForObj, gltfFilesFor, PREVIEW_FILE_TYPES, upAxisOf } = require('../utils/modelHelpers');
 
 // The 3D file types a card can draw, as an SQL list: 'stl','3mf',...
@@ -358,11 +359,22 @@ router.post('/bulk-visibility', authenticate, (req, res) => {
   }
 });
 
+// A model may only be put in a collection by an account that may open it. Without
+// this, adding a model that is only in someone else's private collection to your own
+// collection would make it open to you (or to everyone, in a public one).
+function canSeeModelId(user, modelId) {
+  const c = viewableModelCondition(user);
+  if (!get('SELECT 1 AS ok FROM models WHERE id=?', [modelId])) return false;
+  if (!c) return true;
+  return !!get(`SELECT 1 AS ok FROM models m WHERE m.id = ? AND ${c.sql}`, [modelId, ...c.params]);
+}
+
 // ─── POST /api/projects/:id/models ────────────────────────────────────────────
 router.post('/:id/models', authenticate, (req, res) => {
   try {
     if (!editableProject(req, res)) return;
     const { model_id } = req.body;
+    if (!canSeeModelId(req.user, Number(model_id))) return res.status(404).json({ error: 'Model not found' });
     run('INSERT OR IGNORE INTO project_models (project_id, model_id) VALUES (?, ?)', [Number(req.params.id), Number(model_id)]);
     res.json({ success: true });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to add model to project' }); }
@@ -376,6 +388,7 @@ router.post('/:id/models/bulk', authenticate, (req, res) => {
     if (!Array.isArray(model_ids)) return res.status(400).json({ error: 'model_ids array required' });
     const projectId = Number(req.params.id);
     for (const mid of model_ids) {
+      if (!canSeeModelId(req.user, Number(mid))) continue;
       run('INSERT OR IGNORE INTO project_models (project_id, model_id) VALUES (?, ?)', [projectId, Number(mid)]);
     }
     res.json({ success: true, count: model_ids.length });
@@ -446,8 +459,9 @@ router.get('/:id/download', authenticate, heavyLimiter, (req, res) => {
 
     const zipBuffer = zip.toBuffer();
     const safeName = (project.name || 'collection').replace(/[/\\?%*:|"<>]/g, '_');
+    // res.attachment writes a header that also works for names outside Latin-1.
+    res.attachment(`${safeName}.zip`);
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${safeName}.zip"`);
     res.setHeader('Content-Length', zipBuffer.length);
     res.send(zipBuffer);
   } catch (e) {
