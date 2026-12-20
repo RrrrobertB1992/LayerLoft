@@ -13,6 +13,7 @@ router.post('/register', authLimiter, async (req, res) => {
   try {
     const { username, password, email, invite_token } = req.body;
     if (!username || !password || !email) return res.status(400).json({ error: 'Missing fields' });
+    if (typeof username !== 'string' || typeof password !== 'string' || typeof email !== 'string') return res.status(400).json({ error: 'Missing fields' });
     if (password.length < 8 || !/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
       return res.status(400).json({ error: 'Password must be at least 8 characters long and contain both letters and numbers' });
     }
@@ -126,6 +127,9 @@ router.get('/me', authenticate, (req, res) => {
 router.put('/profile', authenticate, async (req, res) => {
   try {
     const { username, email, password, preferred_slicer } = req.body;
+    for (const v of [username, email, password]) {
+      if (v !== undefined && v !== null && typeof v !== 'string') return res.status(400).json({ error: 'Username, email and password must be text' });
+    }
     const updates = [], params = [];
     if (username) { updates.push('username=?'); params.push(username); }
     if (email) { updates.push('email=?'); params.push(email); }
@@ -161,18 +165,26 @@ router.post('/api-key', authenticate, (req, res) => {
 });
 
 router.post('/forgot-password', authLimiter, async (req, res) => {
+  // The answer is the same whether or not the address belongs to an account (or the
+  // mail could be sent), so it can't be used to find out who has one.
+  const answer = { message: 'If that email exists, we sent a reset link' };
   try {
     const { email } = req.body;
-    const user = get('SELECT * FROM users WHERE email=?', [email]);
-    if (!user) return res.json({ message: 'If that email exists, we sent a reset link' });
-    
+    if (typeof email !== 'string' || !email.trim()) return res.json(answer);
+    const user = get('SELECT * FROM users WHERE email=? COLLATE NOCASE', [email.trim()]);
+    if (!user) return res.json(answer);
+
     const token = crypto.randomBytes(20).toString('hex');
     run("UPDATE users SET password_reset_token=?, password_reset_expires=datetime('now', '+1 hour') WHERE id=?", [token, user.id]);
-    
-    const { sendResetEmail } = require('../utils/email');
-    await sendResetEmail(email, token, req);
-    res.json({ message: 'Reset email sent' });
-  } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to send reset email' }); }
+
+    try {
+      const { sendResetEmail } = require('../utils/email');
+      await sendResetEmail(user.email, token, req);
+    } catch (mailErr) {
+      console.error('Reset email failed:', mailErr && mailErr.message);
+    }
+    res.json(answer);
+  } catch (e) { console.error(e); res.json(answer); }
 });
 
 router.post('/reset-password', authLimiter, async (req, res) => {
@@ -321,6 +333,13 @@ router.get('/oidc/callback', authLimiter, async (req, res) => {
     const tokenData = await tokenRes.json();
     const idClaims = oidc.parseJwtPayload(tokenData.id_token);
 
+    // The ID token must answer this login: the nonce LayerLoft sent comes back in it.
+    const cookieNonce = req.cookies.oidc_nonce;
+    if (idClaims.nonce !== undefined && (!cookieNonce || idClaims.nonce !== cookieNonce)) {
+      clearOidcCookies();
+      return res.redirect('/?error=sso_failed&message=' + encodeURIComponent('The sign-in answer does not match this login. Please try again.'));
+    }
+
     let userinfo = {};
     if (endpoints.userinfo_endpoint && tokenData.access_token) {
       try {
@@ -364,7 +383,12 @@ router.get('/oidc/callback', authLimiter, async (req, res) => {
 
     let user = get('SELECT * FROM users WHERE oidc_sub = ?', [sub]);
 
-    if (!user && email) {
+    // An address the identity provider says it has not verified must not link to an
+    // existing account: anyone could claim another person's address there.
+    const emailVerified = userinfo.email_verified !== undefined ? userinfo.email_verified : idClaims.email_verified;
+    const emailIsUnverified = emailVerified === false || emailVerified === 'false';
+
+    if (!user && email && !emailIsUnverified) {
       user = get('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [email]);
       if (user) {
         run('UPDATE users SET oidc_sub = ? WHERE id = ?', [sub, user.id]);
