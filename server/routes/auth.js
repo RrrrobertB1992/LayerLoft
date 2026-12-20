@@ -95,7 +95,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     }
     
     const csrfToken = crypto.randomBytes(32).toString('hex');
-    const token = jwt.sign({ id: user.id, role: user.role, csrfToken }, getJwtSecret(), { expiresIn: '30d' });
+    const token = jwt.sign({ id: user.id, role: user.role, csrfToken, tv: user.token_version || 0 }, getJwtSecret(), { expiresIn: '30d' });
     
     res.cookie('pv_token', token, { 
       httpOnly: true, 
@@ -131,6 +131,7 @@ router.put('/profile', authenticate, async (req, res) => {
       if (v !== undefined && v !== null && typeof v !== 'string') return res.status(400).json({ error: 'Username, email and password must be text' });
     }
     const updates = [], params = [];
+    let passwordChanged = false;
     if (username) { updates.push('username=?'); params.push(username); }
     if (email) { updates.push('email=?'); params.push(email); }
     if (preferred_slicer !== undefined) { updates.push('preferred_slicer=?'); params.push(preferred_slicer); }
@@ -140,10 +141,24 @@ router.put('/profile', authenticate, async (req, res) => {
       }
       const hash = await bcrypt.hash(password, 10);
       updates.push('password_hash=?'); params.push(hash);
+      // Every other login and API key of this account stops working.
+      updates.push('token_version=token_version+1');
+      passwordChanged = true;
     }
     if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
     params.push(req.user.id);
     run(`UPDATE users SET ${updates.join(',')} WHERE id=?`, params);
+    if (passwordChanged && req.cookies.pv_token) {
+      // This browser stays signed in: it gets a login for the new version.
+      const fresh = get('SELECT id, role, token_version FROM users WHERE id=?', [req.user.id]);
+      const token = jwt.sign({ id: fresh.id, role: fresh.role, csrfToken: req.user.csrfToken, tv: fresh.token_version }, getJwtSecret(), { expiresIn: '30d' });
+      res.cookie('pv_token', token, {
+        httpOnly: true,
+        secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+        sameSite: 'strict',
+        maxAge: 30 * 24 * 60 * 60 * 1000
+      });
+    }
     res.json({ success: true });
   } catch (e) { 
     if (e.message.includes('UNIQUE')) return res.status(400).json({ error: 'Username or Email taken' });
@@ -154,7 +169,7 @@ router.put('/profile', authenticate, async (req, res) => {
 router.post('/api-key', authenticate, (req, res) => {
   try {
     const token = jwt.sign(
-      { id: req.user.id, username: req.user.username, role: req.user.role },
+      { id: req.user.id, username: req.user.username, role: req.user.role, tv: req.user.token_version || 0 },
       getJwtSecret()
     );
     res.json({ api_key: token });
@@ -198,7 +213,7 @@ router.post('/reset-password', authLimiter, async (req, res) => {
     if (!user) return res.status(400).json({ error: 'Token invalid or expired' });
     
     const hash = await bcrypt.hash(password, 10);
-    run("UPDATE users SET password_hash=?, password_reset_token=NULL, password_reset_expires=NULL WHERE id=?", [hash, user.id]);
+    run("UPDATE users SET password_hash=?, password_reset_token=NULL, password_reset_expires=NULL, token_version=token_version+1 WHERE id=?", [hash, user.id]);
     res.json({ message: 'Password reset successful' });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to reset password' }); }
 });
@@ -427,7 +442,7 @@ router.get('/oidc/callback', authLimiter, async (req, res) => {
     clearOidcCookies();
 
     const csrfToken = crypto.randomBytes(32).toString('hex');
-    const token = jwt.sign({ id: user.id, role: user.role, csrfToken }, getJwtSecret(), { expiresIn: '30d' });
+    const token = jwt.sign({ id: user.id, role: user.role, csrfToken, tv: user.token_version || 0 }, getJwtSecret(), { expiresIn: '30d' });
 
     res.cookie('pv_token', token, {
       httpOnly: true,

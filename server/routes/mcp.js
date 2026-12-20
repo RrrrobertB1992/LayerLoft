@@ -37,8 +37,9 @@ function mcpLogin(req, res, next) {
     const csrf = req.headers['x-csrf-token'];
     if (!csrf || csrf !== decoded.csrfToken) return refuse(403, 'CSRF token missing or invalid');
   }
-  const user = decoded && decoded.id != null ? get('SELECT id, username, role FROM users WHERE id = ?', [decoded.id]) : null;
+  const user = decoded && decoded.id != null ? get('SELECT id, username, role, token_version FROM users WHERE id = ?', [decoded.id]) : null;
   if (!user) return refuse(401, 'The account of this API key no longer exists');
+  if ((decoded.tv || 0) !== (user.token_version || 0)) return refuse(401, 'This API key was made before the password changed. Make a new one in Profile > API & Integrations.');
   req.mcpUser = { id: user.id, username: user.username, role: user.role };
   next();
 }

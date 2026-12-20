@@ -55,9 +55,12 @@ function forgetJwtSecret() {
 function userFromToken(token) {
   const decoded = jwt.verify(token, getJwtSecret());
   if (!decoded || decoded.id == null) return null;
-  const account = get('SELECT id, username, role FROM users WHERE id = ?', [decoded.id]);
+  const account = get('SELECT id, username, role, token_version FROM users WHERE id = ?', [decoded.id]);
   if (!account) return null;
-  return { ...decoded, id: account.id, username: account.username, role: account.role };
+  // A login or API key made before the password was changed or reset (tv is missing in
+  // tokens made before this check existed, which count as version 0).
+  if ((decoded.tv || 0) !== (account.token_version || 0)) throw new Error('This login was made before the password changed');
+  return { ...decoded, id: account.id, username: account.username, role: account.role, token_version: account.token_version || 0 };
 }
 
 // The only changes an account with no permissions (a viewer) may make: its own
