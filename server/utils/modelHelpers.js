@@ -282,6 +282,18 @@ function hashFileStream(filePath) {
  * Safely extracts an AdmZip entry buffer, falling back to raw zlib inflate + central directory
  * CRC32 check when streaming ZIP64 data descriptors cause ADM-ZIP DESCRIPTOR_FAULTY (#77).
  */
+/**
+ * A Content-Disposition value that works for any file name: a plain ASCII name for old
+ * programs and the real name (UTF-8) in filename*. Put raw in the header, a name outside
+ * Latin-1 makes Node throw, and encodeURIComponent inside quotes saves "My%20Model.zip".
+ */
+function contentDisposition(type, name) {
+  const clean = String(name || 'file').replace(/[\r\n]/g, ' ');
+  const ascii = clean.replace(/[^\x20-\x7e]/g, '_').replace(/["\\%]/g, '_');
+  const utf8 = encodeURIComponent(clean).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+}
+
 function getZipEntryBuffer(entry) {
   try {
     return entry.getData();
@@ -308,6 +320,7 @@ function getZipEntryBuffer(entry) {
 }
 
 module.exports = {
+  contentDisposition,
   getZipEntryBuffer,
   getFileUrl,
   getThumbUrl,

@@ -4,6 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.13 (December 20, 2026): Downloads with any file name, shares leave out server paths, descriptions, bulk counts
+
+- **Downloads work with any file name (#PR):** the 3MF, model ZIP and archive-file downloads failed with an error for names outside Latin-1 (for example モデル), or saved the file with `%20` in its name. The name is now sent in a form every browser reads.
+- **A share link no longer shows the server's folders (#PR):** the shared model's page data included the paths of the files on the server.
+- **Descriptions show links, pictures and code correctly (#PR):** a link or picture address containing `&` was broken, and bold, headers and lists were applied inside code.
+- **Smaller fixes (#PR):** bulk update counts the models it really changed, a print logged with `successful: "false"` is saved as failed, a model list asks for at most 500 per page, and the archive-file viewer checks the file is inside the store like the downloads do.
+
 ### 4.6.12 (December 19, 2026): Model page and 3D viewer fit a phone
 
 - **Model page and 3D viewer fit a phone ([#183](https://github.com/RrrrobertB1992/LayerLoft/pull/183), part of [#175](https://github.com/RrrrobertB1992/LayerLoft/issues/175)):** on a phone, the path at the top of a model page (Library / category / model) wraps whole parts instead of squeezing each into a narrow column, and the empty space of about 260 px between the badges and the **Download**, **Share** and **Edit** buttons is gone (it was there on any screen below 1024 px). In the 3D Studio the size label is on one line, **Spin**, **Cover** and **Upright** show as icons only, and the view buttons, colors and **Grid** under the model wrap onto two rows instead of running off the right edge. **Full screen** now covers the top bar and the sidebar: before, while the pointer was on the viewer (always, on a computer) they stayed on top of it.

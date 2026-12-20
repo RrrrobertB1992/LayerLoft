@@ -608,6 +608,15 @@ async function runStaticAndUiChecks() {
     assert(/value="#8b5cf6"/.test(UI.colorPicker({ id: 'x', value: '"><script>' })), 'A color that is not a hex code falls back to the default');
   });
 
+  await check('Descriptions: & stays one & in links and pictures, code is left as typed, and unsafe links stay out', () => {
+    const html = UI.renderMarkdown('[a](https://x.example/?a=1&b=2)\n![p](https://x.example/p.png?a=1&b=2)\n```\n# keep **this**\n```\n`**too**` and **bold** [bad](javascript:alert(1)) <b>x</b>');
+    assert(html.includes('href="https://x.example/?a=1&amp;b=2"'), `A link with & is broken: ${html}`);
+    assert(html.includes('src="https://x.example/p.png?a=1&amp;b=2"'), `A picture with & is broken: ${html}`);
+    assert(html.includes('<pre><code># keep **this**</code></pre>'), `Code was changed: ${html}`);
+    assert(html.includes('<code>**too**</code>') && html.includes('<strong>bold</strong>'), `Inline code or bold is wrong: ${html}`);
+    assert(!/href="javascript/i.test(html) && html.includes('&lt;b&gt;x&lt;/b&gt;'), `Unsafe link or HTML got through: ${html}`);
+  });
+
   await check('Every UI.* template that app.js and components.js call exists on UI', () => {
     const missing = new Set();
     const re = /\bUI\.([a-zA-Z0-9_]+)\s*\(/g;
@@ -4378,6 +4387,33 @@ async function runSmartCollectionTests() {
       assert((await as('alice', '/api/browse?path=' + encodeURIComponent(adminHit.path))).status === 200, 'Alice should open her model\'s folder');
       const bobOpen = await as('bob', '/api/browse?path=' + encodeURIComponent(adminHit.path));
       assert(bobOpen.status === 403, `Bob should not open the folder of Alice's private model, got ${bobOpen.status}`);
+    });
+
+    await check('Downloads and shares: non-Latin names download, a share leaves out server paths, bulk update counts what it changed, odd print and limit values are handled', async () => {
+      const shared = made['Alice Shared Vase'];
+      const fileId = (await as('alice', `/api/models/${shared}`)).data.files[0].id;
+      const rename = await as('admin', `/api/models/${shared}`, { method: 'PUT', body: { name: 'Vase モデル' } });
+      assert(rename.status === 200, `Renaming failed: ${rename.status}`);
+      const zip = await as('admin', `/api/models/${shared}/download`);
+      assert(zip.status === 200, `A model with a non-Latin name should download (got ${zip.status})`);
+      const stl3mf = await as('admin', `/api/files/${fileId}/3mf`);
+      assert(stl3mf.status === 200 || stl3mf.status === 415, `The 3MF route should answer without an error (got ${stl3mf.status})`);
+
+      const share = await as('alice', '/api/shares', { method: 'POST', body: { model_id: shared } });
+      assert(share.status === 200, `Making a share failed: ${share.status}`);
+      const page = await sessionFetch(base, null, `/api/shares/${share.data.slug}`);
+      assert(page.status === 200 && !('library_path' in page.data), 'A share must not show the model\'s server folder');
+      assert(page.data.files.length && page.data.files.every(f => !('library_path' in f) && f.url), 'A share\'s files must have a link and no server path');
+
+      // Bob may change only his own models: the count says how many really changed.
+      const bobModel = await makeModel('bob', 'Bob Count Model', ['x']);
+      const bulk = await as('bob', '/api/models/bulk-update', { method: 'POST', body: { ids: [bobModel, shared], add_tags: ['counted'] } });
+      assert(bulk.status === 200 && bulk.data.count === 1, `Bulk update should count the 1 model Bob may change (got ${JSON.stringify(bulk.data)})`);
+
+      const print = await as('admin', `/api/models/${shared}/prints`, { method: 'POST', body: { successful: 'false' } });
+      assert(print.status === 201 && print.data.successful === 0, `successful "false" should be saved as failed (got ${JSON.stringify(print.data)})`);
+      const list = await as('admin', '/api/models?limit=-1');
+      assert(list.status === 200 && list.data.limit >= 1 && list.data.limit <= 500, `A limit of -1 should be clamped (got ${list.data.limit})`);
     });
 
     await check('Smart collections: models cannot be added to or removed from a smart collection by hand', async () => {
