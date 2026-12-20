@@ -6,10 +6,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.6.13 (December 20, 2026): Downloads with any file name, shares leave out server paths, descriptions, bulk counts
 
-- **Downloads work with any file name (#PR):** the 3MF, model ZIP and archive-file downloads failed with an error for names outside Latin-1 (for example モデル), or saved the file with `%20` in its name. The name is now sent in a form every browser reads.
-- **A share link no longer shows the server's folders (#PR):** the shared model's page data included the paths of the files on the server.
-- **Descriptions show links, pictures and code correctly (#PR):** a link or picture address containing `&` was broken, and bold, headers and lists were applied inside code.
-- **Smaller fixes (#PR):** bulk update counts the models it really changed, a print logged with `successful: "false"` is saved as failed, a model list asks for at most 500 per page, and the archive-file viewer checks the file is inside the store like the downloads do.
+- **Downloads work with any file name ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** the 3MF, model ZIP and archive-file downloads failed with an error for names outside Latin-1 (for example モデル), or saved the file with `%20` in its name. The name is now sent in a form every browser reads.
+- **A share link no longer shows the server's folders ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** the shared model's page data included the paths of the files on the server.
+- **Descriptions show links, pictures and code correctly ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** a link or picture address containing `&` was broken, and bold, headers and lists were applied inside code.
+- **Smaller fixes ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** bulk update counts the models it really changed, a print logged with `successful: "false"` is saved as failed, a model list asks for at most 500 per page, and the archive-file viewer checks the file is inside the store like the downloads do.
 
 ### 4.6.12 (December 19, 2026): Model page and 3D viewer fit a phone
 
