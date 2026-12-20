@@ -4221,17 +4221,19 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
   renderMarkdown(text) {
     if (!text) return '';
     let escaped = String(text)
+      .replace(/\u0000/g, '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
-    // Fenced code blocks
-    escaped = escaped.replace(/```([\s\S]*?)```/g, (m, code) => `<pre><code>${code.trim()}</code></pre>`);
-    
-    // Inline code
-    escaped = escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
+    // Code is set aside first, so the formatting below (bold, headers, lists, line
+    // breaks) never changes what is inside it, and put back at the end.
+    const codeParts = [];
+    const keepCode = html => `\u0000${codeParts.push(html) - 1}\u0000`;
+    escaped = escaped.replace(/```([\s\S]*?)```/g, (m, code) => keepCode(`<pre><code>${code.trim()}</code></pre>`));
+    escaped = escaped.replace(/`([^`]+)`/g, (m, code) => keepCode(`<code>${code}</code>`));
 
     // Headers
     escaped = escaped.replace(/^#### (.*$)/gim, '<h4>$1</h4>');
@@ -4255,14 +4257,15 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
     escaped = escaped.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (m, alt, src) => {
       const cleanSrc = this.safeUrl(src);
       if (!cleanSrc) return '';
-      return `<img src="${this.escapeHtml(cleanSrc)}" alt="${this.escapeHtml(alt)}" loading="lazy">`;
+      // The text was escaped above already, so its & is &amp; here: not escaped twice.
+      return `<img src="${cleanSrc}" alt="${alt}" loading="lazy">`;
     });
 
     // Links: enforce safe protocol on href
     escaped = escaped.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, label, href) => {
       const cleanHref = this.safeUrl(href);
       if (!cleanHref) return label;
-      return `<a href="${this.escapeHtml(cleanHref)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      return `<a href="${cleanHref}" target="_blank" rel="noopener noreferrer">${label}</a>`;
     });
 
     // Lists
@@ -4271,6 +4274,7 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
 
     // Newlines to BR
     escaped = escaped.replace(/\n/gim, '<br>');
+    escaped = escaped.replace(/\u0000(\d+)\u0000/g, (m, i) => codeParts[Number(i)]);
 
     return `<div class="markdown-body">${escaped}</div>`;
   },

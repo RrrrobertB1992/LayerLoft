@@ -10,7 +10,7 @@ const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate, requirePermission, canEditModel, canDeleteModel } = require('../middleware/auth');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny, safeUrl } = require('../middleware/security');
-const { getFileUrl, getThumbUrl, mtlFilesForObj, gltfFilesFor, PREVIEW_FILE_TYPES, upAxisOf, sizeOf, clearSnapshotThumbnail, SNAPSHOT_RE, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
+const { contentDisposition, getFileUrl, getThumbUrl, mtlFilesForObj, gltfFilesFor, PREVIEW_FILE_TYPES, upAxisOf, sizeOf, clearSnapshotThumbnail, SNAPSHOT_RE, deleteModelInternal, getZipEntryBuffer, getSettingBool, removeOwnUpload } = require('../utils/modelHelpers');
 const { SIZED_TYPES: BED_CHECK_TYPES } = require('../../public/js/bed-check.js');
 // AI tag suggestions for new uploads (#60): only kept for the model page, never applied.
 const aiSuggestions = require('../utils/aiSuggestions');
@@ -64,7 +64,7 @@ router.get('/', (req, res) => {
     // Space the models found take on disk. A file inside a ZIP is already counted in the ZIP.
     const whereFound = conds.length ? ' WHERE ' + conds.join(' AND ') : '';
     const totalSizeObj = get(`SELECT COALESCE(SUM(f.file_size),0) as total_bytes FROM files f WHERE COALESCE(f.is_archive_entry,0)=0 AND f.model_id IN (SELECT m.id FROM models m${whereFound})`, params);
-    const parsedLimit = Number(limit) || 24;
+    const parsedLimit = Math.min(500, Math.max(1, Math.floor(Number(limit)) || 24));
     const parsedPage = Math.max(1, Number(page) || 1);
     const totalPages = Math.ceil(totalItems / parsedLimit);
     const offset = (parsedPage - 1) * parsedLimit;
@@ -324,7 +324,7 @@ router.get('/:id/download', (req, res) => {
     const zipBuffer = zip.toBuffer();
     const safeName = (model.name || 'model').replace(/[/\\?%*:|"<>]/g, '_');
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeName)}.zip"`);
+    res.setHeader('Content-Disposition', contentDisposition('attachment', `${safeName}.zip`));
     res.setHeader('Content-Length', zipBuffer.length);
     res.send(zipBuffer);
   } catch (e) {
@@ -627,9 +627,11 @@ router.post('/bulk-update', authenticate, (req, res) => {
     const { ids, category_id, tags, add_tags, remove_tags } = req.body;
     if (!Array.isArray(ids)) return res.status(400).json({ error: 'IDs array required' });
     
+    const updated = [];
     for (const id of ids) {
       const model = get('SELECT user_id FROM models WHERE id=?', [id]);
       if (!model || !canEditModel(req.user, model)) continue;
+      updated.push(id);
       
       if (category_id !== undefined) {
         run("UPDATE models SET category_id=?, updated_at=datetime('now') WHERE id=?", [category_id || null, id]);
@@ -681,8 +683,8 @@ router.post('/bulk-update', authenticate, (req, res) => {
         }
       }
     }
-    require('../utils/store').syncMetaForModels(ids);
-    res.json({ success: true, count: ids.length });
+    require('../utils/store').syncMetaForModels(updated);
+    res.json({ success: true, count: updated.length });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed bulk update' }); }
 });
 
@@ -1018,7 +1020,7 @@ router.post('/:id/prints', authenticate, (req, res) => {
     const { material_id, successful = true, notes = '', printed_at } = req.body;
     const date = printed_at || new Date().toISOString();
     const r = run('INSERT INTO print_history (model_id,material_id,successful,notes,printed_at) VALUES (?,?,?,?,?)',
-      [id, material_id||null, successful?1:0, notes, date]);
+      [id, material_id||null, (successful === false || successful === 'false' || successful === 0 || successful === '0') ? 0 : 1, notes, date]);
     run("UPDATE models SET updated_at=datetime('now') WHERE id=?", [id]);
     res.status(201).json(get('SELECT ph.*,mat.name as material_name FROM print_history ph LEFT JOIN materials mat ON ph.material_id=mat.id WHERE ph.id=?', [r.lastId]));
   } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to add print' }); }

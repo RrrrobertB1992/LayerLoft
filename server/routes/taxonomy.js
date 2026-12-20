@@ -207,16 +207,19 @@ router.get('/shares/:slug', (req, res) => {
     if (!share) return res.status(404).json({ error: 'Share not found or expired' });
     
     const model = get('SELECT m.*,c.name as category_name,c.color as category_color FROM models m LEFT JOIN categories c ON m.category_id=c.id WHERE m.id=?', [share.model_id]);
+    if (!model) return res.status(404).json({ error: 'Share not found or expired' });
+    // The server's folder paths stay on the server.
+    delete model.library_path;
     model.share_slug = req.params.slug;
     const shared = url => url + (url.includes('?') ? '&' : '?') + 'share=' + encodeURIComponent(req.params.slug);
-    model.files = all('SELECT * FROM files WHERE model_id=? ORDER BY uploaded_at DESC', [model.id]).map(f => ({
+    model.files = all('SELECT * FROM files WHERE model_id=? ORDER BY uploaded_at DESC', [model.id]).map(row => { const { library_path, ...f } = row; return {
       ...f,
-      url: shared(getFileUrl(f)),
+      url: shared(getFileUrl(row)),
       // The viewer shows an OBJ's .mtl colors and a file's saved up axis here too.
       ...(f.file_type === 'obj' ? { mtl_files: mtlFilesForObj(f.id).map(m => ({ ...m, url: shared(m.url) })) } : {}),
       ...(f.file_type === 'gltf' ? { gltf_files: gltfFilesFor(f.id).map(m => ({ ...m, url: shared(m.url) })) } : {}),
       up_axis: upAxisOf(f)
-    }));
+    }; });
     res.json(model);
   } catch (e) {
     console.error(e);

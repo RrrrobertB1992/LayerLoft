@@ -4,6 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.15 (December 20, 2026): Downloads with any file name, shares leave out server paths, descriptions, bulk counts
+
+- **Downloads work with any file name ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** the 3MF, model ZIP and archive-file downloads failed with an error for names outside Latin-1 (for example モデル), or saved the file with `%20` in its name. The name is now sent in a form every browser reads.
+- **A share link no longer shows the server's folders ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** the shared model's page data included the paths of the files on the server.
+- **Descriptions show links, pictures and code correctly ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** a link or picture address containing `&` was broken, and bold, headers and lists were applied inside code.
+- **Smaller fixes ([#191](https://github.com/RrrrobertB1992/LayerLoft/pull/191)):** bulk update counts the models it really changed, a print logged with `successful: "false"` is saved as failed, a model list asks for at most 500 per page, and the archive-file viewer checks the file is inside the store like the downloads do.
+
 ### 4.6.14 (December 20, 2026): Sign-in and account checks: reset answer, single sign-on, odd values
 
 - **The reset-password answer is the same for every address ([#190](https://github.com/RrrrobertB1992/LayerLoft/pull/190)):** asking for a reset used to answer differently for an address with an account (and failed when mail was not set up) than for one without, so it showed who has an account. It now always answers the same, and a mail that can't be sent is only logged.

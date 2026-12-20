@@ -11,7 +11,7 @@ const { authenticate, requirePermission, canEditModel } = require('../middleware
 const { heavyLimiter } = require('../middleware/rateLimit');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny } = require('../middleware/security');
-const { getSettingBool, getZipEntryBuffer, removeOwnUpload, upAxisOf, clearSnapshotThumbnail, getFileUrl, gltfFilesFor, PREVIEW_FILE_TYPES } = require('../utils/modelHelpers');
+const { contentDisposition, getSettingBool, getZipEntryBuffer, removeOwnUpload, upAxisOf, clearSnapshotThumbnail, getFileUrl, gltfFilesFor, PREVIEW_FILE_TYPES } = require('../utils/modelHelpers');
 const BedCheck = require('../../public/js/bed-check.js');
 const { viewableModelCondition } = require('../utils/modelFilters');
 
@@ -47,10 +47,11 @@ router.get('/:id/stream', (req, res, next) => {
 
       if (file.is_archive_entry && file.library_path && file.library_path.includes('::')) {
         const [zipPath, entryPath] = file.library_path.split('::');
-        if (!fs.existsSync(zipPath)) return res.status(404).json({ error: 'Archive file not found' });
+        const confinedZip = confineToAny([LIBRARY_PATH, STORE_PATH], zipPath);
+        if (!confinedZip || !fs.existsSync(confinedZip)) return res.status(404).json({ error: 'Archive file not found' });
 
         const AdmZip = require('adm-zip');
-        const zip = new AdmZip(zipPath);
+        const zip = new AdmZip(confinedZip);
         const entry = zip.getEntry(entryPath);
         if (!entry) return res.status(404).json({ error: 'File not found in archive' });
 
@@ -81,7 +82,7 @@ router.get('/:id/stream', (req, res, next) => {
         const contentType = mimeMap[ext] || 'application/octet-stream';
 
         res.setHeader('Content-Type', contentType);
-        res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(file.filename)}"`);
+        res.setHeader('Content-Disposition', contentDisposition('inline', file.filename));
         return res.send(getZipEntryBuffer(entry));
       }
 
@@ -205,7 +206,7 @@ router.get('/:id/download/:filename?', heavyLimiter, (req, res, next) => {
         if (!entry) return res.status(404).json({ error: 'File not found in archive' });
         const data = getZipEntryBuffer(entry);
         res.setHeader('Content-Type', 'application/octet-stream');
-        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(file.filename)}"`);
+        res.setHeader('Content-Disposition', contentDisposition('attachment', file.filename));
         return res.send(data);
       }
 
@@ -270,7 +271,7 @@ router.get('/:id/3mf/:filename?', heavyLimiter, (req, res) => {
         rawBuffer = getZipEntryBuffer(entry);
         res.setHeader('Content-Type', 'model/3mf');
         if (file.file_type === '3mf') {
-          res.setHeader('Content-Disposition', `attachment; filename="${name}.3mf"`);
+          res.setHeader('Content-Disposition', contentDisposition('attachment', `${name}.3mf`));
           return res.send(rawBuffer);
         }
       } else {
@@ -295,7 +296,7 @@ router.get('/:id/3mf/:filename?', heavyLimiter, (req, res) => {
       if (!mesh.tris.length) return res.status(422).json({ error: 'No triangles found in STL' });
 
       const buffer = meshTo3mf(mesh);
-      res.setHeader('Content-Disposition', `attachment; filename="${name}.3mf"`);
+      res.setHeader('Content-Disposition', contentDisposition('attachment', `${name}.3mf`));
       res.setHeader('Content-Length', buffer.length);
       res.send(buffer);
     } catch (e) { console.error(e); res.status(500).json({ error: 'Failed to build 3MF' }); }
