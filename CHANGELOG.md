@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.6.17 (December 20, 2026): Files in the store and uploads follow the private collection rule
+
+- **Files in the store and uploads follow the private collection rule ([#193](https://github.com/RrrrobertB1992/LayerLoft/pull/193)):** the files and pictures LayerLoft serves straight from its folders (`/store-files`, `/library-files` and `/uploads`) were not checked, so anyone who knew a file's address could open it, also when its model is only in someone else's private collection, or after a share link had expired. They now follow the model page's rule, and a share link (`?share=`) opens the files of the model it shares. A file that belongs to no model is no longer served.
+
 ### 4.6.16 (December 20, 2026): Reset links can't be pointed at another site; web address setting
 
 - **Reset links can't be pointed at another site ([#192](https://github.com/RrrrobertB1992/LayerLoft/pull/192)):** the link in a password reset email was built from the `Host` header of the request, which anyone can forge, so a reset requested for someone else's address could carry a link to another site. The link now starts with the new **LayerLoft web address** (Settings > SMTP & Mail), or, when none is saved, with the address in the request only if it names your own network (an IP address, `localhost`, a name with no dot, or one ending in `.local` or `.lan`). Behind a public name, save the web address, or reset emails are not sent (the server log says why).
