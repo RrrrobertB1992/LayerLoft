@@ -379,8 +379,10 @@ async function suggestForModel(modelId, { auto = false, opts = {} } = {}) {
     const image = readPicture(model);
     // A model that already has a description keeps it: one is only asked for when it has none.
     const wantDescription = !String(model.description || '').trim();
+    // The file names often say more than the model's name does ("Brutus the Buckeye.3mf").
+    const fileNames = all('SELECT original_name FROM files WHERE model_id = ? AND (is_archive_entry IS NULL OR is_archive_entry = 0) ORDER BY id LIMIT 20', [id]).map(r => r.original_name).filter(Boolean);
     const request = {
-      prompt: ai.buildPrompt({ name: model.name, description: model.description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image), wantDescription }),
+      prompt: ai.buildPrompt({ name: model.name, description: model.description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image), wantDescription, fileNames }),
       image
     };
     try {

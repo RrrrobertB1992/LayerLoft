@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.10.2 (December 21, 2026): AI suggestions on a model's page also see the file names
+
+- **The AI also gets the file names on a model's page ([#205](https://github.com/RrrrobertB1992/LayerLoft/pull/205)):** the New Model dialog already sent the file names with the picture, but **Suggest** on an existing model's page only sent the model's name, so the same model could get a worse description than a fresh upload (a name like "Brutus the Buckeye" often sits in the file name). It now sends up to 20 file names (not files inside archives) there too.
+
 ### 4.10.1 (December 21, 2026): New Model dialog: files first with pictures, and Suggest with AI
 
 - **A redesigned New Model dialog ([#204](https://github.com/RrrrobertB1992/LayerLoft/pull/204)):** the files are now at the top, above the Name, and each picked file has a small picture, made in your browser before anything is uploaded: the picture itself for an image, the preview the slicer saved inside a 3MF, G-code or BGCODE file, and a drawing of the model for STL, OBJ, STEP, AMF, GLB and PLY files (one at a time, skipped above 80 MB; a 3MF is read for its preview up to 150 MB). A kind of file with no picture shows its type. Click a picture to choose the one the AI looks at (the first one by default).
