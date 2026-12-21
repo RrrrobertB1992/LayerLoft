@@ -75,7 +75,7 @@ function buildPrompt({ name = '', description = '', existingTags = [], existingC
     hasPicture ? 'Look at the picture of the model and read its name and description.' : 'Read the name and description of the model (there is no picture).',
     `Name: ${String(name || '').slice(0, 200)}`,
     `Description: ${desc || '(none)'}`,
-    `Suggest 3 to ${MAX_TAGS} short tags (one to three words each) that say what the model is and what it is for.`,
+    `Suggest 3 to ${MAX_TAGS} short tags (one to three words each). Start with the subject: name what it shows or is (for example the animal, character, object or vehicle: "cat", "dragon", "phone stand"). Keep the subject general: "cat", not "calico cat" or "tabby kitten"; leave out breed, colour and other fine detail. Then add what kind of print it is or what it is for (for example "figurine", "desk organizer", "cosplay"). Skip vague tags such as "toy", "model", "3d print" or "multicolor" unless nothing more specific fits.`,
     tagList ? `Use tags from this list of existing tags whenever they fit, written exactly as they are here: ${tagList}. Add a new tag only when none of them fits.` : 'There are no tags in the library yet, so suggest new ones.',
     catList ? `Also pick one category, preferably one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : 'Also suggest one short category name.',
     'Answer with JSON only, nothing else, in this form: {"tags": ["tag one", "tag two"], "category": "Category"}'

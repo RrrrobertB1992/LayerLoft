@@ -7046,6 +7046,7 @@ async function runAiTests() {
     assert(ai.matchExisting({ tags: [], category: 'Tools' }, { existingCategories: ['Tools'], modelCategory: 'tools' }).category === null, 'The category the model already has should not be suggested');
     const prompt = ai.buildPrompt({ name: 'Cable Clip', description: 'Holds cables', existingTags: ['gridfinity'], existingCategories: ['Tools'], hasPicture: true });
     assert(prompt.includes('Cable Clip') && prompt.includes('gridfinity') && prompt.includes('Tools') && /JSON only/.test(prompt), 'The prompt should hold the name, the existing tags and categories, and ask for JSON only');
+    assert(prompt.includes('Start with the subject') && prompt.includes('not "calico cat"') && prompt.includes('Skip vague tags'), 'The prompt should ask for the general subject first, not a fine detail, and skip vague tags');
   });
 
   const deadPort = await closedPort();
