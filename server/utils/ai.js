@@ -394,7 +394,7 @@ async function listModels(cfg, opts = {}) {
       }
     } else if (cfg.id === 'groq') {
       r = await getJson(`${endpoints.groq}/models`, { Authorization: `Bearer ${cfg.apiKey}` }, signal);
-      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id, ...(/llama-4|vision|scout|maverick/i.test(m.id) ? { vision: true } : /gpt-oss|llama-3|llama3|qwen|kimi|deepseek|compound|mixtral|gemma|allam/i.test(m.id) ? { vision: false } : {}) }));
+      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id, ...(/llama-4|vision|scout|maverick/i.test(m.id) ? { vision: true } : /gpt-oss|llama-3|llama3|mixtral|allam/i.test(m.id) ? { vision: false } : {}) }));
     } else {
       // OpenRouter: the list is public; a key is sent when there is one.
       r = await getJson(`${endpoints.openrouter}/models`, cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}, signal);
