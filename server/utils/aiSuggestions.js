@@ -56,7 +56,9 @@ function readSettings() {
     if (info.needsKey) p.apiKey = setting(`ai_${id}_api_key`) || '';
     return p;
   });
-  return { suggestNewUploads: isTrue(setting('ai_suggest_new_uploads')), providers };
+  const prompts = {};
+  for (const part of ai.PROMPT_PARTS) prompts[part] = setting(`ai_prompt_${part}`) || '';
+  return { suggestNewUploads: isTrue(setting('ai_suggest_new_uploads')), providers, prompts };
 }
 
 /**
@@ -74,6 +76,9 @@ function publicSettings(s = readSettings()) {
   return {
     suggest_new_uploads: s.suggestNewUploads,
     available: s.providers.some(p => p.enabled),
+    // For each part of the question: the admin's own text ('' while the built-in one is used) and the built-in one.
+    prompts: Object.fromEntries(ai.PROMPT_PARTS.map(part => [part, { value: (s.prompts || {})[part] || '', default: ai.PROMPT_DEFAULTS[part] }])),
+    prompt_limit: ai.MAX_PROMPT_PART,
     order: s.providers.map(p => p.id),
     providers: s.providers.map(p => {
       const out = { id: p.id, label: p.label, enabled: p.enabled, model: p.model, text_model: p.textModel || '', needs_key: ai.providerInfo(p.id).needsKey, default_model: ai.providerInfo(p.id).defaultModel };
@@ -85,6 +90,27 @@ function publicSettings(s = readSettings()) {
       return out;
     })
   };
+}
+
+/**
+ * The question as it will be asked, for an admin to read, with the prompt texts of their form
+ * (or the saved ones) and a made-up model. The library's own tags and categories are
+ * added when a real question is sent.
+ */
+function previewPrompt(prompts) {
+  const saved = readSettings();
+  const rules = { ...saved.prompts, ...(prompts !== undefined ? checkPrompts(prompts) : {}) };
+  return ai.buildPrompt({
+    name: 'Example model',
+    description: '',
+    fileNames: ['example.stl'],
+    existingTags: ['(your tags)'],
+    existingCategories: ['(your categories)'],
+    hasPicture: true,
+    wantDescription: true,
+    wantName: true,
+    rules
+  });
 }
 
 function badRequest(message) {
@@ -146,6 +172,24 @@ function checkProvider(id, p) {
   return out;
 }
 
+/**
+ * Checks the prompt texts an admin sent: { tags, category, description, name, extra }, each a
+ * text of at most MAX_PROMPT_PART characters. Text that is empty or the same as the built-in
+ * one means "use the built-in one" (null). Returns { part: text|null } for the parts sent.
+ */
+function checkPrompts(prompts) {
+  if (!prompts || typeof prompts !== 'object' || Array.isArray(prompts)) throw badRequest('prompts must be an object');
+  const out = {};
+  for (const [part, raw] of Object.entries(prompts)) {
+    if (!ai.PROMPT_PARTS.includes(part)) throw badRequest(`Unknown part of the question: ${part}`);
+    if (raw !== null && typeof raw !== 'string') throw badRequest(`The text for "${part}" must be text`);
+    const text = String(raw || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, ' ').trim();
+    if (text.length > ai.MAX_PROMPT_PART) throw badRequest(`The text for "${part}" is too long (${ai.MAX_PROMPT_PART} characters at most).`);
+    out[part] = !text || text === ai.PROMPT_DEFAULTS[part] ? null : text;
+  }
+  return out;
+}
+
 function checkProviders(providers = {}) {
   if (!providers || typeof providers !== 'object' || Array.isArray(providers)) throw badRequest('providers must be an object');
   return Object.entries(providers).map(([id, p]) => [id, checkProvider(id, p)]);
@@ -162,6 +206,9 @@ function saveSettings(patch = {}) {
     writes.push(['ai_suggest_new_uploads', patch.suggest_new_uploads === true || patch.suggest_new_uploads === 'true' ? 'true' : 'false']);
   }
   if (patch.order !== undefined) writes.push(['ai_provider_order', JSON.stringify(checkOrder(patch.order))]);
+  if (patch.prompts !== undefined) {
+    for (const [part, text] of Object.entries(checkPrompts(patch.prompts))) writes.push([`ai_prompt_${part}`, text]);
+  }
   for (const [id, c] of checkProviders(patch.providers || {})) {
     if (c.enabled !== undefined) writes.push([`ai_${id}_enabled`, c.enabled ? 'true' : 'false']);
     if (c.model !== undefined) writes.push([`ai_${id}_model`, c.model || null]);
@@ -209,8 +256,9 @@ async function testSettings(patch = {}, { only = null, mode = 'picture', opts = 
   if (mode !== 'text') {
     try { image = { mime: 'image/png', base64: fs.readFileSync(TEST_PICTURE).toString('base64') }; } catch (e) { image = null; }
   }
+  const rules = { ...saved.prompts, ...(patch.prompts !== undefined ? checkPrompts(patch.prompts) : {}) };
   const request = {
-    prompt: ai.buildPrompt({ name: 'Test cube', description: 'A test from the LayerLoft settings.' + (image ? ' The picture is the LayerLoft logo.' : ''), hasPicture: Boolean(image) }),
+    prompt: ai.buildPrompt({ name: 'Test cube', description: 'A test from the LayerLoft settings.' + (image ? ' The picture is the LayerLoft logo.' : ''), hasPicture: Boolean(image), rules }),
     image
   };
   const started = Date.now();
@@ -382,7 +430,7 @@ async function suggestForModel(modelId, { auto = false, opts = {} } = {}) {
     // The file names often say more than the model's name does ("Brutus the Buckeye.3mf").
     const fileNames = all('SELECT original_name FROM files WHERE model_id = ? AND (is_archive_entry IS NULL OR is_archive_entry = 0) ORDER BY id LIMIT 20', [id]).map(r => r.original_name).filter(Boolean);
     const request = {
-      prompt: ai.buildPrompt({ name: model.name, description: model.description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image), wantDescription, fileNames }),
+      prompt: ai.buildPrompt({ name: model.name, description: model.description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image), wantDescription, fileNames, rules: s.prompts }),
       image
     };
     try {
@@ -435,7 +483,7 @@ async function suggestDraft({ name = '', description = '', fileNames = [], pictu
   };
   const wantDescription = !String(description || '').trim();
   const request = {
-    prompt: ai.buildPrompt({ name, description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image), wantDescription, wantName: true, fileNames }),
+    prompt: ai.buildPrompt({ name, description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image), wantDescription, wantName: true, fileNames, rules: s.prompts }),
     image
   };
   try {
@@ -447,6 +495,8 @@ async function suggestDraft({ name = '', description = '', fileNames = [], pictu
       tags: matched.tags,
       category: matched.category,
       provider: r.label,
+      // Providers tried before the one that answered, and why each failed.
+      skipped: r.failures.length ? ai.redact(ai.failureMessage(r.failures), savedKeys(s)) : '',
       used_picture: Boolean(image)
     };
   } catch (err) {
@@ -525,6 +575,7 @@ module.exports = {
   publicSettings,
   saveSettings,
   testSettings,
+  previewPrompt,
   modelsFor,
   keyHint,
   isAvailable,

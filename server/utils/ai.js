@@ -66,8 +66,27 @@ function redact(text, secrets = []) {
   return out.replace(/([?&](?:key|api_key|apikey)=)[^&\s"']+/gi, '$1[key hidden]');
 }
 
-/** The question asked: tags only (existing ones first) and one category. */
-function buildPrompt({ name = '', description = '', existingTags = [], existingCategories = [], hasPicture = false, wantDescription = false, wantName = false, fileNames = [] } = {}) {
+// The parts of the question an admin can change in Settings > AI. The lists of the library's own
+// tags and categories and the line that says how to answer (JSON) are not parts: they stay as
+// they are, because the answer is read from that form.
+const PROMPT_PARTS = ['tags', 'category', 'description', 'name', 'extra'];
+const MAX_PROMPT_PART = 1500;
+const PROMPT_DEFAULTS = {
+  tags: `Suggest 3 to ${MAX_TAGS} short tags (one to three words each). Start with the subject, kept general ("cat", not "calico cat"; "dragon", "phone stand"), then what kind of print it is or what it is for ("figurine", "desk organizer", "cosplay"). Skip vague tags such as "toy", "model", "3d print" or "multicolor" unless nothing fits better.`,
+  category: 'Also pick one category.',
+  description: 'Also write two plain sentences: what the model is, then its most distinctive visible details (colours, clothing, markings, pose, expression, parts). Be specific to this model, not generic ("a great display piece"), and say nothing about uses unless the name or description does. Describe only what the picture, name and description show: do not invent a size, material, print settings or designer. No markdown, title or list.',
+  name: 'Also suggest a short name (two to five words, like a model on a 3D printing site). Keep the current name only if it is already specific; the file names may hint at it.',
+  extra: ''
+};
+
+/** One part of the question: the admin's text when there is some, else the built-in one. */
+function promptPart(rules, part) {
+  const custom = rules && typeof rules[part] === 'string' ? rules[part].replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, MAX_PROMPT_PART) : '';
+  return custom || PROMPT_DEFAULTS[part];
+}
+
+/** The question asked: tags (existing ones first), a category and, when wanted, a description and a name. */
+function buildPrompt({ name = '', description = '', existingTags = [], existingCategories = [], hasPicture = false, wantDescription = false, wantName = false, fileNames = [], rules = {} } = {}) {
   const desc = String(description || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
   const tagList = existingTags.slice(0, 300).join(', ');
   const catList = existingCategories.slice(0, 100).join(', ');
@@ -77,11 +96,13 @@ function buildPrompt({ name = '', description = '', existingTags = [], existingC
     `Name: ${String(name || '').slice(0, 200)}`,
     `Description: ${desc || '(none)'}`,
     fileNames.length ? `Files: ${fileNames.slice(0, 20).map(f => String(f).slice(0, 120)).join(', ')}` : '',
-    `Suggest 3 to ${MAX_TAGS} short tags (one to three words each). Start with the subject: name what it shows or is (for example the animal, character, object or vehicle: "cat", "dragon", "phone stand"). Keep the subject general: "cat", not "calico cat" or "tabby kitten"; leave out breed, colour and other fine detail. Then add what kind of print it is or what it is for (for example "figurine", "desk organizer", "cosplay"). Skip vague tags such as "toy", "model", "3d print" or "multicolor" unless nothing more specific fits.`,
+    'If this is clearly something from a known film, game, show, comic or book, use its specific name there in the name, the tags (plus the franchise) and the description: "facehugger egg", not "alien egg". Only when you are confident; otherwise do not guess a franchise.',
+    promptPart(rules, 'tags'),
     tagList ? `Use tags from this list of existing tags whenever they fit, written exactly as they are here: ${tagList}. Add a new tag only when none of them fits.` : 'There are no tags in the library yet, so suggest new ones.',
-    catList ? `Also pick one category, preferably one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : 'Also suggest one short category name.',
-    wantDescription ? 'Also write a description of two plain sentences. Say what the model is, then give its most distinctive visible details: colours, clothing, accessories, markings, pose, expression, parts. Be specific to this model. Do not write generic filler such as "can be printed as a decorative figurine or toy" or "a great display piece"; leave out what it could be used for unless the name or description says. Describe only what the picture, name and description show: do not invent a size, material, print settings, a designer or other facts you cannot see. No markdown, no title, no list.' : '',
-    wantName ? 'Also suggest a short name for the model (two to five words, in the style of a model on a 3D printing site). Use the name it already has when that is good; the file names may hint at it.' : '',
+    catList ? `${promptPart(rules, 'category')} Prefer one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : `${promptPart(rules, 'category')} There are no categories yet, so suggest one short category name.`,
+    wantDescription ? promptPart(rules, 'description') : '',
+    wantName ? promptPart(rules, 'name') : '',
+    promptPart(rules, 'extra') ? `More instructions from the owner of this library: ${promptPart(rules, 'extra')}` : '',
     'Answer with JSON only, nothing else, in this form: ' + `{"tags": ["tag one", "tag two"], "category": "Category"${wantDescription ? ', "description": "One or two sentences."' : ''}${wantName ? ', "name": "Short Name"' : ''}}`
   ].filter(Boolean).join('\n');
 }
@@ -121,6 +142,15 @@ function parseAnswer(text) {
   let obj = null;
   if (start !== -1 && end > start) {
     try { obj = JSON.parse(raw.slice(start, end + 1)); } catch (e) { obj = null; }
+  }
+  if (!obj || typeof obj !== 'object') {
+    // An answer cut off before its closing brace still has its tags: they come first.
+    const cut = raw.match(/"tags"\s*:\s*\[([^\]]*)\]/);
+    if (cut) {
+      try { obj = { tags: JSON.parse(`[${cut[1]}]`) }; } catch (e) { obj = null; }
+      const cat = raw.match(/"category"\s*:\s*"([^"]*)"/);
+      if (obj && cat) obj.category = cat[1];
+    }
   }
   if (!obj || typeof obj !== 'object') return { tags: [], category: null, description: null, name: null };
   let tags = obj.tags;
@@ -274,7 +304,9 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
     return postJson(`${endpoints[cfg.id]}/chat/completions`, { Authorization: `Bearer ${cfg.apiKey}` }, {
       model: cfg.model,
       temperature: 0.2,
-      max_tokens: 400,
+      max_tokens: 900,
+      // gpt-oss thinks before it answers; a low effort leaves room for the answer itself.
+      ...(cfg.id === 'groq' && /gpt-oss/i.test(cfg.model) ? { reasoning_effort: 'low' } : {}),
       messages: [{ role: 'user', content }]
     }, signal);
   };
@@ -283,7 +315,9 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
   if (!r.ok) return { status: r.status, text: r.text };
   const j = JSON.parse(r.text);
   const choice = j && j.choices && j.choices[0];
-  return { answer: choice && choice.message ? choice.message.content : '' };
+  const msg = choice && choice.message;
+  const why = [choice && choice.finish_reason ? `stopped: ${choice.finish_reason}` : '', msg && msg.refusal ? `refused: ${String(msg.refusal).slice(0, 80)}` : '', msg && !msg.content && (msg.reasoning || msg.reasoning_content) ? 'it only wrote its reasoning' : ''].filter(Boolean).join(', ');
+  return { answer: msg ? msg.content : '', why };
 }
 
 // ─── The models a provider offers ───────────────────────────────────────────
@@ -360,7 +394,7 @@ async function listModels(cfg, opts = {}) {
       }
     } else if (cfg.id === 'groq') {
       r = await getJson(`${endpoints.groq}/models`, { Authorization: `Bearer ${cfg.apiKey}` }, signal);
-      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id, ...(/llama-4|vision|scout|maverick/i.test(m.id) ? { vision: true } : {}) }));
+      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id, ...(/llama-4|vision|scout|maverick/i.test(m.id) ? { vision: true } : /gpt-oss|llama-3|llama3|mixtral|allam/i.test(m.id) ? { vision: false } : {}) }));
     } else {
       // OpenRouter: the list is public; a key is sent when there is one.
       r = await getJson(`${endpoints.openrouter}/models`, cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}, signal);
@@ -410,7 +444,10 @@ async function tryProvider(cfgIn, request, opts = {}) {
     const result = await askProvider(cfg, request, { endpoints: opts.endpoints || ENDPOINTS, signal: AbortSignal.timeout(timeoutMs) });
     if (result.status) return { ok: false, reason: redact(httpReason(cfg.id, result.status, result.text, cfg), secrets) };
     const parsed = parseAnswer(result.answer);
-    if (!parsed.tags.length) return { ok: false, reason: 'the answer had no tags' };
+    if (!parsed.tags.length) {
+      const began = String(result.answer || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      return { ok: false, reason: redact(`the answer had no tags${began ? ` (it began: "${began}")` : ` (it was empty${result.why ? `; ${result.why}` : ''})`}`, secrets) };
+    }
     return { ok: true, tags: parsed.tags, category: parsed.category, description: parsed.description, name: parsed.name };
   } catch (err) {
     if (err instanceof AiError) return { ok: false, reason: redact(err.message, secrets) };
@@ -453,6 +490,9 @@ module.exports = {
   MAX_TAGS,
   AiError,
   providerInfo,
+  PROMPT_PARTS,
+  PROMPT_DEFAULTS,
+  MAX_PROMPT_PART,
   isFreeOpenRouterModel,
   httpReason,
   cleanDescription,

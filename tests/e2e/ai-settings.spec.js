@@ -243,3 +243,34 @@ test('Settings > AI: Gemini models are grouped by how much free use they usually
   await expect(page.locator('#ai-gemini-text-model')).toHaveValue('gemma-text-only');
   expectNoBrowserErrors(page);
 });
+
+test('Settings > AI: the question can be edited, previewed, saved and reset', async ({ page }) => {
+  await page.goto('/#/settings?tab=ai');
+  try {
+    await page.locator('#ai-prompt-settings summary').click();
+    const tags = page.locator('#ai-prompt-tags');
+    await expect(tags).toHaveValue(/Start with the subject/);
+    await tags.fill('Only pick MYSHAPE tags.');
+    await page.locator('#ai-prompt-extra').fill('Write in Swedish.');
+    await page.locator('#ai-prompt-preview-btn').click();
+    await expect(page.locator('#ai-prompt-preview')).toContainText('Only pick MYSHAPE tags.');
+    await expect(page.locator('#ai-prompt-preview')).toContainText('Write in Swedish.');
+    await page.locator('#ai-save-btn').click();
+    await expect(toasts(page)).toContainText('AI settings saved');
+    let saved = await api(page, 'GET', '/api/ai/settings');
+    expect(saved.body.prompts.tags.value).toBe('Only pick MYSHAPE tags.');
+    await page.locator('#ai-prompt-settings summary').click();
+    await expect(page.locator('#ai-prompt-tags')).toHaveValue('Only pick MYSHAPE tags.');
+    await page.locator('#ai-prompt-tags-reset').click();
+    await page.locator('#ai-prompt-extra-reset').click();
+    await expect(page.locator('#ai-prompt-tags')).toHaveValue(/Start with the subject/);
+    await page.locator('#ai-save-btn').click();
+    await expect(toasts(page)).toContainText('AI settings saved');
+    saved = await api(page, 'GET', '/api/ai/settings');
+    expect(saved.body.prompts.tags.value).toBe('');
+    expect(saved.body.prompts.extra.value).toBe('');
+  } finally {
+    await api(page, 'PUT', '/api/ai/settings', { prompts: { tags: '', extra: '' } });
+  }
+  expectNoBrowserErrors(page);
+});

@@ -7098,16 +7098,23 @@ async function runAiTests() {
     // Descriptions (issue: AI descriptions): asked for only when wanted, and cleaned like tags.
     assert(!ai.buildPrompt({ name: 'A', hasPicture: true }).includes('"description"'), 'A model that has a description is not asked for one');
     const askDesc = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true });
-    assert(askDesc.includes('"description"') && askDesc.includes('do not invent') && askDesc.includes('distinctive visible details') && askDesc.includes('generic filler'), 'The prompt should ask for a specific description, rule out generic filler, and say not to invent facts');
+    assert(askDesc.includes('"description"') && askDesc.includes('do not invent') && askDesc.includes('distinctive visible details') && askDesc.includes('not generic'), 'The prompt should ask for a specific description, rule out generic filler, and say not to invent facts');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"A **grey** cat, curled up.\\n\\nGood for shelves."}').description === 'A grey cat, curled up. Good for shelves.', 'Markdown and line breaks are taken out of a description');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"<script>x</script>"}').description === null, 'A description with markup is left out');
     assert(ai.parseAnswer('{"tags":["cat"]}').description === null, 'No description in the answer');
+    const cutOff = ai.parseAnswer('Here you go: {"tags": ["egg", "alien"], "category": "Props", "description": "An egg that is open at');
+    assert(cutOff.tags.join(',') === 'egg,alien' && cutOff.category === 'Props', `An answer cut off after its tags should still give them: ${JSON.stringify(cutOff)}`);
+    const custom = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true, wantName: true, rules: { tags: 'MYTAGRULE', category: 'MYCATRULE', description: 'MYDESCRULE', name: 'MYNAMERULE', extra: 'Write in Swedish.' } });
+    assert(['MYTAGRULE', 'MYCATRULE', 'MYDESCRULE', 'MYNAMERULE', 'More instructions from the owner of this library: Write in Swedish.'].every(t => custom.includes(t)) && !custom.includes('Start with the subject') && custom.includes('JSON only'), 'Custom prompt texts replace the built-in ones, and the answer format stays');
+    const memorable = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true, wantName: true });
+    assert((memorable.match(/known film, game, show, comic or book/g) || []).length === 1 && memorable.includes('"facehugger egg", not "alien egg"') && memorable.indexOf('known film') < memorable.indexOf('Suggest 3 to'), 'The question asks once, before the tags, to use the specific name of something memorable, and only when confident');
+    assert(ai.buildPrompt({ name: 'A', hasPicture: true, rules: { tags: '   ', extra: '' } }).includes('Start with the subject'), 'Empty prompt texts use the built-in ones');
     const longDesc = ai.parseAnswer(JSON.stringify({ tags: ['cat'], description: 'A cat sits here. '.repeat(80) })).description;
     assert(longDesc.length <= 601 && longDesc.endsWith('.'), `A long description is cut at a sentence: ${longDesc.length}`);
   });
 
   const deadPort = await closedPort();
-  const mock = await startMockAi(({ url, body }) => {
+  const mock = await startMockAi(({ url, body, headers }) => {
     const model = body && body.model;
     if (url === '/api/chat') {
       if (model === 'missing') return { status: 404, json: { error: `model "${model}" not found, try pulling it first` } };
@@ -7122,6 +7129,7 @@ async function runAiTests() {
       return { status: 401, json: { error: { message: `Invalid API Key ${body && body.model} gsk_SECRET_GROQ_KEY_123` } } };
     }
     if (url === '/openrouter/chat/completions') {
+      if (model === 'empty/model:free') return { status: 200, json: { choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '', reasoning: 'thinking…' } }] } };
       // A model that cannot read pictures refuses the list form of "content".
       if (model === 'text-only/model:free' && Array.isArray(body.messages[0].content)) return { status: 400, json: { error: { message: 'messages[0].content must be a string' } } };
       return openAiAnswer({ tags: ['openrouter tag', 'second'], category: 'Home' });
@@ -7137,6 +7145,7 @@ async function runAiTests() {
       { name: 'models/gemini-2.5-flash-image', supportedGenerationMethods: ['generateContent'] },
       { name: 'models/gemini-2.5-flash-preview-tts', supportedGenerationMethods: ['generateContent'] },
       { name: 'models/gemma-3-27b-it', displayName: 'Gemma 3 27B', inputTokenLimit: 131072, supportedGenerationMethods: ['generateContent'] }] } };
+    if (url === '/groq/models' && headers.authorization === 'Bearer gsk_GOOD_LIST_KEY') return { status: 200, json: { data: [{ id: 'openai/gpt-oss-20b' }, { id: 'meta-llama/llama-4-scout-17b-16e-instruct' }] } };
     if (url === '/groq/models') return { status: 401, json: { error: { message: 'Invalid API Key gsk_SECRET_GROQ_KEY_123' } } };
     if (url === '/openrouter/models') return { status: 200, json: { data: [
       { id: 'google/gemma-3-27b-it:free', architecture: { input_modalities: ['text', 'image'] } },
@@ -7160,6 +7169,8 @@ async function runAiTests() {
       const or = await ai.listModels({ id: 'openrouter' }, { endpoints });
       assert(or.ok && or.models.length === 2 && or.models.every(m => m.id.endsWith(':free')), `OpenRouter should list only :free models: ${JSON.stringify(or)}`);
       assert(or.models.find(m => m.id === 'google/gemma-3-27b-it:free').vision === true && or.models.find(m => m.id.startsWith('meta-llama')).vision === false, 'OpenRouter says which models take pictures');
+      const groqOk = await ai.listModels({ id: 'groq', apiKey: 'gsk_GOOD_LIST_KEY' }, { endpoints });
+      assert(groqOk.ok && groqOk.models.find(m => m.id === 'openai/gpt-oss-20b').vision === false && groqOk.models.find(m => m.id.includes('scout')).vision === true, `Groq should mark gpt-oss as text only and Scout as seeing pictures: ${JSON.stringify(groqOk)}`);
       const groq = await ai.listModels({ id: 'groq', apiKey: 'gsk_SECRET_GROQ_KEY_123' }, { endpoints });
       assert(!groq.ok && groq.reason === 'the API key was refused (HTTP 401: Invalid API Key [key hidden])' && !JSON.stringify(groq).includes('gsk_SECRET'), `A refused key should be reported plainly: ${JSON.stringify(groq)}`);
       assert((await ai.listModels({ id: 'gemini' }, { endpoints })).reason === 'no API key', 'A provider that needs a key says so when there is none');
@@ -7248,6 +7259,12 @@ async function runAiTests() {
       assert(or.body.messages[0].content.some(c => c.type === 'image_url' && c.image_url.url.startsWith('data:image/png;base64,')), 'OpenRouter should get the picture');
     });
 
+    await check('AI: an empty answer says why it was empty', async () => {
+      let err = null;
+      try { await ai.suggestWith([{ id: 'openrouter', enabled: true, model: 'empty/model:free', apiKey: 'sk-or-x' }], request, { endpoints }); } catch (e) { err = e; }
+      assert(err && err.message.includes('the answer had no tags (it was empty; stopped: length, it only wrote its reasoning)'), `Expected the reason for the empty answer: ${err && err.message}`);
+    });
+
     await check('AI: a model that is not installed, a non-free OpenRouter model, a missing key and a slow answer each give a clear reason', async () => {
       mock.requests.length = 0;
       let err = null;
@@ -7332,6 +7349,25 @@ async function runAiTests() {
       assert(!s.data.providers.find(p => p.id === 'ollama').enabled && s.data.providers.find(p => p.id === 'gemini').has_key, 'POST /api/settings/system should not change AI settings');
       assert((await asUploader('/api/ai/settings')).status === 403, 'A non-admin should not read the AI settings');
       assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: true } })).status === 403, 'A non-admin should not change the AI settings');
+    });
+
+    await check('AI: the prompt texts can be changed, previewed and reset, and are checked', async () => {
+      let s = await api('/api/ai/settings');
+      assert(s.data.prompts.tags.value === '' && s.data.prompts.tags.default.includes('Start with the subject') && s.data.prompts.extra.default === '', `Unexpected prompt defaults ${JSON.stringify(s.data.prompts)}`);
+      const put = await api('/api/ai/settings', { method: 'PUT', body: { prompts: { tags: 'Only pick MYSHAPE tags.', extra: 'Write in Swedish.' } } });
+      assert(put.status === 200 && put.data.prompts.tags.value === 'Only pick MYSHAPE tags.', `Prompt text should be saved: ${put.status} ${JSON.stringify(put.data)}`);
+      let pv = await api('/api/ai/prompt-preview', { method: 'POST', body: {} });
+      assert(pv.status === 200 && pv.data.prompt.includes('Only pick MYSHAPE tags.') && pv.data.prompt.includes('Write in Swedish.') && pv.data.prompt.includes('JSON only'), `Preview should use the saved texts: ${JSON.stringify(pv.data)}`);
+      pv = await api('/api/ai/prompt-preview', { method: 'POST', body: { prompts: { tags: 'FROM THE FORM' } } });
+      assert(pv.data.prompt.includes('FROM THE FORM') && !pv.data.prompt.includes('MYSHAPE'), 'Preview should use the form text over the saved one');
+      assert((await asUploader('/api/ai/prompt-preview', { method: 'POST', body: {} })).status === 403, 'A non-admin should not use the preview');
+      for (const body of [{ prompts: { nope: 'x' } }, { prompts: { tags: 'x'.repeat(1501) } }, { prompts: { tags: 5 } }, { prompts: [] }]) {
+        assert((await api('/api/ai/settings', { method: 'PUT', body })).status === 400, `Should be refused: ${JSON.stringify(body).slice(0, 60)}`);
+      }
+      s = await api('/api/ai/settings');
+      assert(s.data.prompts.tags.value === 'Only pick MYSHAPE tags.', 'A refused save should change nothing');
+      const reset = await api('/api/ai/settings', { method: 'PUT', body: { prompts: { tags: s.data.prompts.tags.default, extra: '' } } });
+      assert(reset.data.prompts.tags.value === '' && reset.data.prompts.extra.value === '', 'The default text, or an empty one, resets a part');
     });
 
     await check('AI: bad settings are refused, a non-free OpenRouter model included, and a key can be removed', async () => {
@@ -7436,7 +7472,7 @@ async function runAiTests() {
         const count = d => (Array.isArray(d) ? d : d.models || []).length;
         const r = await draft({ name: '', description: '', file_names: JSON.stringify(['bin.stl', 'plate.gcode']) });
         assert(r.status === 200, `Draft suggestions failed (${r.status}): ${JSON.stringify(r.data)}`);
-        assert(r.data.name === 'Draft Name' && r.data.description === 'A draft. Two sentences.' && r.data.used_picture === true, `Unexpected answer ${JSON.stringify(r.data)}`);
+        assert(r.data.name === 'Draft Name' && r.data.description === 'A draft. Two sentences.' && r.data.used_picture === true && r.data.skipped === '', `Unexpected answer ${JSON.stringify(r.data)}`);
         assert(r.data.tags.some(t => t.name === 'gridfinity' && t.existing) && r.data.tags.some(t => t.name === 'draft tag' && !t.existing), `Existing tags keep their spelling: ${JSON.stringify(r.data.tags)}`);
         assert(r.data.category && r.data.category.name === 'Organizers' && r.data.category.existing, `Unexpected category ${JSON.stringify(r.data.category)}`);
         const sent = ollama.requests[ollama.requests.length - 1].body;

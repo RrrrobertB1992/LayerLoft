@@ -4,6 +4,14 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.11.0 (December 21, 2026): AI prompt settings
+
+- **Change what the AI is asked ([#207](https://github.com/RrrrobertB1992/LayerLoft/pull/207)):** **Settings > AI > What the AI is asked** has a box each for the tags, category, description and name wording, plus an "Anything else" box for your own instructions (a language, say). Each box starts with the built-in text and has a **Reset to default** button, and **Show the full question** shows exactly what would be sent. The answer format and your own tags and categories are always added by LayerLoft, so they cannot be broken. A box left at its default keeps getting the improved wording of new versions. Texts are limited to 1500 characters each.
+- **The AI now recognises memorable things, with a shorter question:** the question asks once, before everything else (not editable), whether the model is a known character, creature or prop (a facehugger egg from Alien, say) and, only when it is confident, to use that specific name in the name, tags and description. The built-in wording is also about half as long (it repeated itself), which leaves more room for the answer. Boxes you have edited keep your wording.
+- **New Model says when a provider failed first:** if a provider earlier in your order could not answer (a limit reached, a bad key), the line under Suggest with AI now says which one and why, so it is clear why a later provider answered.
+- **Groq and OpenRouter answers are no longer cut off:** their answers were limited to 400 tokens, which a longer question (a name and a two-sentence description as well as tags) can use up, so the answer was cut off and counted as having no tags. The limit is now 900, tags are still taken from an answer that was cut off, and a failure now shows the first words of what the AI answered, or, for an empty answer, why it stopped.
+- **Groq's picture list leaves out models that cannot see pictures:** only Llama 4 Scout/Maverick (and models named "vision") take a picture on Groq, so the others (gpt-oss and the older Llama 3, say) now show as text only and are left out of the picture list. gpt-oss is also asked to think briefly, so its reasoning no longer uses up the whole answer. A model Groq's name does not tell us about is still listed, and the picture list is never left empty.
+
 ### 4.10.3 (December 21, 2026): Fix a flaky printer progress browser test
 
 - **A browser test no longer fails now and then ([#206](https://github.com/RrrrobertB1992/LayerLoft/pull/206)):** the test for the sidebar printer card (#200) sometimes failed because the page that was open while its fake printers were saved tried their WebSockets before the reload, which the page's old rules blocked. That blocked try is now left out of the test's error check (it failed once in 8 runs before and passed 40 of 40 after). Tests only; nothing in LayerLoft itself changed.
