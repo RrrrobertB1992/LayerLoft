@@ -67,6 +67,19 @@ const revealLimiter = rateLimit({
   validate: { xForwardedForHeader: false }
 });
 
+// Changing the password asks for the current one. Only refused tries (a wrong
+// current password) count, so 10 of them lock it for 15 minutes.
+const passwordCheckLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (req, res) => res.statusCode !== 403,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many wrong passwords. Try again in 15 minutes.' },
+  validate: { xForwardedForHeader: false }
+});
+
 const heavyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 60,
@@ -107,6 +120,7 @@ module.exports = {
   apiLimiter,
   authLimiter,
   revealLimiter,
+  passwordCheckLimiter,
   heavyLimiter,
   loginLimiter,
   trackFailedLogin,

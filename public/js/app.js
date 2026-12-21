@@ -1922,7 +1922,10 @@ const App = {
     e.preventDefault();
     const fd = new FormData(e.target);
     const data = { username: fd.get('username'), email: fd.get('email') };
-    if (fd.get('password')) data.password = fd.get('password');
+    if (fd.get('password')) {
+      data.password = fd.get('password');
+      data.current_password = fd.get('current_password') || '';
+    }
     if (fd.has('preferred_slicer')) data.preferred_slicer = fd.get('preferred_slicer');
     try {
       await API.updateProfile(data);
@@ -1935,13 +1938,33 @@ const App = {
     } catch(e) { this.toast(e.message, 'error'); }
   },
 
+  async signOutEverywhere() {
+    if (!confirm('Sign out everywhere? Every login and API key of this account stops working.')) return;
+    try {
+      await API.logoutEverywhere();
+    } catch(e) { return this.toast(e.message || 'Could not sign out', 'error'); }
+    localStorage.removeItem('pv_csrf_token');
+    localStorage.removeItem('pv_user');
+    this.currentUser = null;
+    this.toast('Signed out everywhere');
+    this.updateUserNav();
+    this.renderSidebarCollections();
+    this.route();
+  },
+
   async generateApiKey() {
     try {
-      const res = await API.generateApiKey();
+      const select = document.getElementById('api-key-days');
+      const res = await API.generateApiKey(select ? Number(select.value) : undefined);
       if (res.api_key) {
         const resultDiv = document.getElementById('api-key-result');
         if (resultDiv) {
           resultDiv.textContent = res.api_key;
+          const when = document.getElementById('api-key-expiry');
+          if (when) {
+            when.textContent = res.expires_at ? `Runs out on ${new Date(res.expires_at).toLocaleDateString()}` : 'Never runs out';
+            when.style.display = 'block';
+          }
           resultDiv.style.display = 'block';
           this.toast('API Key generated successfully', 'success');
         }
@@ -2831,8 +2854,13 @@ const App = {
                 </div>
                 <div class="form-group">
                   <label class="form-label">New Password</label>
-                  <input type="password" name="password" placeholder="Leave blank to keep current" class="form-input">
+                  <input type="password" name="password" autocomplete="new-password" placeholder="Leave blank to keep current" class="form-input">
                   <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 6px;">Must be at least 8 characters and contain letters and numbers.</p>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Current Password</label>
+                  <input type="password" name="current_password" autocomplete="current-password" placeholder="Needed only to set a new password" class="form-input">
+                  <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 6px;">Changing the password signs out every other login and API key.</p>
                 </div>
                 <div class="form-group">
                   <label class="form-label">Preferred Slicer</label>
@@ -2849,6 +2877,13 @@ const App = {
                   <button type="submit" class="btn btn-primary">Save Changes</button>
                 </div>
               </form>
+            </div>
+          </div>
+          <div class="glass-panel" style="margin-top:16px">
+            <div class="panel-header"><div class="panel-title">Sessions</div></div>
+            <div class="panel-body">
+              <p style="font-size:0.9rem; color:var(--text-muted); margin-bottom:16px; line-height:1.5;">Signs this account out on every device and ends every API key you made. You log in again afterwards.</p>
+              <button type="button" class="btn btn-secondary" id="sign-out-everywhere" onclick="App.signOutEverywhere()">Sign out everywhere</button>
             </div>
           </div>
         `;
@@ -2893,6 +2928,16 @@ const App = {
               <div class="form-group" style="margin-bottom:0">
                 <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 20px; line-height: 1.5;">Generate an API key to allow external tools (like OrcaSlicer post-processing scripts) to securely interact with your LayerLoft account. Keep this key secret.</p>
                 <div id="api-key-result" style="display:none; margin-bottom:15px; background:color-mix(in srgb, var(--success) 10%, transparent); padding:12px; border-radius:var(--radius-sm); border:1px solid var(--success); color:var(--success); word-break:break-all; font-family:monospace; font-size:0.85rem"></div>
+                <div class="form-group" style="max-width:260px">
+                  <label class="form-label" for="api-key-days">Runs out after</label>
+                  <select id="api-key-days" class="form-select">
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
+                    <option value="365" selected>1 year</option>
+                    <option value="0">Never</option>
+                  </select>
+                </div>
+                <div id="api-key-expiry" style="display:none; margin-bottom:15px; font-size:0.85rem; color:var(--text-muted)"></div>
                 <button type="button" class="btn btn-secondary" onclick="App.generateApiKey()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
                   Generate New API Key

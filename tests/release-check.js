@@ -4465,7 +4465,12 @@ async function runSmartCollectionTests() {
       const key = (await sessionFetch(base, here, '/api/auth/api-key', { method: 'POST' })).data.api_key;
       const withKey = () => fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${key}` } }).then(r => r.status);
       assert((await sessionFetch(base, other, '/api/auth/me')).status === 200 && (await withKey()) === 200, 'Both should work before the change');
-      const changed = await sessionFetch(base, here, '/api/auth/profile', { method: 'PUT', body: { password: 'Newpass456!' } });
+      const noCurrent = await sessionFetch(base, here, '/api/auth/profile', { method: 'PUT', body: { password: 'Newpass456!' } });
+      assert(noCurrent.status === 403, `Changing the password without the current one must be refused (got ${noCurrent.status})`);
+      const wrongCurrent = await sessionFetch(base, here, '/api/auth/profile', { method: 'PUT', body: { password: 'Newpass456!', current_password: 'Wrongpass999!' } });
+      assert(wrongCurrent.status === 403, `Changing the password with a wrong current one must be refused (got ${wrongCurrent.status})`);
+      assert((await sessionFetch(base, other, '/api/auth/me')).status === 200, 'A refused change must not sign anyone out');
+      const changed = await sessionFetch(base, here, '/api/auth/profile', { method: 'PUT', body: { password: 'Newpass456!', current_password: 'Password123!' } });
       assert(changed.status === 200, `Changing the password failed: ${changed.status}`);
       assert((await sessionFetch(base, other, '/api/auth/me')).status === 401, 'The other login must stop working after a password change');
       assert((await withKey()) === 401, 'An API key made before the change must stop working');
@@ -4477,6 +4482,58 @@ async function runSmartCollectionTests() {
       assert((await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${key2}` } })).status === 200, 'A new API key works');
       const mcp = await fetch(`${base}/api/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) });
       assert(mcp.status === 401, `The MCP server must refuse the old API key too (got ${mcp.status})`);
+    });
+
+    await check('Sessions: logging out ends that login for good, even a saved copy of its cookie', async () => {
+      const name = 'logout_user';
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: name, email: `${name}@test.local`, password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register ${name} failed: ${reg.status}`);
+      const here = await loginSession(base, name, 'Password123!');
+      const other = await loginSession(base, name, 'Password123!');
+      assert((await sessionFetch(base, here, '/api/auth/me')).status === 200, 'Logged in before logging out');
+      const out = await sessionFetch(base, here, '/api/auth/logout', { method: 'POST' });
+      assert(out.status === 200, `Logout failed: ${out.status}`);
+      assert((await sessionFetch(base, here, '/api/auth/me')).status === 401, 'A copy of the logged-out cookie must stop working');
+      assert((await sessionFetch(base, other, '/api/auth/me')).status === 200, 'Logging out in one browser must not end another browser\'s login');
+    });
+
+    await check('Sessions: Sign out everywhere ends every login and API key of the account', async () => {
+      const name = 'everywhere_user';
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: name, email: `${name}@test.local`, password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register ${name} failed: ${reg.status}`);
+      const here = await loginSession(base, name, 'Password123!');
+      const other = await loginSession(base, name, 'Password123!');
+      const key = (await sessionFetch(base, here, '/api/auth/api-key', { method: 'POST' })).data.api_key;
+      const withKey = () => fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${key}` } }).then(r => r.status);
+      assert((await withKey()) === 200, 'The key works before');
+      const out = await sessionFetch(base, here, '/api/auth/logout-all', { method: 'POST' });
+      assert(out.status === 200, `Sign out everywhere failed: ${out.status}`);
+      assert((await sessionFetch(base, here, '/api/auth/me')).status === 401, 'This browser is signed out');
+      assert((await sessionFetch(base, other, '/api/auth/me')).status === 401, 'The other browser is signed out');
+      assert((await withKey()) === 401, 'The API key stops working');
+      const again = await loginSession(base, name, 'Password123!');
+      assert((await sessionFetch(base, again, '/api/auth/me')).status === 200, 'Logging in again works');
+      assert((await fetch(`${base}/api/auth/logout-all`, { method: 'POST' })).status === 401, 'Signing out everywhere needs a login');
+    });
+
+    await check('API keys: they run out (a year by default), can be set to 30 days or never, and bad values are refused', async () => {
+      const name = 'keyexp_user';
+      const reg = await sessionFetch(base, null, '/api/auth/register', { method: 'POST', body: { username: name, email: `${name}@test.local`, password: 'Password123!' } });
+      assert(reg.status === 201 || reg.status === 200, `Register ${name} failed: ${reg.status}`);
+      const here = await loginSession(base, name, 'Password123!');
+      const make = body => sessionFetch(base, here, '/api/auth/api-key', { method: 'POST', body });
+      const exp = r => JSON.parse(Buffer.from(r.data.api_key.split('.')[1], 'base64url').toString()).exp;
+      const dayDiff = r => Math.round((exp(r) * 1000 - Date.now()) / 86400000);
+      const def = await make({});
+      assert(def.status === 200 && dayDiff(def) >= 364 && dayDiff(def) <= 366, `A default key should run out in a year, got ${dayDiff(def)} days`);
+      assert(def.data.expires_at, 'The answer says when it runs out');
+      const short = await make({ expires_in_days: 30 });
+      assert(dayDiff(short) >= 29 && dayDiff(short) <= 31, `A 30 day key should run out in 30 days, got ${dayDiff(short)}`);
+      const never = await make({ expires_in_days: 0 });
+      assert(never.status === 200 && exp(never) === undefined && never.data.expires_at === null, 'A key with 0 days never runs out');
+      for (const bad of [-1, 3651, 1.5, 'abc']) {
+        assert((await make({ expires_in_days: bad })).status === 400, `${JSON.stringify(bad)} days should be refused`);
+      }
     });
 
     await check('ZIP files: a file inside a ZIP that claims to be huge is refused with 413, not unpacked', async () => {

@@ -4,9 +4,16 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.7.1 (December 20, 2026): Browsers keep 3D model files instead of downloading them again
+### 4.8.1 (December 21, 2026): Browsers keep 3D model files instead of downloading them again
 
 - **Browsers keep 3D model files ([#197](https://github.com/RrrrobertB1992/LayerLoft/pull/197)):** the files LayerLoft serves for the 3D viewer and the model cards (`/store-files`, `/library-files`, `/uploads` and `/api/files/<id>/stream`) now come with a `Cache-Control: private` time: a day for files in the store (their folder is named after their content) and an hour for the rest. Opening a model again no longer downloads its file again, and after that time the browser only asks whether it changed (a short 304 answer). The access check for private collections still runs on that question, and `private` keeps a proxy in front of LayerLoft from storing the files. The pages also stop adding `?t=<time>` to the address of each model file (the 3D viewer, model cards and the model page did), which made every visit a new address that no cache could use. No database change.
+
+### 4.8.0 (December 20, 2026): Account security: API keys that run out, current password asked, sign out everywhere, real logout
+
+- **API keys run out ([#196](https://github.com/RrrrobertB1992/LayerLoft/pull/196)):** a new API key now runs out after a year. Under Profile > API & Integrations, **Runs out after** offers 30 days, 90 days, 1 year or Never, and the key shows its date. API keys made before keep working as they did, and the HTTP route takes `expires_in_days` (1 to 3650, or 0 for never).
+- **A new password needs the current one ([#196](https://github.com/RrrrobertB1992/LayerLoft/pull/196)):** changing the password under Profile asks for the current password, so someone at a browser you left logged in can't lock you out. Wrong tries are limited to 10 per 15 minutes. Accounts made by single sign-on have no password to ask for. Scripts that set a password through `PUT /api/auth/profile` must now send `current_password`.
+- **Sign out everywhere ([#196](https://github.com/RrrrobertB1992/LayerLoft/pull/196)):** a new button under Profile ends every login and API key of the account at once (`POST /api/auth/logout-all`).
+- **Logging out really ends the login ([#196](https://github.com/RrrrobertB1992/LayerLoft/pull/196)):** before, it only cleared the cookie in the browser, and a copy of that cookie worked for 30 days. The login is now ended on the server (an automatic database migration, 10, keeps all data; an older LayerLoft can't open the database afterwards).
 
 ### 4.7.0 (December 20, 2026): Logins end when the password changes; TRUST_PROXY for the login lock behind a reverse proxy
 

@@ -13,6 +13,7 @@
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
 - ⚡ **Models open faster the second time:** your browser keeps the 3D model files for a day (an hour for loose files) instead of downloading them again.
+- 🔑 **Safer logins:** API keys run out (you pick 30 days, 90 days, 1 year or never), a new password needs the current one, **Sign out everywhere** is under Profile, and logging out ends that login for good.
 - 🧊 **3D viewer on a phone:** every view button and color fits, and full screen covers the top bar.
 - 📱 **Settings on a phone:** titles wrap instead of being cut off, and the save bar is one slim row.
 - 📱 **Models page on a phone:** filters two to a row, no Ctrl K in the top bar, and tick boxes that show on a touch screen.

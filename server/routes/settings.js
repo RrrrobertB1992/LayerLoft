@@ -14,7 +14,7 @@ const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('..
 const { version: APP_VERSION } = require('../../package.json');
 
 const LIBRARY_SCAN_REMOVED = 'LayerLoft no longer scans or syncs a library folder: it keeps its models in its own store and never changes your own files. Use Upload, Import Folder or "Copy into the store" instead.';
-const { authenticate, getJwtSecret, forgetJwtSecret } = require('../middleware/auth');
+const { authenticate, getJwtSecret, forgetJwtSecret, newLoginId } = require('../middleware/auth');
 const jwt = require('jsonwebtoken');
 const { getSettingBool, hashFileStream, logEvent } = require('../utils/modelHelpers');
 const { getBlockedIPs, unblockIP, authLimiter, revealLimiter } = require('../middleware/rateLimit');
@@ -145,7 +145,7 @@ async function restoreAndAnswer(req, res, buffer, mode, what) {
     if (req.cookies && req.cookies.pv_token) {
       const account = get('SELECT * FROM users WHERE id = ? AND username = ?', [req.user.id, req.user.username]);
       if (account) {
-        const token = jwt.sign({ id: account.id, role: account.role, csrfToken: req.user.csrfToken, tv: account.token_version || 0 }, getJwtSecret(), { expiresIn: '30d' });
+        const token = jwt.sign({ id: account.id, role: account.role, csrfToken: req.user.csrfToken, tv: account.token_version || 0 }, getJwtSecret(), { expiresIn: '30d', jwtid: newLoginId() });
         res.cookie('pv_token', token, {
           httpOnly: true,
           secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
