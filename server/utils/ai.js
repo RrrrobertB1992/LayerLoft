@@ -96,7 +96,7 @@ function buildPrompt({ name = '', description = '', existingTags = [], existingC
     `Name: ${String(name || '').slice(0, 200)}`,
     `Description: ${desc || '(none)'}`,
     fileNames.length ? `Files: ${fileNames.slice(0, 20).map(f => String(f).slice(0, 120)).join(', ')}` : '',
-    'First decide whether this is something from a known film, game, show, comic or book, and if so what its specific name is there. When you are confident, use that specific name in the name, the tags and the description (for example "facehugger egg", not just "alien egg"). When you are not sure, treat it as an ordinary model and do not guess a franchise.',
+    'First decide whether this is something from a known film, game, show, comic or book, and if so what its specific name is there. When you are confident, use that specific name in the name, the tags and the description (for example "facehugger egg", not just "alien egg"). When you are not sure, treat it as an ordinary model and do not guess a franchise. Do not write this reasoning out: your whole answer is the JSON below.',
     promptPart(rules, 'tags'),
     tagList ? `Use tags from this list of existing tags whenever they fit, written exactly as they are here: ${tagList}. Add a new tag only when none of them fits.` : 'There are no tags in the library yet, so suggest new ones.',
     catList ? `${promptPart(rules, 'category')} Prefer one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : `${promptPart(rules, 'category')} There are no categories yet, so suggest one short category name.`,
@@ -142,6 +142,15 @@ function parseAnswer(text) {
   let obj = null;
   if (start !== -1 && end > start) {
     try { obj = JSON.parse(raw.slice(start, end + 1)); } catch (e) { obj = null; }
+  }
+  if (!obj || typeof obj !== 'object') {
+    // An answer cut off before its closing brace still has its tags: they come first.
+    const cut = raw.match(/"tags"\s*:\s*\[([^\]]*)\]/);
+    if (cut) {
+      try { obj = { tags: JSON.parse(`[${cut[1]}]`) }; } catch (e) { obj = null; }
+      const cat = raw.match(/"category"\s*:\s*"([^"]*)"/);
+      if (obj && cat) obj.category = cat[1];
+    }
   }
   if (!obj || typeof obj !== 'object') return { tags: [], category: null, description: null, name: null };
   let tags = obj.tags;
@@ -295,7 +304,7 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
     return postJson(`${endpoints[cfg.id]}/chat/completions`, { Authorization: `Bearer ${cfg.apiKey}` }, {
       model: cfg.model,
       temperature: 0.2,
-      max_tokens: 400,
+      max_tokens: 900,
       messages: [{ role: 'user', content }]
     }, signal);
   };
@@ -431,7 +440,10 @@ async function tryProvider(cfgIn, request, opts = {}) {
     const result = await askProvider(cfg, request, { endpoints: opts.endpoints || ENDPOINTS, signal: AbortSignal.timeout(timeoutMs) });
     if (result.status) return { ok: false, reason: redact(httpReason(cfg.id, result.status, result.text, cfg), secrets) };
     const parsed = parseAnswer(result.answer);
-    if (!parsed.tags.length) return { ok: false, reason: 'the answer had no tags' };
+    if (!parsed.tags.length) {
+      const began = String(result.answer || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      return { ok: false, reason: redact(`the answer had no tags${began ? ` (it began: "${began}")` : ' (it was empty)'}`, secrets) };
+    }
     return { ok: true, tags: parsed.tags, category: parsed.category, description: parsed.description, name: parsed.name };
   } catch (err) {
     if (err instanceof AiError) return { ok: false, reason: redact(err.message, secrets) };

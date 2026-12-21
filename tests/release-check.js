@@ -7102,6 +7102,8 @@ async function runAiTests() {
     assert(ai.parseAnswer('{"tags":["cat"],"description":"A **grey** cat, curled up.\\n\\nGood for shelves."}').description === 'A grey cat, curled up. Good for shelves.', 'Markdown and line breaks are taken out of a description');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"<script>x</script>"}').description === null, 'A description with markup is left out');
     assert(ai.parseAnswer('{"tags":["cat"]}').description === null, 'No description in the answer');
+    const cutOff = ai.parseAnswer('Here you go: {"tags": ["egg", "alien"], "category": "Props", "description": "An egg that is open at');
+    assert(cutOff.tags.join(',') === 'egg,alien' && cutOff.category === 'Props', `An answer cut off after its tags should still give them: ${JSON.stringify(cutOff)}`);
     const custom = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true, wantName: true, rules: { tags: 'MYTAGRULE', category: 'MYCATRULE', description: 'MYDESCRULE', name: 'MYNAMERULE', extra: 'Write in Swedish.' } });
     assert(['MYTAGRULE', 'MYCATRULE', 'MYDESCRULE', 'MYNAMERULE', 'More instructions from the owner of this library: Write in Swedish.'].every(t => custom.includes(t)) && !custom.includes('Start with the subject') && custom.includes('JSON only'), 'Custom prompt texts replace the built-in ones, and the answer format stays');
     const memorable = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true, wantName: true });
