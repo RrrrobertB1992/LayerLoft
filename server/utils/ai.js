@@ -305,6 +305,8 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
       model: cfg.model,
       temperature: 0.2,
       max_tokens: 900,
+      // gpt-oss thinks before it answers; a low effort leaves room for the answer itself.
+      ...(cfg.id === 'groq' && /gpt-oss/i.test(cfg.model) ? { reasoning_effort: 'low' } : {}),
       messages: [{ role: 'user', content }]
     }, signal);
   };
@@ -392,7 +394,7 @@ async function listModels(cfg, opts = {}) {
       }
     } else if (cfg.id === 'groq') {
       r = await getJson(`${endpoints.groq}/models`, { Authorization: `Bearer ${cfg.apiKey}` }, signal);
-      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id, ...(/llama-4|vision|scout|maverick/i.test(m.id) ? { vision: true } : {}) }));
+      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id, vision: /llama-4|vision|scout|maverick/i.test(m.id) }));
     } else {
       // OpenRouter: the list is public; a key is sent when there is one.
       r = await getJson(`${endpoints.openrouter}/models`, cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}, signal);

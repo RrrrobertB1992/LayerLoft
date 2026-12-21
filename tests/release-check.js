@@ -7114,7 +7114,7 @@ async function runAiTests() {
   });
 
   const deadPort = await closedPort();
-  const mock = await startMockAi(({ url, body }) => {
+  const mock = await startMockAi(({ url, body, headers }) => {
     const model = body && body.model;
     if (url === '/api/chat') {
       if (model === 'missing') return { status: 404, json: { error: `model "${model}" not found, try pulling it first` } };
@@ -7145,6 +7145,7 @@ async function runAiTests() {
       { name: 'models/gemini-2.5-flash-image', supportedGenerationMethods: ['generateContent'] },
       { name: 'models/gemini-2.5-flash-preview-tts', supportedGenerationMethods: ['generateContent'] },
       { name: 'models/gemma-3-27b-it', displayName: 'Gemma 3 27B', inputTokenLimit: 131072, supportedGenerationMethods: ['generateContent'] }] } };
+    if (url === '/groq/models' && headers.authorization === 'Bearer gsk_GOOD_LIST_KEY') return { status: 200, json: { data: [{ id: 'openai/gpt-oss-20b' }, { id: 'meta-llama/llama-4-scout-17b-16e-instruct' }] } };
     if (url === '/groq/models') return { status: 401, json: { error: { message: 'Invalid API Key gsk_SECRET_GROQ_KEY_123' } } };
     if (url === '/openrouter/models') return { status: 200, json: { data: [
       { id: 'google/gemma-3-27b-it:free', architecture: { input_modalities: ['text', 'image'] } },
@@ -7168,6 +7169,8 @@ async function runAiTests() {
       const or = await ai.listModels({ id: 'openrouter' }, { endpoints });
       assert(or.ok && or.models.length === 2 && or.models.every(m => m.id.endsWith(':free')), `OpenRouter should list only :free models: ${JSON.stringify(or)}`);
       assert(or.models.find(m => m.id === 'google/gemma-3-27b-it:free').vision === true && or.models.find(m => m.id.startsWith('meta-llama')).vision === false, 'OpenRouter says which models take pictures');
+      const groqOk = await ai.listModels({ id: 'groq', apiKey: 'gsk_GOOD_LIST_KEY' }, { endpoints });
+      assert(groqOk.ok && groqOk.models.find(m => m.id === 'openai/gpt-oss-20b').vision === false && groqOk.models.find(m => m.id.includes('scout')).vision === true, `Groq should mark gpt-oss as text only and Scout as seeing pictures: ${JSON.stringify(groqOk)}`);
       const groq = await ai.listModels({ id: 'groq', apiKey: 'gsk_SECRET_GROQ_KEY_123' }, { endpoints });
       assert(!groq.ok && groq.reason === 'the API key was refused (HTTP 401: Invalid API Key [key hidden])' && !JSON.stringify(groq).includes('gsk_SECRET'), `A refused key should be reported plainly: ${JSON.stringify(groq)}`);
       assert((await ai.listModels({ id: 'gemini' }, { endpoints })).reason === 'no API key', 'A provider that needs a key says so when there is none');
