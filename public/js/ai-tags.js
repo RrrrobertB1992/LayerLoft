@@ -898,7 +898,8 @@ Object.assign(App, {
         return groups.map(g => g.name ? `<optgroup label="${UI.esc(g.name)}">${g.models.map(opt).join('')}</optgroup>` : g.models.map(opt).join('')).join('');
       };
       // The picture list leaves out models the provider says are text only.
-      const seeing = r.models.filter(m => m.vision !== false);
+      // When the provider has none it knows can, show them all rather than an empty list.
+      const seeing = r.models.some(m => m.vision !== false) ? r.models.filter(m => m.vision !== false) : r.models;
       pictureList.innerHTML = '<option value="">Choose a model…</option>' + grouped(seeing);
       textList.innerHTML = '<option value="">Choose a model…</option>' + grouped(r.models);
       pictureList.disabled = textList.disabled = false;
