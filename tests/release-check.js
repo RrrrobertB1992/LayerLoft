@@ -1911,6 +1911,16 @@ async function runStaticAndUiChecks() {
     assert(/>N1: 210°C</.test(fourNozzles) && />N2: 25°C</.test(fourNozzles) && />N3: --°C</.test(fourNozzles) && />N4: 200°C</.test(fourNozzles) && />B: 60°C</.test(fourNozzles), 'Four nozzles should read N1 to N4, then the bed');
     assert(/>N: --°C</.test(UI.printerTempsHtml({}, [])) && />B: --°C</.test(UI.printerTempsHtml()), 'Unknown temperatures should read --°C');
 
+    // The job line in the sidebar (#153): only while printing or paused.
+    assert(UI.printerJobHtml({ state: 'standby' }) === '' && UI.printerJobHtml({ state: 'complete', filename: 'a.gcode' }) === '' && UI.printerJobHtml() === '', 'An idle printer shows no job line');
+    const jobHtml = UI.printerJobHtml({ state: 'printing', filename: 'folder/Cupcake <b>.gcode', duration: 1800, sdcardProgress: 0.25 });
+    assert(/Cupcake &lt;b&gt;/.test(jobHtml) && !/<b>/.test(jobHtml) && !/\.gcode</.test(jobHtml.replace(/title="[^"]*"/, '')), 'The file name is shown without its folder and ending, and escaped');
+    assert(/aria-valuenow="25"/.test(jobHtml) && />25%</.test(jobHtml) && />90 min left|>1 h 30 min left</.test(jobHtml), `25% after 30 minutes means 1 h 30 min left: ${jobHtml}`);
+    assert(/Paused/.test(UI.printerJobHtml({ state: 'paused', filename: 'a.gcode', sdcardProgress: 0.5, duration: 600 })), 'A paused print says Paused');
+    assert(/aria-valuenow="40"/.test(UI.printerJobHtml({ state: 'printing', filename: 'a.gcode', displayProgress: 0.4, duration: 600 })), 'display_status progress is used when virtual_sdcard has none');
+    assert(!/progressbar/.test(UI.printerJobHtml({ state: 'printing', filename: 'a.gcode' })), 'No progress known, no bar');
+    assert(UI.printerTimeLeft(60, 0.005) === '' && UI.printerTimeLeft(0, 0.5) === '' && UI.printerTimeLeft(600, 0.5) === '10 min left' && UI.printerTimeLeft(3600, 0.5) === '1 h 0 min left', 'Time left needs some progress to guess from');
+
     // 5. OIDC SSO Login Form rendering (Issue #84 guard)
     const oidcLoginHtml = UI.loginForm(false, { oidc_enabled: true, oidc_button_label: 'Pocket-ID SSO' });
     assert(oidcLoginHtml.includes('href="/api/auth/oidc/login"'), 'Expected SSO button link in login form when oidc_enabled (Issue #84)');
@@ -4609,6 +4619,44 @@ async function runSmartCollectionTests() {
       for (const f of ['app.js', 'components.js', 'viewer.js']) {
         const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', f), 'utf8');
         assert(!/\?t=\$\{Date\.now\(\)\}/.test(src), `${f} adds a time to a file address, which makes every visit a new download`);
+      }
+    });
+
+    await check('Send to printer: "start printing" is off unless asked for, and nothing starts on a busy printer', async () => {
+      const fileId = (await as('admin', `/api/models/${made['Alice Shared Vase']}`)).data.files[0].id;
+      let state = 'standby';
+      const uploads = [];
+      const moonraker = require('http').createServer((req, res) => {
+        if (req.url.startsWith('/printer/objects/query')) {
+          res.setHeader('Content-Type', 'application/json');
+          return res.end(JSON.stringify({ result: { status: { print_stats: { state } } } }));
+        }
+        let body = Buffer.alloc(0);
+        req.on('data', c => { body = Buffer.concat([body, c]); });
+        req.on('end', () => {
+          uploads.push({ url: req.url, startsPrint: /name="print"\r\n\r\ntrue/.test(body.toString('latin1')) });
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ result: { item: { path: 'x.gcode' } } }));
+        });
+      });
+      await new Promise(r => moonraker.listen(0, '127.0.0.1', r));
+      const before = (await as('admin', '/api/settings/system')).data.printers || '[]';
+      try {
+        const url = `http://127.0.0.1:${moonraker.address().port}`;
+        assert((await as('admin', '/api/settings/system', { method: 'POST', body: { printers: JSON.stringify([{ id: 'p-fake', name: 'Fake', url }]) } })).status === 200, 'Saving the printer failed');
+        const send = body => as('admin', `/api/files/${fileId}/send-to-printer`, { method: 'POST', body: { printer_id: 'p-fake', ...body } });
+        const plain = await send({});
+        assert(plain.status === 200 && plain.data.started === false && uploads[0] && !uploads[0].startsPrint, `A plain send must not start the print: ${JSON.stringify(plain.data)} ${JSON.stringify(uploads)}`);
+        const start = await send({ start_print: true });
+        assert(start.status === 200 && start.data.started === true && uploads[1].startsPrint, `start_print should ask Moonraker to start: ${JSON.stringify(start.data)} ${JSON.stringify(uploads)}`);
+        const off = await send({ start_print: 'false' });
+        assert(off.data.started === false && !uploads[2].startsPrint, 'The text "false" must not start a print');
+        state = 'printing';
+        const busy = await send({ start_print: true });
+        assert(busy.status === 200 && busy.data.started === false && /printing/.test(busy.data.message || '') && !uploads[3].startsPrint, `A busy printer must get the file but no start: ${JSON.stringify(busy.data)}`);
+      } finally {
+        await as('admin', '/api/settings/system', { method: 'POST', body: { printers: before } });
+        moonraker.close();
       }
     });
 

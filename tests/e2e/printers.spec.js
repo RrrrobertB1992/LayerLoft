@@ -176,7 +176,7 @@ test('a printer shows its first nozzle, every nozzle, or no temperatures in the 
         const names = Object.keys(msg.params.objects).sort();
         subscribed.push({ url: ws.url(), names });
         const status = {};
-        names.forEach(n => { status[n] = { temperature: temps[n], target: 0 }; });
+        names.filter(n => n in temps).forEach(n => { status[n] = { temperature: temps[n], target: 0 }; });
         ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { status } }));
         // A later update carries only what changed; the rest stays shown.
         setTimeout(() => ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'notify_status_update', params: [{ heater_bed: { temperature: 61 } }, 0] })), 200);
@@ -211,7 +211,7 @@ test('a printer shows its first nozzle, every nozzle, or no temperatures in the 
   const tempsLine = widget.locator('.sidebar-printer-temps');
   await expect(tempsLine).toHaveText(/^N: 26°C\s*B: 61°C$/);
   expect(listed).toHaveLength(0);
-  expect(mine()[mine().length - 1].names).toEqual(['extruder', 'heater_bed']);
+  expect(mine()[mine().length - 1].names).toEqual(['display_status', 'extruder', 'heater_bed', 'print_stats', 'virtual_sdcard']);
 
   // Every nozzle: the printer is asked which nozzles it has, and all four show.
   const row = () => content.locator('.printer-item', { hasText: 'E2E Four Heads' });
@@ -223,7 +223,7 @@ test('a printer shows its first nozzle, every nozzle, or no temperatures in the 
   await expect(widget.locator('.nozzle-temp')).toHaveText(['N1: 26°C', 'N2: 25°C', 'N3: 210°C', 'N4: 24°C']);
   await expect(widget.locator('.bed-temp')).toHaveText('B: 61°C');
   expect(listed).toContain(URL);
-  expect(mine()[mine().length - 1].names).toEqual(['extruder', 'extruder1', 'extruder2', 'extruder3', 'heater_bed']);
+  expect(mine()[mine().length - 1].names).toEqual(['display_status', 'extruder', 'extruder1', 'extruder2', 'extruder3', 'heater_bed', 'print_stats', 'virtual_sdcard']);
 
   // The line fits in the sidebar, and the edit form shows the saved choice.
   const box = await widget.boundingBox();
