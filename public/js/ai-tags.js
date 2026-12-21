@@ -478,6 +478,7 @@ Object.assign(App, {
     else parts.push('Nothing new to add');
     parts.push(`suggested by ${r.provider}${r.used_picture && pic ? `, from the picture of ${pic.file.name}` : ', with no picture'}`);
     if (missingCategory) parts.push(`the category "${missingCategory}" isn't in your list yet`);
+    if (r.skipped) parts.push(`tried first and failed: ${r.skipped.replace(/\.$/, '')}`);
     note.textContent = `${parts.join('; ')}. Look it over before you create the model. `;
     if (changes.length) {
       const undoBtn = document.createElement('button');

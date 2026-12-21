@@ -495,6 +495,8 @@ async function suggestDraft({ name = '', description = '', fileNames = [], pictu
       tags: matched.tags,
       category: matched.category,
       provider: r.label,
+      // Providers tried before the one that answered, and why each failed.
+      skipped: r.failures.length ? ai.redact(ai.failureMessage(r.failures), savedKeys(s)) : '',
       used_picture: Boolean(image)
     };
   } catch (err) {

@@ -7460,7 +7460,7 @@ async function runAiTests() {
         const count = d => (Array.isArray(d) ? d : d.models || []).length;
         const r = await draft({ name: '', description: '', file_names: JSON.stringify(['bin.stl', 'plate.gcode']) });
         assert(r.status === 200, `Draft suggestions failed (${r.status}): ${JSON.stringify(r.data)}`);
-        assert(r.data.name === 'Draft Name' && r.data.description === 'A draft. Two sentences.' && r.data.used_picture === true, `Unexpected answer ${JSON.stringify(r.data)}`);
+        assert(r.data.name === 'Draft Name' && r.data.description === 'A draft. Two sentences.' && r.data.used_picture === true && r.data.skipped === '', `Unexpected answer ${JSON.stringify(r.data)}`);
         assert(r.data.tags.some(t => t.name === 'gridfinity' && t.existing) && r.data.tags.some(t => t.name === 'draft tag' && !t.existing), `Existing tags keep their spelling: ${JSON.stringify(r.data.tags)}`);
         assert(r.data.category && r.data.category.name === 'Organizers' && r.data.category.existing, `Unexpected category ${JSON.stringify(r.data.category)}`);
         const sent = ollama.requests[ollama.requests.length - 1].body;

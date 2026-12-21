@@ -153,3 +153,22 @@ test('New Model: no Suggest with AI button while no provider is turned on', asyn
   await expect(dialog.locator('#create-upload-zone')).toBeVisible();
   await expect(dialog.locator('#ai-draft-box')).toBeHidden();
 });
+
+test('New Model: Suggest with AI says when a provider tried first failed', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  expect((await api(page, 'PUT', '/api/ai/settings', { providers: { ollama: { enabled: true, url: mockUrl, model: 'llava' } } })).status).toBe(200);
+  try {
+    await page.route('**/api/ai/suggest-draft', route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ name: null, description: null, tags: [], category: null, provider: 'Gemini', skipped: 'Groq: daily limit reached.', used_picture: false })
+    }));
+    await page.reload();
+    const dialog = await openDialog(page);
+    await dialog.locator('[name="name"]').fill('Some model');
+    await dialog.locator('#ai-draft-btn').click();
+    await expect(dialog.locator('#ai-draft-status')).toContainText('suggested by Gemini');
+    await expect(dialog.locator('#ai-draft-status')).toContainText('tried first and failed: Groq: daily limit reached');
+  } finally {
+    await api(page, 'PUT', '/api/ai/settings', { providers: { ollama: { enabled: false } } });
+  }
+});
