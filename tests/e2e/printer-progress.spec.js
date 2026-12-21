@@ -25,6 +25,10 @@ test('the sidebar card shows the file, percent and time left while printing', as
       });
     });
     await page.reload();
+    // The page that was open when the printers were saved may try their WebSockets before the
+    // reload, under the old page rules (the allowed addresses are made from the saved
+    // printers). Its blocked tries are not what this test checks, so they are left out.
+    page.browserErrors.length = 0;
     const card = page.locator('#printer-widget-e2e-job');
     await expect(card.locator('.nozzle-temp')).toHaveText('N: 200°C');
     // Idle: no job line.
