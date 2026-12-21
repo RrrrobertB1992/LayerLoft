@@ -177,15 +177,25 @@ function httpReason(provider, status, bodyText, cfg) {
     message = (j && (j.error && (j.error.message || j.error) || j.message)) || '';
     if (typeof message !== 'string') message = JSON.stringify(message);
   } catch (e) { message = bodyText || ''; }
-  message = String(message).replace(/\s+/g, ' ').trim().slice(0, 160);
+  // OpenRouter puts the real cause (which upstream provider said no, and why) in error.metadata.raw.
+  try {
+    const raw = JSON.parse(bodyText).error.metadata.raw;
+    if (raw) message = `${message ? message + ': ' : ''}${typeof raw === 'string' ? raw : JSON.stringify(raw)}`;
+  } catch (e) { /* no extra detail */ }
+  message = String(message).replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '').slice(0, 200);
+  const said = message ? `: ${message}` : '';
   if (provider === 'ollama' && status === 404 && /model/i.test(message)) {
     return `the model "${cfg.model}" is not installed (run: ollama pull ${cfg.model})`;
   }
   if (status === 401 || status === 403 || (status === 400 && /api key|api_key/i.test(message))) return keyRefusedReason(status, bodyText);
-  if (status === 429) return 'daily limit or rate limit reached';
+  if (status === 429) {
+    return provider === 'openrouter'
+      ? `daily limit or rate limit reached${said} (OpenRouter's free models share one small daily allowance, about 50 requests without credit on the account, and a free model can also be busy; try another free model or wait)`
+      : `daily limit or rate limit reached${said}`;
+  }
   if (status === 402) return 'this model needs paid credits; use a free model';
   if (status === 404) return `the model "${cfg.model}" was not found`;
-  if (status >= 500) return `the service had a problem (HTTP ${status})`;
+  if (status >= 500) return `the service had a problem (HTTP ${status}${said})${provider === 'openrouter' ? '. A free model is often busy or down; try another' : ''}`;
   return `the request was refused (HTTP ${status}${message ? `: ${message}` : ''})`;
 }
 
@@ -427,6 +437,7 @@ module.exports = {
   AiError,
   providerInfo,
   isFreeOpenRouterModel,
+  httpReason,
   redact,
   buildPrompt,
   parseAnswer,

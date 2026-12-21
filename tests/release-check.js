@@ -7151,6 +7151,15 @@ async function runAiTests() {
       assert(calls[2].model === 'pic/model:free' && typeof calls[2].messages[0].content === 'string', 'No text model set: the picture model answers, as plain text');
     });
 
+    await check('AI: a 429 or 503 from OpenRouter says what the service said and that free models are busy or limited', async () => {
+      const body = JSON.stringify({ error: { message: 'Provider returned error', code: 429, metadata: { raw: 'gemma-3-27b-it:free is temporarily rate-limited upstream' } } });
+      const limited = ai.httpReason('openrouter', 429, body, { model: 'x/y:free' });
+      assert(limited.includes('rate-limited upstream') && limited.includes('share one small daily allowance'), `Unexpected: ${limited}`);
+      const down = ai.httpReason('openrouter', 503, JSON.stringify({ error: { message: 'No instances available' } }), { model: 'x/y:free' });
+      assert(down.includes('HTTP 503: No instances available') && down.includes('try another'), `Unexpected: ${down}`);
+      assert(ai.httpReason('gemini', 429, '{}', {}) === 'daily limit or rate limit reached', 'No message from the service: the short reason');
+    });
+
     await check('AI: providers are tried in order, the next one is used when one fails, and each gets the picture in its own format', async () => {
       mock.requests.length = 0;
       const providers = [
@@ -7163,7 +7172,7 @@ async function runAiTests() {
       try { await ai.suggestWith(providers, request, { endpoints }); } catch (e) { err = e; }
       assert(err && err.code === 'failed', `Expected every provider to fail, got ${err && err.message}`);
       assert(err.message.includes(`Ollama: not running at 127.0.0.1:${deadPort}.`), `Missing the Ollama reason: ${err.message}`);
-      assert(err.message.includes('Gemini: daily limit or rate limit reached.'), `Missing the Gemini reason: ${err.message}`);
+      assert(err.message.includes('Gemini: daily limit or rate limit reached: Resource has been exhausted'), `Missing the Gemini reason: ${err.message}`);
       assert(err.message.includes('Groq: the API key was refused (HTTP 401: Invalid API Key'), `Missing the Groq reason: ${err.message}`);
       assert(!err.message.includes('OpenRouter'), 'A provider that is turned off should not be tried');
       assert(!/SECRET/.test(err.message), `An API key is in the error message: ${err.message}`);
