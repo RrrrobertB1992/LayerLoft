@@ -461,6 +461,8 @@ router.put('/:id/size', authenticate, (req, res) => {
 router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrinter'), async (req, res) => {
   try {
     const { printer_id } = req.body;
+    // Start printing right after the upload (off unless the request asks for it).
+    const startPrint = req.body.start_print === true || req.body.start_print === 'true';
     if (!printer_id) return res.status(400).json({ error: 'Printer ID required' });
     
     const file = get('SELECT f.*, m.user_id as model_owner FROM files f JOIN models m ON f.model_id = m.id WHERE f.id=?', [Number(req.params.id)]);
@@ -482,16 +484,34 @@ router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrint
     const fileData = fs.readFileSync(targetPath);
     const blob = new Blob([fileData]);
     
-    const fd = new FormData();
-    fd.append('file', blob, file.original_name || file.filename);
-    fd.append('root', 'gcodes');
-    
-    const moonrakerUrl = `${printer.url}/server/files/upload`;
-    
     const headers = {};
     if (printer.api_key) {
       headers['X-Api-Key'] = printer.api_key;
     }
+
+    // Only start the print when the printer is not busy. If its state can't be read,
+    // Moonraker decides: it refuses to start a print while one is running.
+    let startNow = startPrint;
+    let notStartedReason = null;
+    if (startNow) {
+      try {
+        const statusRes = await fetch(`${printer.url}/printer/objects/query?print_stats`, { headers, signal: AbortSignal.timeout(5000) });
+        if (statusRes.ok) {
+          const state = (await statusRes.json())?.result?.status?.print_stats?.state;
+          if (state === 'printing' || state === 'paused') {
+            startNow = false;
+            notStartedReason = `The printer is ${state}, so the file was sent but not started.`;
+          }
+        }
+      } catch (e) { /* state unknown: let Moonraker decide */ }
+    }
+
+    const fd = new FormData();
+    fd.append('file', blob, file.original_name || file.filename);
+    fd.append('root', 'gcodes');
+    if (startNow) fd.append('print', 'true');
+
+    const moonrakerUrl = `${printer.url}/server/files/upload`;
 
     const response = await fetch(moonrakerUrl, {
       method: 'POST',
@@ -505,7 +525,7 @@ router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrint
     }
     
     const result = await response.json();
-    res.json({ success: true, result });
+    res.json({ success: true, result, started: startNow, ...(notStartedReason ? { message: notStartedReason } : {}) });
   } catch (e) {
     console.error('Send to printer error:', e);
     res.status(500).json({ error: 'Failed to send to printer: ' + e.message });
