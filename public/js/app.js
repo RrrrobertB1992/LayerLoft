@@ -417,7 +417,7 @@ const App = {
               <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${UI.esc(p.name)}</span>
             </span>
           </div>
-          ${UI.printerTempsMode(p) === 'hidden' ? '' : `<div class="sidebar-printer-temps" style="display:none">${UI.printerTempsHtml({}, ['extruder'])}</div>`}
+          ${UI.printerTempsMode(p) === 'hidden' ? '' : `<div class="sidebar-printer-temps" style="display:none">${UI.printerTempsHtml({}, ['extruder'])}</div><div class="sidebar-printer-job" style="display:none"></div>`}
         </div>
       `).join('');
 
@@ -440,12 +440,16 @@ const App = {
           this.printerSockets[p.id] = ws;
           this.setPrinterStatus(p.id, 'connecting');
           // What this connection knows: the nozzle heaters shown and each heater's temperature.
-          ws.layerloft = { extruders: ['extruder'], temps: {} };
+          ws.layerloft = { extruders: ['extruder'], temps: {}, job: {} };
 
           const subscribe = (extruders) => {
             ws.layerloft.extruders = extruders;
             const objects = { heater_bed: ['temperature', 'target'] };
             extruders.forEach(name => { objects[name] = ['temperature', 'target']; });
+            // What it is printing and how far along (Klipper skips an object a printer lacks).
+            objects.print_stats = ['state', 'filename', 'print_duration'];
+            objects.virtual_sdcard = ['progress'];
+            objects.display_status = ['progress'];
             ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'printer.objects.subscribe', params: { objects }, id: 1 }));
             this.drawPrinterTemps(p.id);
           };
@@ -480,6 +484,14 @@ const App = {
               Object.keys(status).forEach(name => {
                 if (status[name] && typeof status[name].temperature === 'number') ws.layerloft.temps[name] = status[name].temperature;
               });
+              const job = ws.layerloft.job;
+              if (status.print_stats) {
+                if (typeof status.print_stats.state === 'string') job.state = status.print_stats.state;
+                if (typeof status.print_stats.filename === 'string') job.filename = status.print_stats.filename;
+                if (typeof status.print_stats.print_duration === 'number') job.duration = status.print_stats.print_duration;
+              }
+              if (status.virtual_sdcard && typeof status.virtual_sdcard.progress === 'number') job.sdcardProgress = status.virtual_sdcard.progress;
+              if (status.display_status && typeof status.display_status.progress === 'number') job.displayProgress = status.display_status.progress;
               this.drawPrinterTemps(p.id);
             } catch(e){}
           };
@@ -492,6 +504,8 @@ const App = {
               if (dot) dot.style.background = 'var(--error)';
               const temps = widget.querySelector('.sidebar-printer-temps');
               if (temps) temps.style.display = 'none';
+              const jobBox = widget.querySelector('.sidebar-printer-job');
+              if (jobBox) jobBox.style.display = 'none';
             }
             if (this.printerSockets[p.id] === ws) delete this.printerSockets[p.id];
           };
@@ -520,6 +534,13 @@ const App = {
     const box = widget && widget.querySelector('.sidebar-printer-temps');
     if (!ws || !ws.layerloft || !box) return;
     box.innerHTML = UI.printerTempsHtml(ws.layerloft.temps, ws.layerloft.extruders);
+    // The job line shows only while the printer prints or is paused.
+    const jobBox = widget.querySelector('.sidebar-printer-job');
+    if (jobBox) {
+      const html = UI.printerJobHtml(ws.layerloft.job);
+      jobBox.innerHTML = html;
+      jobBox.style.display = html ? 'block' : 'none';
+    }
   },
 
   /** Closes a printer's sidebar connection without marking its widget as failed. */

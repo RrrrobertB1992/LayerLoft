@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.8.2 (December 21, 2026): The sidebar printer card shows the print's progress
+
+- **The sidebar printer card shows the print's progress ([#200](https://github.com/RrrrobertB1992/LayerLoft/pull/200)):** while a printer prints or is paused, its card shows the file name, a progress bar with the percent, and the time left (guessed from the time printed so far), or "Paused" (issue #153). It reads `print_stats`, `virtual_sdcard` and `display_status` from the connection the card already uses. An idle printer's card stays as it was, and a printer whose temperatures are set to Hidden shows nothing extra.
+
 ### 4.8.1 (December 21, 2026): Browsers keep 3D model files instead of downloading them again
 
 - **Browsers keep 3D model files ([#197](https://github.com/RrrrobertB1992/LayerLoft/pull/197)):** the files LayerLoft serves for the 3D viewer and the model cards (`/store-files`, `/library-files`, `/uploads` and `/api/files/<id>/stream`) now come with a `Cache-Control: private` time: a day for files in the store (their folder is named after their content) and an hour for the rest. Opening a model again no longer downloads its file again, and after that time the browser only asks whether it changed (a short 304 answer). The access check for private collections still runs on that question, and `private` keeps a proxy in front of LayerLoft from storing the files. The pages also stop adding `?t=<time>` to the address of each model file (the 3D viewer, model cards and the model page did), which made every visit a new address that no cache could use. No database change.

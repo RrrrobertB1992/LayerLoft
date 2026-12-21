@@ -1911,6 +1911,16 @@ async function runStaticAndUiChecks() {
     assert(/>N1: 210°C</.test(fourNozzles) && />N2: 25°C</.test(fourNozzles) && />N3: --°C</.test(fourNozzles) && />N4: 200°C</.test(fourNozzles) && />B: 60°C</.test(fourNozzles), 'Four nozzles should read N1 to N4, then the bed');
     assert(/>N: --°C</.test(UI.printerTempsHtml({}, [])) && />B: --°C</.test(UI.printerTempsHtml()), 'Unknown temperatures should read --°C');
 
+    // The job line in the sidebar (#153): only while printing or paused.
+    assert(UI.printerJobHtml({ state: 'standby' }) === '' && UI.printerJobHtml({ state: 'complete', filename: 'a.gcode' }) === '' && UI.printerJobHtml() === '', 'An idle printer shows no job line');
+    const jobHtml = UI.printerJobHtml({ state: 'printing', filename: 'folder/Cupcake <b>.gcode', duration: 1800, sdcardProgress: 0.25 });
+    assert(/Cupcake &lt;b&gt;/.test(jobHtml) && !/<b>/.test(jobHtml) && !/\.gcode</.test(jobHtml.replace(/title="[^"]*"/, '')), 'The file name is shown without its folder and ending, and escaped');
+    assert(/aria-valuenow="25"/.test(jobHtml) && />25%</.test(jobHtml) && />90 min left|>1 h 30 min left</.test(jobHtml), `25% after 30 minutes means 1 h 30 min left: ${jobHtml}`);
+    assert(/Paused/.test(UI.printerJobHtml({ state: 'paused', filename: 'a.gcode', sdcardProgress: 0.5, duration: 600 })), 'A paused print says Paused');
+    assert(/aria-valuenow="40"/.test(UI.printerJobHtml({ state: 'printing', filename: 'a.gcode', displayProgress: 0.4, duration: 600 })), 'display_status progress is used when virtual_sdcard has none');
+    assert(!/progressbar/.test(UI.printerJobHtml({ state: 'printing', filename: 'a.gcode' })), 'No progress known, no bar');
+    assert(UI.printerTimeLeft(60, 0.005) === '' && UI.printerTimeLeft(0, 0.5) === '' && UI.printerTimeLeft(600, 0.5) === '10 min left' && UI.printerTimeLeft(3600, 0.5) === '1 h 0 min left', 'Time left needs some progress to guess from');
+
     // 5. OIDC SSO Login Form rendering (Issue #84 guard)
     const oidcLoginHtml = UI.loginForm(false, { oidc_enabled: true, oidc_button_label: 'Pocket-ID SSO' });
     assert(oidcLoginHtml.includes('href="/api/auth/oidc/login"'), 'Expected SSO button link in login form when oidc_enabled (Issue #84)');
