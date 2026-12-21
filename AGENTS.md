@@ -6,7 +6,7 @@ Rules for any AI agent (or human) working on LayerLoft. Read this before making 
 
 LayerLoft is a self-hosted library and slicing workspace for 3D printer models, customized for its owner. It is a modified fork of [GyroidVault](https://github.com/TeeCodeDev/GyroidVault) (v2.5.0) by TeeCodeDev. It is licensed under AGPL-3.0 and hosted publicly on GitHub.
 
-The tech stack is the one the fork started with: Node.js (20 or newer; CI uses 22), Express, SQLite through `sql.js`, and a plain JavaScript front end in `public/` with vendored libraries (three.js and others). Do not introduce a framework, language or build tool until the owner has approved it.
+The tech stack is the one the fork started with: Node.js (20 or newer; CI uses 22), Express, SQLite through `sql.js`, and a plain JavaScript front end in `public/` with vendored libraries (three.js and others). Do not introduce a framework, language or build tool until the owner has approved it. The owner approved a **front-end framework** on December 21, 2026, for the redesign in issue #67. That approval covers only #67, and the choice of framework is still open: compare a few, say why, and wait for the owner's OK on the pick before adding any dependency or build step. For everything else this rule stands.
 
 ## Git and pull requests
 
@@ -31,6 +31,7 @@ Every issue and every pull request gets labels when it is opened (the owner's ru
 
 - One kind: `bug` for a fix, `enhancement` for a new feature or a change to an existing one. A PR that does both takes the kind of its main change, the one its version bump is for. `documentation` goes beside it on a PR or issue that is mostly docs.
 - The matching `area: ...` label, for example `area: printers` or `area: testing`. A change that touches two areas gets both; use the existing labels (`gh api repos/RrrrobertB1992/LayerLoft/labels` lists them) and don't make new ones without asking.
+- Open issues also get one version label, for the size of the change when it is built: `version: patch`, `version: minor` or `version: major`, chosen with the rules in "Version numbers" below. It is a guess made when the issue is written; the PR's own bump decides. Change the label when the plan changes.
 - Add them with `gh api repos/RrrrobertB1992/LayerLoft/issues/<number>/labels -f "labels[]=bug" -f "labels[]=area: testing"` (a PR's number works there too), right after opening it.
 
 ## Version numbers
