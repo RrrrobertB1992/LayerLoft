@@ -365,7 +365,11 @@ async function listModels(cfg, opts = {}) {
  * Tries one provider. Returns { ok: true, tags, category } or { ok: false, reason }.
  * cfg: { id, label, model, url (Ollama), apiKey (online providers) }.
  */
-async function tryProvider(cfg, request, opts = {}) {
+async function tryProvider(cfgIn, request, opts = {}) {
+  // A model with a picture goes to the picture model (cfg.model). One without goes to the
+  // text model when one is set, so a picture is never sent to a model that cannot read it
+  // and a plain text question does not use up a picture model's allowance.
+  const cfg = (!request.image && cfgIn.textModel) ? { ...cfgIn, model: cfgIn.textModel } : cfgIn;
   const info = providerInfo(cfg.id);
   if (!info) return { ok: false, reason: 'unknown provider' };
   const secrets = [cfg.apiKey].filter(Boolean);

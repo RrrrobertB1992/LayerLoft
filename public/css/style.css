@@ -2319,6 +2319,8 @@ form.is-dirty .settings-save-status {
   .printer-item-name > span:last-child { white-space: normal; overflow-wrap: anywhere; }
   /* An AI provider's arrows and On box stay beside its name; the note goes under it. */
   .ai-provider-note { order: 2; flex-basis: 100%; padding-left: 2px; }
+  .ai-row-status { order: 3; }
+  .ai-row-toggle { white-space: nowrap; flex-shrink: 0; }
   /* Dragging doesn't work with a finger, so the arrows do the ordering on a phone. */
   .ai-drag-handle { display: none !important; }
   .ai-provider-controls { gap: 2px; }

@@ -62,7 +62,7 @@ router.put('/settings', authenticate, requirePermission('manageSettings'), (req,
 router.post('/test', authenticate, requirePermission('manageSettings'), async (req, res) => {
   try {
     const body = req.body || {};
-    const r = await aiSuggestions.testSettings({ order: body.order, providers: body.providers }, { only: body.only || null });
+    const r = await aiSuggestions.testSettings({ order: body.order, providers: body.providers }, { only: body.only || null, mode: body.mode === 'text' ? 'text' : 'picture' });
     logger.info('AI', `Settings test${body.only ? ` of ${body.only}` : ''}: ${r.ok ? `${r.label} answered` : 'no provider answered'}`);
     res.json(r);
   } catch (e) {

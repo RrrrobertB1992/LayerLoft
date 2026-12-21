@@ -158,49 +158,95 @@ Object.assign(UI, {
       ${this.secretReveal(`ai:${p.id}`, 'key')}`;
   },
 
-  /** One provider in Settings > AI. */
+  /** The status word on a provider's row: Off, Needs a key, or Ready. */
+  aiRowStatus(p) {
+    if (!p.enabled) return ['off', 'Off'];
+    if (p.needs_key && !p.has_key) return ['warn', 'Needs a key'];
+    return ['ok', 'Ready'];
+  },
+
+  /** One model choice in a provider's row: a list that fills itself, and a box to type a name. */
+  aiModelControl(id, kind, p) {
+    const text = kind === 'text';
+    const value = text ? (p.text_model || '') : (p.model && p.model !== p.default_model ? p.model : '');
+    const inputId = text ? `ai-${id}-text-model` : `ai-${id}-model`;
+    const listId = text ? `ai-${id}-text-models` : `ai-${id}-models`;
+    const field = 'width:100%;padding:7px 10px;font-size:.85rem';
+    const title = text ? 'Model with no picture' : 'Model with a picture';
+    const help = text
+      ? 'Used for a model that has no picture (a G-code file, say), so nothing is sent to a picture model for it. Empty: the same model as with a picture.'
+      : 'Used when the model has a picture. Pick one that can read pictures.';
+    const placeholder = text ? 'Same as the model with a picture' : (p.default_model || '');
+    return `
+      <div class="ai-model-control" data-kind="${kind}" style="font-size:.78rem;color:var(--text-secondary)">
+        <div style="font-weight:600;color:var(--text-primary);font-size:.82rem">${title}</div>
+        <div style="margin:2px 0 6px;line-height:1.4">${help}</div>
+        <select class="form-select ai-models-select" id="${listId}" aria-label="${title}: choose from the list" style="${field}" disabled>
+          <option value="">Loading the list…</option>
+        </select>
+        <input type="text" class="form-input" id="${inputId}" value="${this.esc(value)}" placeholder="${this.esc(placeholder)}" aria-label="${title}: or type a name" autocomplete="off" spellcheck="false" style="${field};margin-top:6px">
+      </div>`;
+  },
+
+  /** One provider in Settings > AI: a slim row that opens to connect, choose models and test. */
   aiProviderRow(p, index) {
     const id = this.esc(p.id);
     const label = this.esc(p.label);
     const field = 'width:100%;padding:7px 10px;font-size:.85rem';
+    const [stateKey, stateText] = this.aiRowStatus(p);
     return `
-      <div class="ai-provider-row" data-provider="${id}" style="padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-secondary)">
+      <div class="ai-provider-row" data-provider="${id}" data-has-key="${p.has_key ? '1' : '0'}" style="padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-secondary)">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <span class="ai-drag-handle" draggable="true" title="Drag to change the order" aria-hidden="true" style="cursor:grab;user-select:none;color:var(--text-muted);font-size:1.1rem;line-height:1;padding:2px 4px">⋮⋮</span>
           <span class="ai-provider-pos" style="font-size:.75rem;color:var(--text-muted);min-width:1.2em">${index + 1}.</span>
           <strong class="ai-provider-name">${label}</strong>
           <span class="ai-provider-note" style="font-size:.75rem;color:var(--text-muted)">${p.needs_key ? 'online, free tier' : 'on this computer'}</span>
+          <span class="ai-row-status" id="ai-${id}-status" data-state="${stateKey}" style="font-size:.72rem;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:${stateKey === 'ok' ? 'var(--success)' : stateKey === 'warn' ? 'var(--accent-pink)' : 'var(--text-muted)'}">${stateText}</span>
           <span class="ai-provider-controls">
           <button type="button" class="btn btn-ghost btn-xs ai-move-up" aria-label="Move ${label} up" title="Move up" onclick="App.moveAiProvider('${id}', -1)">↑</button>
           <button type="button" class="btn btn-ghost btn-xs ai-move-down" aria-label="Move ${label} down" title="Move down" onclick="App.moveAiProvider('${id}', 1)">↓</button>
           <label style="display:inline-flex;align-items:center;gap:6px;font-size:.85rem;cursor:pointer">
-            <input type="checkbox" class="ai-provider-enabled" id="ai-${id}-enabled" ${p.enabled ? 'checked' : ''}> On
+            <input type="checkbox" class="ai-provider-enabled" id="ai-${id}-enabled" ${p.enabled ? 'checked' : ''} onchange="App.updateAiRow('${id}')"> On
           </label>
           </span>
         </div>
-        <div class="ai-provider-help" style="font-size:.78rem;color:var(--text-secondary);margin:8px 0 10px;line-height:1.5">${this.aiProviderHelp(p.id)}</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px, 100%),1fr));gap:10px">
-          ${p.id === 'ollama' ? `
-          <label style="font-size:.78rem;color:var(--text-secondary)">Address
-            <input type="text" class="form-input" id="ai-ollama-url" value="${this.esc(p.url || '')}" placeholder="http://localhost:11434" autocomplete="off" spellcheck="false" style="${field}">
-          </label>` : ''}
-          <label style="font-size:.78rem;color:var(--text-secondary)">Model
-            <input type="text" class="form-input" id="ai-${id}-model" value="${this.esc(p.model && p.model !== p.default_model ? p.model : '')}" placeholder="${this.esc(p.default_model || '')}" autocomplete="off" spellcheck="false" style="${field}">
-            <select class="form-select ai-models-select" id="ai-${id}-models" aria-label="Available models for ${label}" style="display:none;margin-top:6px;${field}" onchange="App.pickAiModel('${id}', this.value)"></select>
-            <div style="margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <button type="button" class="btn btn-ghost btn-xs ai-models-btn" id="ai-${id}-models-btn" onclick="App.loadAiModels('${id}')">Show available models</button>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px">
+          <div class="ai-row-summary" id="ai-${id}-summary" style="font-size:.78rem;color:var(--text-secondary);min-width:0;overflow-wrap:anywhere"></div>
+          <button type="button" class="btn btn-ghost btn-xs ai-row-toggle" id="ai-${id}-toggle" aria-expanded="false" aria-controls="ai-${id}-body" onclick="App.toggleAiRow('${id}')">Set up ▾</button>
+        </div>
+        <div class="ai-row-body" id="ai-${id}-body" hidden style="margin-top:12px;display:none;flex-direction:column;gap:14px">
+          <div class="ai-provider-help" style="font-size:.78rem;color:var(--text-secondary);line-height:1.5">${this.aiProviderHelp(p.id)}</div>
+          <div>
+            <div style="font-weight:600;font-size:.85rem;margin-bottom:6px">1. Connect</div>
+            ${p.id === 'ollama' ? `
+            <label style="font-size:.78rem;color:var(--text-secondary)">Address
+              <input type="text" class="form-input" id="ai-ollama-url" value="${this.esc(p.url || '')}" placeholder="http://localhost:11434" autocomplete="off" spellcheck="false" style="${field}">
+            </label>` : ''}
+            ${p.needs_key ? `
+            <label style="font-size:.78rem;color:var(--text-secondary)">API key
+              <input type="password" class="form-input" id="ai-${id}-key" value="" placeholder="${p.has_key ? 'Type a new key to replace the saved one' : 'Paste your API key'}" autocomplete="new-password" spellcheck="false" style="${field}">
+              <div class="ai-key-state" id="ai-${id}-key-state" style="margin-top:4px;font-size:.75rem;color:var(--text-secondary)">${this.aiKeyState(p)}</div>
+            </label>` : ''}
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+              <span style="font-weight:600;font-size:.85rem">2. Choose models</span>
+              <button type="button" class="btn btn-ghost btn-xs ai-models-btn" id="ai-${id}-models-btn" onclick="App.loadAiModels('${id}')">Refresh the lists</button>
               <span class="ai-models-result" id="ai-${id}-models-result" style="font-size:.75rem"></span>
             </div>
-          </label>
-          ${p.needs_key ? `
-          <label style="font-size:.78rem;color:var(--text-secondary)">API key
-            <input type="password" class="form-input" id="ai-${id}-key" value="" placeholder="${p.has_key ? 'Type a new key to replace the saved one' : 'Paste your API key'}" autocomplete="new-password" spellcheck="false" style="${field}">
-            <div class="ai-key-state" id="ai-${id}-key-state" style="margin-top:4px;font-size:.75rem;color:var(--text-secondary)">${this.aiKeyState(p)}</div>
-          </label>` : ''}
-        </div>
-        <div style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap">
-          <button type="button" class="btn btn-secondary btn-xs ai-test-btn" id="ai-test-${id}" onclick="App.testAiProvider('${id}')">Test</button>
-          <span class="ai-test-result" id="ai-test-${id}-result" style="font-size:.8rem"></span>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px, 100%),1fr));gap:14px">
+              ${this.aiModelControl(p.id, 'picture', p)}
+              ${this.aiModelControl(p.id, 'text', p)}
+            </div>
+          </div>
+          <div>
+            <div style="font-weight:600;font-size:.85rem;margin-bottom:6px">3. Test</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <button type="button" class="btn btn-secondary btn-xs ai-test-btn" id="ai-test-${id}" onclick="App.testAiProvider('${id}', 'picture')">Test with a picture</button>
+              <button type="button" class="btn btn-secondary btn-xs ai-test-btn" id="ai-test-${id}-text" onclick="App.testAiProvider('${id}', 'text')">Test with no picture</button>
+              <span class="ai-test-result" id="ai-test-${id}-result" style="font-size:.8rem"></span>
+            </div>
+          </div>
         </div>
       </div>`;
   },
@@ -385,6 +431,7 @@ Object.assign(App, {
         <div class="panel-body">${UI.aiSettingsForm(settings)}</div>
       </div>`;
     this.bindAiProviderDrag();
+    this.watchAiConnectFields();
   },
 
   /** Drag-to-sort for the provider rows. A row is dragged by its handle, so its fields still work as usual. */
@@ -445,7 +492,8 @@ Object.assign(App, {
       const id = row.dataset.provider;
       const p = {
         enabled: row.querySelector('.ai-provider-enabled').checked,
-        model: (row.querySelector(`#ai-${id}-model`) || {}).value || ''
+        model: (row.querySelector(`#ai-${id}-model`) || {}).value || '',
+        text_model: (row.querySelector(`#ai-${id}-text-model`) || {}).value || ''
       };
       const url = row.querySelector('#ai-ollama-url');
       if (id === 'ollama' && url) p.url = url.value;
@@ -479,64 +527,112 @@ Object.assign(App, {
       if (state && p) state.innerHTML = UI.aiKeyState(p);
       const input = document.getElementById(`ai-${id}-key`);
       if (input) { input.value = ''; input.placeholder = 'Paste your API key'; }
+      const rowEl = document.querySelector(`#ai-provider-list .ai-provider-row[data-provider="${id}"]`);
+      if (rowEl) { rowEl.dataset.hasKey = '0'; this.updateAiRow(id); }
       this.toast(`${p ? p.label : id} key removed`);
     } catch (e) {
       this.toast(e.message || 'Failed to remove the key', 'error');
     }
   },
 
-  /** Puts the model chosen in the list into the Model box. */
-  pickAiModel(id, value) {
-    const input = document.getElementById(`ai-${id}-model`);
-    if (input && value) input.value = value;
+  /** Opens or closes a provider's row; the first time it opens, the model lists load. */
+  toggleAiRow(id) {
+    const body = document.getElementById(`ai-${id}-body`);
+    const btn = document.getElementById(`ai-${id}-toggle`);
+    if (!body || !btn) return;
+    const open = body.hidden;
+    body.hidden = !open;
+    body.style.display = open ? 'flex' : 'none';
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = open ? 'Close ▴' : 'Set up ▾';
+    if (open && !body.dataset.loaded) { body.dataset.loaded = '1'; this.loadAiModels(id); }
+  },
+
+  /** Redraws a row's status word and its one-line summary from what is in the form. */
+  updateAiRow(id) {
+    const row = document.querySelector(`#ai-provider-list .ai-provider-row[data-provider="${id}"]`);
+    if (!row) return;
+    const enabled = row.querySelector('.ai-provider-enabled').checked;
+    const keyInput = row.querySelector(`#ai-${id}-key`);
+    const needsKey = Boolean(keyInput);
+    const hasKey = (keyInput && keyInput.value.trim()) || (row.dataset.hasKey === '1');
+    const status = row.querySelector(`#ai-${id}-status`);
+    if (status) {
+      const [k, t] = !enabled ? ['off', 'Off'] : (needsKey && !hasKey) ? ['warn', 'Needs a key'] : ['ok', 'Ready'];
+      status.dataset.state = k;
+      status.textContent = t;
+      status.style.color = k === 'ok' ? 'var(--success)' : k === 'warn' ? 'var(--accent-pink)' : 'var(--text-muted)';
+    }
+    const picture = (row.querySelector(`#ai-${id}-model`) || {}).value.trim();
+    const text = (row.querySelector(`#ai-${id}-text-model`) || {}).value.trim();
+    const defaultModel = (row.querySelector(`#ai-${id}-model`) || {}).placeholder || 'the default';
+    const summary = row.querySelector(`#ai-${id}-summary`);
+    if (summary) summary.textContent = `With a picture: ${picture || defaultModel}. With no picture: ${text || 'the same model'}.`;
+  },
+
+  /** Puts a model chosen in a list into its box. */
+  pickAiModel(id, kind, value) {
+    const input = document.getElementById(kind === 'text' ? `ai-${id}-text-model` : `ai-${id}-model`);
+    if (input) { input.value = value; this.updateAiRow(id); }
   },
 
   /**
    * Asks the provider which models it offers (with the address and key in the row, else the
-   * saved ones) and shows them in a list under the Model box. You can still type any name.
+   * saved ones) and fills both lists: models that can read pictures for the first, every
+   * model for the second. Runs by itself when a row is opened and when a key or address
+   * is typed. You can still type any name.
    */
   async loadAiModels(id) {
-    const btn = document.getElementById(`ai-${id}-models-btn`);
     const out = document.getElementById(`ai-${id}-models-result`);
-    const list = document.getElementById(`ai-${id}-models`);
-    if (!out || !list) return;
+    const pictureList = document.getElementById(`ai-${id}-models`);
+    const textList = document.getElementById(`ai-${id}-text-models`);
+    if (!out || !pictureList || !textList) return;
+    const btn = document.getElementById(`ai-${id}-models-btn`);
     if (btn) btn.disabled = true;
     out.style.color = 'var(--text-muted)';
     out.textContent = 'Asking…';
+    const failed = (msg) => {
+      out.style.color = 'var(--accent-pink)';
+      out.textContent = msg;
+      for (const l of [pictureList, textList]) { l.innerHTML = '<option value="">No list: type a name below</option>'; l.disabled = true; }
+    };
     try {
       const values = this.aiFormValues().providers[id] || {};
       const r = await API.getAiProviderModels({ provider: id, url: values.url, api_key: values.api_key });
-      if (!r.ok) {
-        out.style.color = 'var(--accent-pink)';
-        out.textContent = `Could not get the list: ${r.reason}`;
-        return;
-      }
-      // A list under the box, not the browser's own drop-down: that one gets covered by the
-      // browser's saved-login pop-up when the box is empty.
+      if (!r.ok) return failed(`Could not get the list: ${r.reason}`);
       const opt = m => {
-        const bits = [m.label && m.label !== m.id ? `${m.label} (${m.id})` : m.id];
+        const name = m.label && m.label !== m.id ? `${m.label} (${m.id})` : m.id;
         const extra = [m.note, m.vision === true ? 'sees pictures' : m.vision === false ? 'text only' : ''].filter(Boolean).join(', ');
-        return `<option value="${UI.esc(m.id)}">${UI.esc(bits[0])}${extra ? ' - ' + UI.esc(extra) : ''}</option>`;
+        return `<option value="${UI.esc(m.id)}">${UI.esc(name)}${extra ? ' - ' + UI.esc(extra) : ''}</option>`;
       };
       // Grouped when the provider says what the models are for.
-      const groups = [];
-      for (const m of r.models) {
-        const name = m.group || '';
-        let g = groups.find(x => x.name === name);
-        if (!g) groups.push(g = { name, models: [] });
-        g.models.push(m);
-      }
-      list.innerHTML = '<option value="">Choose a model…</option>' + groups.map(g => g.name
-        ? `<optgroup label="${UI.esc(g.name)}">${g.models.map(opt).join('')}</optgroup>`
-        : g.models.map(opt).join('')).join('');
-      list.style.display = r.models.length ? '' : 'none';
+      const grouped = (models) => {
+        const groups = [];
+        for (const m of models) {
+          const name = m.group || '';
+          let g = groups.find(x => x.name === name);
+          if (!g) groups.push(g = { name, models: [] });
+          g.models.push(m);
+        }
+        return groups.map(g => g.name ? `<optgroup label="${UI.esc(g.name)}">${g.models.map(opt).join('')}</optgroup>` : g.models.map(opt).join('')).join('');
+      };
+      // The picture list leaves out models the provider says are text only.
+      const seeing = r.models.filter(m => m.vision !== false);
+      pictureList.innerHTML = '<option value="">Choose a model…</option>' + grouped(seeing);
+      textList.innerHTML = '<option value="">Choose a model…</option>' + grouped(r.models);
+      pictureList.disabled = textList.disabled = false;
+      pictureList.onchange = () => { if (pictureList.value) this.pickAiModel(id, 'picture', pictureList.value); };
+      textList.onchange = () => { if (textList.value) this.pickAiModel(id, 'text', textList.value); };
+      // Show the model that is in each box, when it is in the list.
+      const sync = (list, inputId) => { const v = (document.getElementById(inputId) || {}).value; if (v && [...list.options].some(o => o.value === v)) list.value = v; };
+      sync(pictureList, `ai-${id}-model`);
+      sync(textList, `ai-${id}-text-model`);
       out.style.color = r.models.length ? 'var(--success)' : 'var(--text-secondary)';
       out.textContent = r.models.length
-        ? `${r.models.length} model${r.models.length === 1 ? '' : 's'} found. Choose one below, or type a name.`
+        ? `${r.models.length} model${r.models.length === 1 ? '' : 's'} found.`
         : 'No models found. For Ollama, install one first (for example: ollama pull llava).';
       if (r.models.length && r.help) {
-        out.appendChild(document.createElement('br'));
-        out.appendChild(document.createTextNode(r.help + ' '));
+        out.appendChild(document.createTextNode(' ' + r.help + ' '));
         if (/^https:\/\//.test(r.help_url || '')) {
           const a = document.createElement('a');
           a.href = r.help_url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Free limits per model';
@@ -544,22 +640,41 @@ Object.assign(App, {
         }
       }
     } catch (e) {
-      out.style.color = 'var(--accent-pink)';
-      out.textContent = e.message || 'Could not get the list';
+      failed(e.message || 'Could not get the list');
     } finally {
       if (btn) btn.disabled = false;
     }
   },
 
-  /** Tests one provider with what is in its row, saved or not. */
-  async testAiProvider(id) {
-    const btn = document.getElementById(`ai-test-${id}`);
+  /** Loads the lists again a moment after the key or address stops changing. */
+  watchAiConnectFields() {
+    document.querySelectorAll('#ai-provider-list .ai-provider-row').forEach(row => {
+      const id = row.dataset.provider;
+      const reload = () => {
+        clearTimeout(row._aiTimer);
+        row._aiTimer = setTimeout(() => { const body = document.getElementById(`ai-${id}-body`); if (body && !body.hidden) this.loadAiModels(id); }, 700);
+      };
+      const key = row.querySelector(`#ai-${id}-key`);
+      const url = row.querySelector('#ai-ollama-url');
+      if (key) key.addEventListener('input', () => { this.updateAiRow(id); if (key.value.trim().length >= 10) reload(); });
+      if (url) url.addEventListener('input', reload);
+      for (const f of [`#ai-${id}-model`, `#ai-${id}-text-model`]) {
+        const el = row.querySelector(f);
+        if (el) el.addEventListener('input', () => this.updateAiRow(id));
+      }
+      this.updateAiRow(id);
+    });
+  },
+
+  /** Tests one provider with what is in its row, saved or not: with a picture, or with none. */
+  async testAiProvider(id, mode = 'picture') {
+    const btn = document.getElementById(mode === 'text' ? `ai-test-${id}-text` : `ai-test-${id}`);
     const out = document.getElementById(`ai-test-${id}-result`);
     if (!out) return;
     if (btn) btn.disabled = true;
     out.innerHTML = '<span style="color:var(--text-muted)">Testing…</span>';
     try {
-      const r = await API.testAi({ ...this.aiFormValues(), only: id });
+      const r = await API.testAi({ ...this.aiFormValues(), only: id, mode });
       out.innerHTML = UI.aiTestResult(r, true);
     } catch (e) {
       out.innerHTML = UI.aiTestResult({ ok: false, message: e.message || 'The test failed' }, true);

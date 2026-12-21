@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🤖 **Simpler AI settings:** each provider is one compact row with setup steps and a status, and you can pick one model for models with a picture and another for models with none (like G-code), so a picture is never sent to a text-only model.
 - 🤖 **Pick an AI model from a list:** Settings > AI has a **Show available models** button that asks the provider (and your key) which models you can use.
 - ⚡ **Models open faster the second time:** your browser keeps the 3D model files for a day (an hour for loose files) instead of downloading them again.
 - 🔑 **Safer logins:** API keys run out (you pick 30 days, 90 days, 1 year or never), a new password needs the current one, **Sign out everywhere** is under Profile, and logging out ends that login for good.

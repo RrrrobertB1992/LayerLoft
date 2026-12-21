@@ -7138,6 +7138,19 @@ async function runAiTests() {
       assert(noPicture.ok && plain.length === 1 && typeof plain[0].body.messages[0].content === 'string', 'Without a picture the content is plain text, sent once');
     });
 
+    await check('AI: a model with a picture goes to the picture model, one without goes to the text model (when set), so no picture reaches a text model', async () => {
+      mock.requests.length = 0;
+      const cfg = { id: 'openrouter', model: 'pic/model:free', textModel: 'plain/model:free', apiKey: 'sk-or-x' };
+      assert((await ai.tryProvider(cfg, request, { endpoints })).ok, 'The picture request should work');
+      assert((await ai.tryProvider(cfg, { prompt: 'Suggest tags' }, { endpoints })).ok, 'The text request should work');
+      assert((await ai.tryProvider({ ...cfg, textModel: '' }, { prompt: 'Suggest tags' }, { endpoints })).ok, 'With no text model the picture model is used');
+      const calls = mock.requests.filter(q => q.url === '/openrouter/chat/completions').map(q => q.body);
+      assert(calls.length === 3, `Expected three calls, got ${calls.length}`);
+      assert(calls[0].model === 'pic/model:free' && Array.isArray(calls[0].messages[0].content), 'A model with a picture goes to the picture model, with the picture');
+      assert(calls[1].model === 'plain/model:free' && typeof calls[1].messages[0].content === 'string', 'A model with no picture goes to the text model, as plain text');
+      assert(calls[2].model === 'pic/model:free' && typeof calls[2].messages[0].content === 'string', 'No text model set: the picture model answers, as plain text');
+    });
+
     await check('AI: providers are tried in order, the next one is used when one fails, and each gets the picture in its own format', async () => {
       mock.requests.length = 0;
       const providers = [
@@ -7375,6 +7388,24 @@ async function runAiTests() {
       assert(gem().key_hint.endsWith('wxyz'), `The key should be replaced, got ${gem().key_hint}`);
       r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { remove_key: true }, groq: { remove_key: true } } } });
       assert(!gem().has_key && !grq().has_key && gem().key_hint === undefined, `Keys should be removed: ${JSON.stringify(r.data)}`);
+    });
+
+    await check('AI settings: a text model is saved apart from the picture model, checked like it, shown back, and tried alone by a test with mode "text"', async () => {
+      let r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { model: 'pic-model', text_model: 'text-model' } } } });
+      assert(r.status === 200, `Saving a text model failed: ${JSON.stringify(r.data)}`);
+      let ollamaCfg = r.data.providers.find(p => p.id === 'ollama');
+      assert(ollamaCfg.model === 'pic-model' && ollamaCfg.text_model === 'text-model', `Both models should be saved: ${JSON.stringify(ollamaCfg)}`);
+      assert((await api('/api/ai/settings', { method: 'PUT', body: { providers: { openrouter: { text_model: 'openai/gpt-4o' } } } })).status === 400, 'A text model that is not free on OpenRouter should be refused');
+      assert((await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { text_model: 'bad name!' } } } })).status === 400, 'A wrong text model name should be refused');
+      const calls = ollama.requests.length;
+      r = await api('/api/ai/test', { method: 'POST', body: { only: 'ollama', mode: 'text', providers: { ollama: { enabled: false } } } });
+      assert(r.data.ok === true, `The text test should work: ${JSON.stringify(r.data)}`);
+      const sent = ollama.requests.slice(calls).find(q => q.url === '/api/chat').body;
+      assert(sent.model === 'text-model' && sent.messages[0].images === undefined, `The text test should use the text model and send no picture: ${JSON.stringify({ model: sent.model, images: sent.messages[0].images })}`);
+      r = await api('/api/ai/test', { method: 'POST', body: { only: 'ollama', providers: { ollama: { enabled: false } } } });
+      const sent2 = ollama.requests.slice(-1)[0].body;
+      assert(r.data.ok === true && sent2.model === 'pic-model' && Array.isArray(sent2.messages[0].images), 'The default test sends the picture to the picture model');
+      assert((await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { model: '', text_model: '' } } } })).data.providers.find(p => p.id === 'ollama').text_model === '', 'An empty text model means the same as the picture model');
     });
 
     await check('AI settings: the model list route asks the provider, is for admins only, and saves nothing', async () => {
