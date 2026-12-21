@@ -165,3 +165,28 @@ test('Settings > AI: "Show available models" shows a list to pick from, and says
   await expect(page.locator('#ai-ollama-models-result')).toContainText('not running');
   expectNoBrowserErrors(page);
 });
+
+test('Settings > AI: Gemini models are grouped by how much free use they usually give, with a link to the limits', async ({ page }) => {
+  await page.route('**/api/ai/provider-models', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    ok: true,
+    models: [
+      { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', group: 'Flash-Lite: lightest, the most free use', note: '1M tokens in', rank: 1 },
+      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', group: 'Pro: strongest, the least free use (some keys get none)', note: '', rank: 3 },
+      { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview', group: 'Flash: balanced, a good default', note: 'preview: limits can be tighter and it may go away', rank: 2.5 }
+    ],
+    help_url: 'https://ai.google.dev/gemini-api/docs/rate-limits',
+    help: 'Google does not list free limits in the model list.'
+  }) }));
+  await page.goto('/#/settings?tab=ai');
+  await page.locator('.ai-provider-row[data-provider="gemini"]').getByRole('button', { name: 'Show available models' }).click();
+  const picker = page.locator('#ai-gemini-models');
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('optgroup')).toHaveCount(3);
+  await expect(picker.locator('optgroup').first()).toHaveAttribute('label', /most free use/);
+  await expect(picker.locator('option', { hasText: 'Gemini 2.5 Flash-Lite (gemini-2.5-flash-lite)' })).toHaveCount(1);
+  await expect(picker.locator('option', { hasText: 'preview: limits can be tighter' })).toHaveCount(1);
+  await expect(page.locator('#ai-gemini-models-result a')).toHaveAttribute('href', 'https://ai.google.dev/gemini-api/docs/rate-limits');
+  await picker.selectOption('gemini-2.5-pro');
+  await expect(page.locator('#ai-gemini-model')).toHaveValue('gemini-2.5-pro');
+  expectNoBrowserErrors(page);
+});

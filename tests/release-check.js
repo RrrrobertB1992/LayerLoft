@@ -7069,7 +7069,12 @@ async function runAiTests() {
     if (url.startsWith('/gemini/models?')) return { status: 200, json: { models: [
       { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent', 'countTokens'] },
       { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
-      { name: 'models/gemini-2.5-pro', supportedGenerationMethods: ['generateContent'] }] } };
+      { name: 'models/gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', inputTokenLimit: 1048576, supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-2.5-flash-lite', displayName: 'Gemini 2.5 Flash-Lite', inputTokenLimit: 1048576, supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3-flash-preview', displayName: 'Gemini 3 Flash Preview', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-2.5-flash-image', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-2.5-flash-preview-tts', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemma-3-27b-it', displayName: 'Gemma 3 27B', inputTokenLimit: 131072, supportedGenerationMethods: ['generateContent'] }] } };
     if (url === '/groq/models') return { status: 401, json: { error: { message: 'Invalid API Key gsk_SECRET_GROQ_KEY_123' } } };
     if (url === '/openrouter/models') return { status: 200, json: { data: [
       { id: 'google/gemma-3-27b-it:free', architecture: { input_modalities: ['text', 'image'] } },
@@ -7085,7 +7090,11 @@ async function runAiTests() {
       const ollamaList = await ai.listModels({ id: 'ollama', url: mock.url }, { endpoints });
       assert(ollamaList.ok && ollamaList.models.map(m => m.id).join() === 'gemma3:4b,llava:latest', `Unexpected Ollama list ${JSON.stringify(ollamaList)}`);
       const gem = await ai.listModels({ id: 'gemini', apiKey: 'AIzaSECRET_GEMINI_KEY_1' }, { endpoints });
-      assert(gem.ok && gem.models.map(m => m.id).join() === 'gemini-2.5-flash,gemini-2.5-pro', `Gemini should list only models that can answer, without the "models/" start: ${JSON.stringify(gem)}`);
+      assert(gem.ok && gem.models.map(m => m.id).join() === 'gemini-2.5-flash-lite,gemini-2.5-flash,gemini-3-flash-preview,gemini-2.5-pro,gemma-3-27b-it', `Gemini should list only text models that can answer (no image, speech or embedding ones), lightest first, without the "models/" start: ${JSON.stringify(gem.models.map(m => m.id))}`);
+      const byId = id => gem.models.find(m => m.id === id);
+      assert(/Flash-Lite/.test(byId('gemini-2.5-flash-lite').group) && /most free use/.test(byId('gemini-2.5-flash-lite').group) && /least free use/.test(byId('gemini-2.5-pro').group), 'Each Gemini model says how much free use its kind usually gives');
+      assert(byId('gemini-2.5-pro').label === 'Gemini 2.5 Pro' && /1M tokens in/.test(byId('gemini-2.5-pro').note) && /preview/.test(byId('gemini-3-flash-preview').note), 'Gemini models show their name, size and a preview warning');
+      assert(gem.help_url === 'https://ai.google.dev/gemini-api/docs/rate-limits' && /not list free limits/.test(gem.help), 'Gemini says where the free limits are, since the list has none');
       const or = await ai.listModels({ id: 'openrouter' }, { endpoints });
       assert(or.ok && or.models.length === 2 && or.models.every(m => m.id.endsWith(':free')), `OpenRouter should list only :free models: ${JSON.stringify(or)}`);
       assert(or.models.find(m => m.id === 'google/gemma-3-27b-it:free').vision === true && or.models.find(m => m.id.startsWith('meta-llama')).vision === false, 'OpenRouter says which models take pictures');

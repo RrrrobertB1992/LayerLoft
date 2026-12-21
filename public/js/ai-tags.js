@@ -513,12 +513,36 @@ Object.assign(App, {
       }
       // A list under the box, not the browser's own drop-down: that one gets covered by the
       // browser's saved-login pop-up when the box is empty.
-      list.innerHTML = '<option value="">Choose a model…</option>' + r.models.map(m => `<option value="${UI.esc(m.id)}">${UI.esc(m.id)}${m.vision === true ? ' (sees pictures)' : m.vision === false ? ' (text only)' : ''}</option>`).join('');
+      const opt = m => {
+        const bits = [m.label && m.label !== m.id ? `${m.label} (${m.id})` : m.id];
+        const extra = [m.note, m.vision === true ? 'sees pictures' : m.vision === false ? 'text only' : ''].filter(Boolean).join(', ');
+        return `<option value="${UI.esc(m.id)}">${UI.esc(bits[0])}${extra ? ' - ' + UI.esc(extra) : ''}</option>`;
+      };
+      // Grouped when the provider says what the models are for.
+      const groups = [];
+      for (const m of r.models) {
+        const name = m.group || '';
+        let g = groups.find(x => x.name === name);
+        if (!g) groups.push(g = { name, models: [] });
+        g.models.push(m);
+      }
+      list.innerHTML = '<option value="">Choose a model…</option>' + groups.map(g => g.name
+        ? `<optgroup label="${UI.esc(g.name)}">${g.models.map(opt).join('')}</optgroup>`
+        : g.models.map(opt).join('')).join('');
       list.style.display = r.models.length ? '' : 'none';
       out.style.color = r.models.length ? 'var(--success)' : 'var(--text-secondary)';
       out.textContent = r.models.length
         ? `${r.models.length} model${r.models.length === 1 ? '' : 's'} found. Choose one below, or type a name.`
         : 'No models found. For Ollama, install one first (for example: ollama pull llava).';
+      if (r.models.length && r.help) {
+        out.appendChild(document.createElement('br'));
+        out.appendChild(document.createTextNode(r.help + ' '));
+        if (/^https:\/\//.test(r.help_url || '')) {
+          const a = document.createElement('a');
+          a.href = r.help_url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Free limits per model';
+          out.appendChild(a);
+        }
+      }
     } catch (e) {
       out.style.color = 'var(--accent-pink)';
       out.textContent = e.message || 'Could not get the list';

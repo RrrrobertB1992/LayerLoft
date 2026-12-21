@@ -240,6 +240,37 @@ async function getJson(url, headers, signal) {
   return { status: res.status, ok: res.ok, text };
 }
 
+// Gemini models that are not for answering in text from a picture and a question.
+const GEMINI_NOT_FOR_TAGS = /image|tts|audio|live|robotics|computer-use|embedding|aqa|learnlm|veo|imagen|lyria|deep-research/i;
+
+/**
+ * One Gemini model for the list: its name, a short note on how much free use it is likely
+ * to give (Google's list has no limits in it, only the model's kind), and an order that
+ * puts the light, stable models first. Returns null for a model that is not for this.
+ */
+function describeGeminiModel(m) {
+  const id = String(m.name || '').replace(/^models\//, '');
+  if (!id || GEMINI_NOT_FOR_TAGS.test(id)) return null;
+  const preview = /preview|exp/i.test(id);
+  let group = 'Other';
+  let note = '';
+  let rank = 5;
+  if (/flash-lite/i.test(id)) { group = 'Flash-Lite: lightest, the most free use'; rank = 1; }
+  else if (/flash/i.test(id)) { group = 'Flash: balanced, a good default'; rank = 2; }
+  else if (/pro/i.test(id)) { group = 'Pro: strongest, the least free use (some keys get none)'; rank = 3; }
+  else if (/gemma/i.test(id)) { group = 'Gemma: open models, usually generous free use'; rank = 4; }
+  if (preview) note = 'preview: limits can be tighter and it may go away';
+  const tokens = Number(m.inputTokenLimit);
+  const size = Number.isFinite(tokens) && tokens > 0 ? `${tokens >= 1000000 ? Math.round(tokens / 1000000) + 'M' : Math.round(tokens / 1000) + 'K'} tokens in` : '';
+  return {
+    id,
+    label: m.displayName ? String(m.displayName) : id,
+    group,
+    note: [note, size].filter(Boolean).join(', '),
+    rank: rank + (preview ? 0.5 : 0)
+  };
+}
+
 /**
  * Asks one provider which models it offers (and, for the online ones, which the API key
  * may use). Returns { ok: true, models: [{ id, vision }] } or { ok: false, reason }.
@@ -267,7 +298,8 @@ async function listModels(cfg, opts = {}) {
       if (r.ok) {
         models = (JSON.parse(r.text).models || [])
           .filter(m => m && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-          .map(m => ({ id: String(m.name || '').replace(/^models\//, '') }));
+          .map(m => describeGeminiModel(m))
+          .filter(Boolean);
       }
     } else if (cfg.id === 'groq') {
       r = await getJson(`${endpoints.groq}/models`, { Authorization: `Bearer ${cfg.apiKey}` }, signal);
@@ -278,7 +310,7 @@ async function listModels(cfg, opts = {}) {
       if (r.ok) {
         models = (JSON.parse(r.text).data || []).filter(m => m && isFreeOpenRouterModel(m.id)).map(m => {
           const input = m.architecture && m.architecture.input_modalities;
-          return { id: m.id, ...(Array.isArray(input) ? { vision: input.includes('image') } : {}) };
+          return { id: m.id, ...(m.name ? { label: String(m.name) } : {}), ...(Array.isArray(input) ? { vision: input.includes('image') } : {}) };
         });
       }
     }
@@ -291,8 +323,8 @@ async function listModels(cfg, opts = {}) {
     }
     const seen = new Set();
     models = models.filter(m => typeof m.id === 'string' && m.id && !NOT_CHAT_MODEL.test(m.id) && !seen.has(m.id) && seen.add(m.id));
-    models.sort((a, b) => a.id.localeCompare(b.id));
-    return { ok: true, models };
+    models.sort((a, b) => (a.rank || 0) - (b.rank || 0) || a.id.localeCompare(b.id));
+    return { ok: true, models, ...(cfg.id === 'gemini' ? { help_url: 'https://ai.google.dev/gemini-api/docs/rate-limits', help: 'Google does not list free limits in the model list. They differ per model and per project: see the link for the numbers, or AI Studio for yours.' } : {}) };
   } catch (err) {
     if (err instanceof SyntaxError) return { ok: false, reason: 'the list could not be read' };
     return { ok: false, reason: redact(networkReason(cfg.id, err, cfg, timeoutMs), secrets) };
