@@ -7,6 +7,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 ### 4.11.0 (December 21, 2026): AI prompt settings
 
 - **Change what the AI is asked ([#207](https://github.com/RrrrobertB1992/LayerLoft/pull/207)):** **Settings > AI > What the AI is asked** has a box each for the tags, category, description and name wording, plus an "Anything else" box for your own instructions (a language, say). Each box starts with the built-in text and has a **Reset to default** button, and **Show the full question** shows exactly what would be sent. The answer format and your own tags and categories are always added by LayerLoft, so they cannot be broken. A box left at its default keeps getting the improved wording of new versions. Texts are limited to 1500 characters each.
+- **The AI now recognises memorable things:** the built-in wording asks for the franchise as a tag, in the description and in the name when the model is clearly a known character, creature or prop (a facehugger egg from Alien, say), and only when it is confident. Boxes you have edited keep your wording.
 
 ### 4.10.3 (December 21, 2026): Fix a flaky printer progress browser test
 
