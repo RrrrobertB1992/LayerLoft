@@ -4548,6 +4548,13 @@ async function runSmartCollectionTests() {
       assert(streamed.status === 200 && /private, max-age=\d+/.test(streamed.headers.get('cache-control') || ''), `The stream should be cacheable too, got "${streamed.headers.get('cache-control')}"`);
     });
 
+    await check('Model files: the pages ask for a file by its plain address, so the browser cache can be used', async () => {
+      for (const f of ['app.js', 'components.js', 'viewer.js']) {
+        const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', f), 'utf8');
+        assert(!/\?t=\$\{Date\.now\(\)\}/.test(src), `${f} adds a time to a file address, which makes every visit a new download`);
+      }
+    });
+
     await check('Reset links: a forged Host cannot put another site in the mail, and the web address is saved in SMTP & Mail', async () => {
       // The mail code with the database stood in for, so each case sets the saved address.
       const dbPath = require.resolve('../server/database');
