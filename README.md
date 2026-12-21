@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🤖 **Pick an AI model from a list:** Settings > AI has a **Show available models** button that asks the provider (and your key) which models you can use.
 - 📈 **Print progress in the sidebar:** a printer's card shows the file, percent and time left while it prints.
 - 🖨️ **Start printing after Send to Printer:** a box in the dialog starts the print right after the upload (off by default; nothing starts on a busy printer).
 - ⚡ **Models open faster the second time:** your browser keeps the 3D model files for a day (an hour for loose files) instead of downloading them again.

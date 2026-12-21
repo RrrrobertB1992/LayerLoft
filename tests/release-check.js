@@ -7111,13 +7111,81 @@ async function runAiTests() {
     if (url === '/groq/chat/completions') {
       return { status: 401, json: { error: { message: `Invalid API Key ${body && body.model} gsk_SECRET_GROQ_KEY_123` } } };
     }
-    if (url === '/openrouter/chat/completions') return openAiAnswer({ tags: ['openrouter tag', 'second'], category: 'Home' });
+    if (url === '/openrouter/chat/completions') {
+      // A model that cannot read pictures refuses the list form of "content".
+      if (model === 'text-only/model:free' && Array.isArray(body.messages[0].content)) return { status: 400, json: { error: { message: 'messages[0].content must be a string' } } };
+      return openAiAnswer({ tags: ['openrouter tag', 'second'], category: 'Home' });
+    }
+    // The lists of models each provider offers.
+    if (url === '/api/tags') return { status: 200, json: { models: [{ name: 'llava:latest' }, { name: 'gemma3:4b' }] } };
+    if (url.startsWith('/gemini/models?')) return { status: 200, json: { models: [
+      { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent', 'countTokens'] },
+      { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+      { name: 'models/gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', inputTokenLimit: 1048576, supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-2.5-flash-lite', displayName: 'Gemini 2.5 Flash-Lite', inputTokenLimit: 1048576, supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3-flash-preview', displayName: 'Gemini 3 Flash Preview', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-2.5-flash-image', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-2.5-flash-preview-tts', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemma-3-27b-it', displayName: 'Gemma 3 27B', inputTokenLimit: 131072, supportedGenerationMethods: ['generateContent'] }] } };
+    if (url === '/groq/models') return { status: 401, json: { error: { message: 'Invalid API Key gsk_SECRET_GROQ_KEY_123' } } };
+    if (url === '/openrouter/models') return { status: 200, json: { data: [
+      { id: 'google/gemma-3-27b-it:free', architecture: { input_modalities: ['text', 'image'] } },
+      { id: 'meta-llama/llama-3.3-70b-instruct:free', architecture: { input_modalities: ['text'] } },
+      { id: 'openai/gpt-4o', architecture: { input_modalities: ['text', 'image'] } }] } };
     return null;
   });
   const endpoints = { gemini: `${mock.url}/gemini`, groq: `${mock.url}/groq`, openrouter: `${mock.url}/openrouter` };
   const request = { prompt: 'Suggest tags', image: { mime: 'image/png', base64: TINY_PNG.toString('base64') } };
 
   try {
+    await check('AI: the models a provider offers are listed (chat models only, free ones for OpenRouter), and a refused key is reported without being shown', async () => {
+      const ollamaList = await ai.listModels({ id: 'ollama', url: mock.url }, { endpoints });
+      assert(ollamaList.ok && ollamaList.models.map(m => m.id).join() === 'gemma3:4b,llava:latest', `Unexpected Ollama list ${JSON.stringify(ollamaList)}`);
+      const gem = await ai.listModels({ id: 'gemini', apiKey: 'AIzaSECRET_GEMINI_KEY_1' }, { endpoints });
+      assert(gem.ok && gem.models.map(m => m.id).join() === 'gemini-2.5-flash-lite,gemini-2.5-flash,gemini-3-flash-preview,gemini-2.5-pro,gemma-3-27b-it', `Gemini should list only text models that can answer (no image, speech or embedding ones), lightest first, without the "models/" start: ${JSON.stringify(gem.models.map(m => m.id))}`);
+      const byId = id => gem.models.find(m => m.id === id);
+      assert(/Flash-Lite/.test(byId('gemini-2.5-flash-lite').group) && /most free use/.test(byId('gemini-2.5-flash-lite').group) && /least free use/.test(byId('gemini-2.5-pro').group), 'Each Gemini model says how much free use its kind usually gives');
+      assert(byId('gemini-2.5-pro').label === 'Gemini 2.5 Pro' && /1M tokens in/.test(byId('gemini-2.5-pro').note) && /preview/.test(byId('gemini-3-flash-preview').note), 'Gemini models show their name, size and a preview warning');
+      assert(gem.help_url === 'https://ai.google.dev/gemini-api/docs/rate-limits' && /not list free limits/.test(gem.help), 'Gemini says where the free limits are, since the list has none');
+      const or = await ai.listModels({ id: 'openrouter' }, { endpoints });
+      assert(or.ok && or.models.length === 2 && or.models.every(m => m.id.endsWith(':free')), `OpenRouter should list only :free models: ${JSON.stringify(or)}`);
+      assert(or.models.find(m => m.id === 'google/gemma-3-27b-it:free').vision === true && or.models.find(m => m.id.startsWith('meta-llama')).vision === false, 'OpenRouter says which models take pictures');
+      const groq = await ai.listModels({ id: 'groq', apiKey: 'gsk_SECRET_GROQ_KEY_123' }, { endpoints });
+      assert(!groq.ok && groq.reason === 'the API key was refused (HTTP 401: Invalid API Key [key hidden])' && !JSON.stringify(groq).includes('gsk_SECRET'), `A refused key should be reported plainly: ${JSON.stringify(groq)}`);
+      assert((await ai.listModels({ id: 'gemini' }, { endpoints })).reason === 'no API key', 'A provider that needs a key says so when there is none');
+      const dead = await ai.listModels({ id: 'ollama', url: `http://127.0.0.1:${deadPort}` }, { endpoints });
+      assert(!dead.ok && /not running/.test(dead.reason), `A stopped Ollama should say so: ${JSON.stringify(dead)}`);
+    });
+
+    await check('AI: requests name LayerLoft (a bot check can turn a generic client away), and a 403 page is not called a wrong key', async () => {
+      const seen = [];
+      const bot = require('http').createServer((req, res) => {
+        seen.push(req.headers['user-agent']);
+        res.writeHead(403, { 'Content-Type': 'text/html' });
+        res.end('<html><body>Error 1010: access denied</body></html>');
+      });
+      await new Promise(r => bot.listen(0, '127.0.0.1', r));
+      try {
+        const r = await ai.listModels({ id: 'groq', apiKey: 'gsk_x1234' }, { endpoints: { ...endpoints, groq: `http://127.0.0.1:${bot.address().port}` } });
+        assert(!r.ok && /turned the request away \(HTTP 403/.test(r.reason) && !/key was refused/.test(r.reason), `A 403 page should not read as a wrong key: ${JSON.stringify(r)}`);
+        const t = await ai.tryProvider({ id: 'groq', model: 'm', apiKey: 'gsk_x1234' }, { prompt: 'hi' }, { endpoints: { ...endpoints, groq: `http://127.0.0.1:${bot.address().port}` } });
+        assert(!t.ok && /turned the request away/.test(t.reason), `The test should say the same: ${JSON.stringify(t)}`);
+        assert(seen.length === 2 && seen.every(ua => /^LayerLoft\/\d+\.\d+\.\d+ /.test(ua || '')), `Every request should name LayerLoft: ${JSON.stringify(seen)}`);
+      } finally { bot.close(); }
+    });
+
+    await check('AI: a text-only model is asked again without the picture instead of failing, and a request with no picture sends plain text', async () => {
+      mock.requests.length = 0;
+      const r = await ai.tryProvider({ id: 'openrouter', model: 'text-only/model:free', apiKey: 'sk-or-x' }, request, { endpoints });
+      assert(r.ok && r.tags.includes('openrouter tag'), `A text-only model should still answer: ${JSON.stringify(r)}`);
+      const sent = mock.requests.filter(q => q.url === '/openrouter/chat/completions').map(q => q.body.messages[0].content);
+      assert(sent.length === 2 && Array.isArray(sent[0]) && typeof sent[1] === 'string', `Expected the list form, then plain text: ${JSON.stringify(sent.map(c => typeof c))}`);
+      mock.requests.length = 0;
+      const noPicture = await ai.tryProvider({ id: 'openrouter', model: 'text-only/model:free', apiKey: 'sk-or-x' }, { prompt: 'Suggest tags' }, { endpoints });
+      const plain = mock.requests.filter(q => q.url === '/openrouter/chat/completions');
+      assert(noPicture.ok && plain.length === 1 && typeof plain[0].body.messages[0].content === 'string', 'Without a picture the content is plain text, sent once');
+    });
+
     await check('AI: providers are tried in order, the next one is used when one fails, and each gets the picture in its own format', async () => {
       mock.requests.length = 0;
       const providers = [
@@ -7131,7 +7199,7 @@ async function runAiTests() {
       assert(err && err.code === 'failed', `Expected every provider to fail, got ${err && err.message}`);
       assert(err.message.includes(`Ollama: not running at 127.0.0.1:${deadPort}.`), `Missing the Ollama reason: ${err.message}`);
       assert(err.message.includes('Gemini: daily limit or rate limit reached.'), `Missing the Gemini reason: ${err.message}`);
-      assert(err.message.includes('Groq: the API key was refused.'), `Missing the Groq reason: ${err.message}`);
+      assert(err.message.includes('Groq: the API key was refused (HTTP 401: Invalid API Key'), `Missing the Groq reason: ${err.message}`);
       assert(!err.message.includes('OpenRouter'), 'A provider that is turned off should not be tried');
       assert(!/SECRET/.test(err.message), `An API key is in the error message: ${err.message}`);
 
@@ -7180,7 +7248,7 @@ async function runAiTests() {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(libDir, { recursive: true });
   let answer = { tags: ['GRIDFINITY', 'storage bin'], category: 'organizers' };
-  const ollama = await startMockAi(({ url }) => (url === '/api/chat' ? ollamaAnswer(answer) : null));
+  const ollama = await startMockAi(({ url }) => (url === '/api/chat' ? ollamaAnswer(answer) : url === '/api/tags' ? { status: 200, json: { models: [{ name: 'llava:latest' }] } } : null));
   const server = await startTestServer({ dataDir, libDir });
   const SECRET = 'AIzaTEST_SECRET_KEY_9f8e7d';
   try {
@@ -7355,6 +7423,20 @@ async function runAiTests() {
       assert(gem().key_hint.endsWith('wxyz'), `The key should be replaced, got ${gem().key_hint}`);
       r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { remove_key: true }, groq: { remove_key: true } } } });
       assert(!gem().has_key && !grq().has_key && gem().key_hint === undefined, `Keys should be removed: ${JSON.stringify(r.data)}`);
+    });
+
+    await check('AI settings: the model list route asks the provider, is for admins only, and saves nothing', async () => {
+      const before = (await api('/api/ai/settings')).data;
+      let r = await api('/api/ai/provider-models', { method: 'POST', body: { provider: 'ollama', url: ollama.url } });
+      assert(r.status === 200 && r.data.ok === true && r.data.models.length === 1 && r.data.models[0].id === 'llava:latest', `Expected the mock's one model: ${JSON.stringify(r.data)}`);
+      r = await api('/api/ai/provider-models', { method: 'POST', body: { provider: 'gemini' } });
+      assert(r.status === 200 && r.data.ok === false && r.data.reason === 'no API key', `A provider without a key should say so: ${JSON.stringify(r.data)}`);
+      r = await api('/api/ai/provider-models', { method: 'POST', body: { provider: 'paidai' } });
+      assert(r.status === 400, `An unknown provider should be refused, got ${r.status}`);
+      r = await api('/api/ai/provider-models', { method: 'POST', body: { provider: 'ollama', url: 'ftp://x' } });
+      assert(r.status === 400, `A wrong address should be refused, got ${r.status}`);
+      assert((await asUploader('/api/ai/provider-models', { method: 'POST', body: { provider: 'ollama', url: ollama.url } })).status === 403, 'An uploader must not list models');
+      assert(JSON.stringify((await api('/api/ai/settings')).data) === JSON.stringify(before), 'Listing models should not save anything');
     });
 
     await check('AI settings: Test tries the form\'s values without saving them, sends nothing from the library, and gives one message for every provider', async () => {

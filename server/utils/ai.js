@@ -13,6 +13,11 @@
  * aiSuggestions.js.
  */
 
+// Every request names LayerLoft. The bot check in front of some of these services (Groq's, for
+// one) can turn away a request that carries a generic client's name, like Node's own "node",
+// with a 403, which looked like a refused key.
+const USER_AGENT = `LayerLoft/${require('../../package.json').version} (+https://github.com/RrrrobertB1992/LayerLoft)`;
+
 const PROVIDERS = [
   { id: 'ollama', label: 'Ollama', needsKey: false, defaultModel: 'llava', timeoutMs: 120000 },
   { id: 'gemini', label: 'Gemini', needsKey: true, defaultModel: 'gemini-2.5-flash', timeoutMs: 45000 },
@@ -147,6 +152,23 @@ function hostOf(url) {
   try { return new URL(url).host; } catch (e) { return String(url || ''); }
 }
 
+/**
+ * The reason for a 401 or 403. Says which status came back and what the service said, so a
+ * wrong key can be told from the service turning LayerLoft away (a page of HTML with a 403
+ * comes from a bot check, not from the key).
+ */
+function keyRefusedReason(status, bodyText) {
+  let message = '';
+  try {
+    const j = JSON.parse(bodyText);
+    message = (j && (j.error && (j.error.message || j.error) || j.message)) || '';
+    if (typeof message !== 'string') message = JSON.stringify(message);
+  } catch (e) { message = ''; }
+  message = String(message).replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!message && status === 403) return 'the service turned the request away (HTTP 403, not a message about the key)';
+  return `the API key was refused (HTTP ${status}${message ? `: ${message}` : ''})`;
+}
+
 /** A plain reason for a failed HTTP answer, without the key. */
 function httpReason(provider, status, bodyText, cfg) {
   let message = '';
@@ -159,7 +181,7 @@ function httpReason(provider, status, bodyText, cfg) {
   if (provider === 'ollama' && status === 404 && /model/i.test(message)) {
     return `the model "${cfg.model}" is not installed (run: ollama pull ${cfg.model})`;
   }
-  if (status === 401 || status === 403 || (status === 400 && /api key|api_key/i.test(message))) return 'the API key was refused';
+  if (status === 401 || status === 403 || (status === 400 && /api key|api_key/i.test(message))) return keyRefusedReason(status, bodyText);
   if (status === 429) return 'daily limit or rate limit reached';
   if (status === 402) return 'this model needs paid credits; use a free model';
   if (status === 404) return `the model "${cfg.model}" was not found`;
@@ -180,7 +202,7 @@ function networkReason(provider, err, cfg, timeoutMs) {
 async function postJson(url, headers, body, signal) {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
+    headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT, ...headers },
     body: JSON.stringify(body),
     signal
   });
@@ -214,19 +236,129 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
     const cand = j && j.candidates && j.candidates[0];
     return { answer: cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts.map(p => p.text || '').join('') : '' };
   }
-  // Groq and OpenRouter take OpenAI's chat format.
-  const content = [{ type: 'text', text: prompt }];
-  if (image) content.push({ type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}` } });
-  const r = await postJson(`${endpoints[cfg.id]}/chat/completions`, { Authorization: `Bearer ${cfg.apiKey}` }, {
-    model: cfg.model,
-    temperature: 0.2,
-    max_tokens: 400,
-    messages: [{ role: 'user', content }]
-  }, signal);
+  // Groq and OpenRouter take OpenAI's chat format. With a picture the content is a list of
+  // parts; without one it is the plain text, which every model takes. A model that cannot
+  // read pictures refuses the list ("content must be a string"), so it is asked again with
+  // the text alone.
+  const ask = async (withImage) => {
+    const content = withImage
+      ? [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}` } }]
+      : prompt;
+    return postJson(`${endpoints[cfg.id]}/chat/completions`, { Authorization: `Bearer ${cfg.apiKey}` }, {
+      model: cfg.model,
+      temperature: 0.2,
+      max_tokens: 400,
+      messages: [{ role: 'user', content }]
+    }, signal);
+  };
+  let r = await ask(Boolean(image));
+  if (!r.ok && image && r.status === 400 && /content.*must be a string/i.test(r.text)) r = await ask(false);
   if (!r.ok) return { status: r.status, text: r.text };
   const j = JSON.parse(r.text);
   const choice = j && j.choices && j.choices[0];
   return { answer: choice && choice.message ? choice.message.content : '' };
+}
+
+// ─── The models a provider offers ───────────────────────────────────────────
+
+// Names that are not models for reading a picture and answering in text.
+const NOT_CHAT_MODEL = /whisper|tts|guard|embed|moderation|rerank|imagen|veo|lyria/i;
+
+async function getJson(url, headers, signal) {
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...headers }, signal });
+  const text = await res.text();
+  return { status: res.status, ok: res.ok, text };
+}
+
+// Gemini models that are not for answering in text from a picture and a question.
+const GEMINI_NOT_FOR_TAGS = /image|tts|audio|live|robotics|computer-use|embedding|aqa|learnlm|veo|imagen|lyria|deep-research/i;
+
+/**
+ * One Gemini model for the list: its name, a short note on how much free use it is likely
+ * to give (Google's list has no limits in it, only the model's kind), and an order that
+ * puts the light, stable models first. Returns null for a model that is not for this.
+ */
+function describeGeminiModel(m) {
+  const id = String(m.name || '').replace(/^models\//, '');
+  if (!id || GEMINI_NOT_FOR_TAGS.test(id)) return null;
+  const preview = /preview|exp/i.test(id);
+  let group = 'Other';
+  let note = '';
+  let rank = 5;
+  if (/flash-lite/i.test(id)) { group = 'Flash-Lite: lightest, the most free use'; rank = 1; }
+  else if (/flash/i.test(id)) { group = 'Flash: balanced, a good default'; rank = 2; }
+  else if (/pro/i.test(id)) { group = 'Pro: strongest, the least free use (some keys get none)'; rank = 3; }
+  else if (/gemma/i.test(id)) { group = 'Gemma: open models, usually generous free use'; rank = 4; }
+  if (preview) note = 'preview: limits can be tighter and it may go away';
+  const tokens = Number(m.inputTokenLimit);
+  const size = Number.isFinite(tokens) && tokens > 0 ? `${tokens >= 1000000 ? Math.round(tokens / 1000000) + 'M' : Math.round(tokens / 1000) + 'K'} tokens in` : '';
+  return {
+    id,
+    label: m.displayName ? String(m.displayName) : id,
+    group,
+    note: [note, size].filter(Boolean).join(', '),
+    rank: rank + (preview ? 0.5 : 0)
+  };
+}
+
+/**
+ * Asks one provider which models it offers (and, for the online ones, which the API key
+ * may use). Returns { ok: true, models: [{ id, vision }] } or { ok: false, reason }.
+ * `vision` is true when the provider says the model takes pictures, false when it says
+ * it doesn't, and left out when it doesn't say. OpenRouter lists only free models,
+ * because only those can be used. cfg: { id, url (Ollama), apiKey }.
+ */
+async function listModels(cfg, opts = {}) {
+  const info = providerInfo(cfg.id);
+  if (!info) return { ok: false, reason: 'unknown provider' };
+  if (info.needsKey && !cfg.apiKey && cfg.id !== 'openrouter') return { ok: false, reason: 'no API key' };
+  const secrets = [cfg.apiKey].filter(Boolean);
+  const endpoints = opts.endpoints || ENDPOINTS;
+  const timeoutMs = opts.timeoutMs || 20000;
+  try {
+    const signal = AbortSignal.timeout(timeoutMs);
+    let r;
+    let models = [];
+    if (cfg.id === 'ollama') {
+      const base = String(cfg.url || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
+      r = await getJson(`${base}/api/tags`, {}, signal);
+      if (r.ok) models = (JSON.parse(r.text).models || []).map(m => ({ id: m && (m.name || m.model) }));
+    } else if (cfg.id === 'gemini') {
+      r = await getJson(`${endpoints.gemini}/models?pageSize=1000`, { 'x-goog-api-key': cfg.apiKey }, signal);
+      if (r.ok) {
+        models = (JSON.parse(r.text).models || [])
+          .filter(m => m && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+          .map(m => describeGeminiModel(m))
+          .filter(Boolean);
+      }
+    } else if (cfg.id === 'groq') {
+      r = await getJson(`${endpoints.groq}/models`, { Authorization: `Bearer ${cfg.apiKey}` }, signal);
+      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id, ...(/llama-4|vision|scout|maverick/i.test(m.id) ? { vision: true } : {}) }));
+    } else {
+      // OpenRouter: the list is public; a key is sent when there is one.
+      r = await getJson(`${endpoints.openrouter}/models`, cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}, signal);
+      if (r.ok) {
+        models = (JSON.parse(r.text).data || []).filter(m => m && isFreeOpenRouterModel(m.id)).map(m => {
+          const input = m.architecture && m.architecture.input_modalities;
+          return { id: m.id, ...(m.name ? { label: String(m.name) } : {}), ...(Array.isArray(input) ? { vision: input.includes('image') } : {}) };
+        });
+      }
+    }
+    if (!r.ok) {
+      const reason = (r.status === 401 || r.status === 403) ? keyRefusedReason(r.status, r.text)
+        : r.status === 429 ? 'daily limit or rate limit reached'
+        : r.status >= 500 ? `the service had a problem (HTTP ${r.status})`
+        : `the list was refused (HTTP ${r.status})`;
+      return { ok: false, reason: redact(reason, secrets) };
+    }
+    const seen = new Set();
+    models = models.filter(m => typeof m.id === 'string' && m.id && !NOT_CHAT_MODEL.test(m.id) && !seen.has(m.id) && seen.add(m.id));
+    models.sort((a, b) => (a.rank || 0) - (b.rank || 0) || a.id.localeCompare(b.id));
+    return { ok: true, models, ...(cfg.id === 'gemini' ? { help_url: 'https://ai.google.dev/gemini-api/docs/rate-limits', help: 'Google does not list free limits in the model list. They differ per model and per project: see the link for the numbers, or AI Studio for yours.' } : {}) };
+  } catch (err) {
+    if (err instanceof SyntaxError) return { ok: false, reason: 'the list could not be read' };
+    return { ok: false, reason: redact(networkReason(cfg.id, err, cfg, timeoutMs), secrets) };
+  }
 }
 
 /**
@@ -296,6 +428,7 @@ module.exports = {
   parseAnswer,
   matchExisting,
   tryProvider,
+  listModels,
   suggestWith,
   failureMessage
 };
