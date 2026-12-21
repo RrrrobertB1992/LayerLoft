@@ -237,6 +237,7 @@ test('Settings > AI: Gemini models are grouped by how much free use they usually
   await expect(page.locator('#ai-gemini-models-result a')).toHaveAttribute('href', 'https://ai.google.dev/gemini-api/docs/rate-limits');
   await picker.selectOption('gemini-2.5-pro');
   await expect(page.locator('#ai-gemini-model')).toHaveValue('gemini-2.5-pro');
+  await expect(page.locator('#ai-openrouter-body .ai-provider-help')).toContainText('Gemini or Groq work better for free use');
   await page.locator('#ai-gemini-split').check();
   await page.locator('#ai-gemini-text-models').selectOption('gemma-text-only');
   await expect(page.locator('#ai-gemini-text-model')).toHaveValue('gemma-text-only');

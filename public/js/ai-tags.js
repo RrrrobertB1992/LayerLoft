@@ -144,7 +144,7 @@ Object.assign(UI, {
       case 'groq':
         return `Get a free API key at ${link('https://console.groq.com/keys', 'console.groq.com')}.`;
       case 'openrouter':
-        return `Get a free API key at ${link('https://openrouter.ai/settings/keys', 'openrouter.ai')}. Only free models can be used: their names end in <code>:free</code>.`;
+        return `Get a free API key at ${link('https://openrouter.ai/settings/keys', 'openrouter.ai')}. Only free models can be used: their names end in <code>:free</code>. <strong>Free models here are limited and often busy; Gemini or Groq work better for free use.</strong>`;
       default:
         return '';
     }
