@@ -24,6 +24,11 @@ test.beforeAll(async () => {
         res.end(JSON.stringify({ model: 'llava', done: true, message: { role: 'assistant', content: JSON.stringify(ANSWER) } }));
         return;
       }
+      if (req.method === 'GET' && req.url === '/api/tags') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ models: [{ name: 'llava:latest' }, { name: 'gemma3:4b' }] }));
+        return;
+      }
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end('{"error":"not found"}');
     });
@@ -131,4 +136,27 @@ test('Settings > AI: a key is saved and shown masked, providers are reordered, a
       }
     });
   }
+});
+
+test('Settings > AI: "Show available models" fills the Model box\'s list, and says why when it cannot', async ({ page }) => {
+  const dead = await closedPort();
+  await page.goto('/#/settings?tab=ai');
+  const row = page.locator('.ai-provider-row[data-provider="ollama"]');
+  await expect(row).toBeVisible();
+  await page.locator('#ai-ollama-url').fill(mockUrl);
+  await row.getByRole('button', { name: 'Show available models' }).click();
+  await expect(page.locator('#ai-ollama-models-result')).toContainText('2 models found');
+  await expect(page.locator('#ai-ollama-models option')).toHaveCount(2);
+  await expect(page.locator('#ai-ollama-model')).toHaveAttribute('list', 'ai-ollama-models');
+  expect(await page.locator('#ai-ollama-models option').evaluateAll(o => o.map(x => x.value))).toEqual(['gemma3:4b', 'llava:latest']);
+
+  // A provider with no key says so instead of listing.
+  await page.locator('.ai-provider-row[data-provider="gemini"]').getByRole('button', { name: 'Show available models' }).click();
+  await expect(page.locator('#ai-gemini-models-result')).toContainText('no API key');
+
+  // Ollama not running.
+  await page.locator('#ai-ollama-url').fill(`http://127.0.0.1:${dead}`);
+  await row.getByRole('button', { name: 'Show available models' }).click();
+  await expect(page.locator('#ai-ollama-models-result')).toContainText('not running');
+  expectNoBrowserErrors(page);
 });

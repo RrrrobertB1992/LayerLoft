@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.9.0 (December 21, 2026): AI settings: pick a model from the list the provider offers
+
+- **Pick an AI model from a list ([#201](https://github.com/RrrrobertB1992/LayerLoft/pull/201)):** each provider's row in Settings > AI has a **Show available models** button. It asks the provider which models it offers and puts them in the Model box's drop-down, so no name has to be looked up: Ollama's installed models, the Gemini models that can answer, the Groq models the key may use, and OpenRouter's free models (marked "sees pictures" or "text only"). It uses the key and address typed in the row, else the saved ones, saves nothing, and never shows a key. Any model name can still be typed. A new route, `POST /api/ai/provider-models` (admin only).
+
 ### 4.8.1 (December 21, 2026): Browsers keep 3D model files instead of downloading them again
 
 - **Browsers keep 3D model files ([#197](https://github.com/RrrrobertB1992/LayerLoft/pull/197)):** the files LayerLoft serves for the 3D viewer and the model cards (`/store-files`, `/library-files`, `/uploads` and `/api/files/<id>/stream`) now come with a `Cache-Control: private` time: a day for files in the store (their folder is named after their content) and an hour for the rest. Opening a model again no longer downloads its file again, and after that time the browser only asks whether it changed (a short 304 answer). The access check for private collections still runs on that question, and `private` keeps a proxy in front of LayerLoft from storing the files. The pages also stop adding `?t=<time>` to the address of each model file (the 3D viewer, model cards and the model page did), which made every visit a new address that no cache could use. No database change.

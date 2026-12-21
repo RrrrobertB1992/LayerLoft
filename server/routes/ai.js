@@ -72,6 +72,19 @@ router.post('/test', authenticate, requirePermission('manageSettings'), async (r
   }
 });
 
+// Asks a provider which models it offers (and, for an online one, which the API key may
+// use), for the Model box. { provider, url?, api_key? }; a key left out is the saved one.
+router.post('/provider-models', authenticate, requirePermission('manageSettings'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    res.json(await aiSuggestions.modelsFor({ provider: body.provider, url: body.url, api_key: body.api_key }));
+  } catch (e) {
+    if (e.status === 400) return res.status(400).json({ error: e.message });
+    logger.error('AI', `Could not list models: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
+    res.status(500).json({ error: 'Could not list the models' });
+  }
+});
+
 // ─── A model's suggestions ──────────────────────────────────────────────────
 router.get('/models/:id/suggestions', authenticate, (req, res) => {
   try {

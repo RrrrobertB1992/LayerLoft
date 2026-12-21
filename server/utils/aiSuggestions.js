@@ -224,6 +224,23 @@ async function testSettings(patch = {}, { only = null, opts = {} } = {}) {
   }
 }
 
+/**
+ * The models a provider offers, for the Model box in Settings > AI. Uses the address and
+ * key typed in the form, else the saved ones, and changes nothing.
+ * patch: { provider, url, api_key }. Returns { ok, models } or { ok: false, reason }.
+ */
+async function modelsFor(patch = {}, { opts = {} } = {}) {
+  const id = patch.provider;
+  const info = ai.providerInfo(id);
+  if (!info) throw badRequest(`Unknown AI provider: ${id}`);
+  const saved = readSettings();
+  const base = saved.providers.find(p => p.id === id) || {};
+  const c = checkProvider(id, { url: patch.url, api_key: patch.api_key });
+  const cfg = { id, url: c.url !== undefined ? (c.url || ai.DEFAULT_OLLAMA_URL) : base.url, apiKey: c.apiKey || base.apiKey || '' };
+  const r = await ai.listModels(cfg, opts);
+  return r.ok ? r : { ...r, reason: ai.redact(r.reason, [...savedKeys(saved), cfg.apiKey]) };
+}
+
 function isAvailable(s = readSettings()) {
   return s.providers.some(p => p.enabled);
 }
@@ -440,6 +457,7 @@ module.exports = {
   publicSettings,
   saveSettings,
   testSettings,
+  modelsFor,
   keyHint,
   isAvailable,
   savedKeys,

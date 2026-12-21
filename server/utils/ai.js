@@ -229,6 +229,76 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
   return { answer: choice && choice.message ? choice.message.content : '' };
 }
 
+// ─── The models a provider offers ───────────────────────────────────────────
+
+// Names that are not models for reading a picture and answering in text.
+const NOT_CHAT_MODEL = /whisper|tts|guard|embed|moderation|rerank|imagen|veo|lyria/i;
+
+async function getJson(url, headers, signal) {
+  const res = await fetch(url, { headers, signal });
+  const text = await res.text();
+  return { status: res.status, ok: res.ok, text };
+}
+
+/**
+ * Asks one provider which models it offers (and, for the online ones, which the API key
+ * may use). Returns { ok: true, models: [{ id, vision }] } or { ok: false, reason }.
+ * `vision` is true when the provider says the model takes pictures, false when it says
+ * it doesn't, and left out when it doesn't say. OpenRouter lists only free models,
+ * because only those can be used. cfg: { id, url (Ollama), apiKey }.
+ */
+async function listModels(cfg, opts = {}) {
+  const info = providerInfo(cfg.id);
+  if (!info) return { ok: false, reason: 'unknown provider' };
+  if (info.needsKey && !cfg.apiKey && cfg.id !== 'openrouter') return { ok: false, reason: 'no API key' };
+  const secrets = [cfg.apiKey].filter(Boolean);
+  const endpoints = opts.endpoints || ENDPOINTS;
+  const timeoutMs = opts.timeoutMs || 20000;
+  try {
+    const signal = AbortSignal.timeout(timeoutMs);
+    let r;
+    let models = [];
+    if (cfg.id === 'ollama') {
+      const base = String(cfg.url || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
+      r = await getJson(`${base}/api/tags`, {}, signal);
+      if (r.ok) models = (JSON.parse(r.text).models || []).map(m => ({ id: m && (m.name || m.model) }));
+    } else if (cfg.id === 'gemini') {
+      r = await getJson(`${endpoints.gemini}/models?pageSize=1000`, { 'x-goog-api-key': cfg.apiKey }, signal);
+      if (r.ok) {
+        models = (JSON.parse(r.text).models || [])
+          .filter(m => m && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+          .map(m => ({ id: String(m.name || '').replace(/^models\//, '') }));
+      }
+    } else if (cfg.id === 'groq') {
+      r = await getJson(`${endpoints.groq}/models`, { Authorization: `Bearer ${cfg.apiKey}` }, signal);
+      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id }));
+    } else {
+      // OpenRouter: the list is public; a key is sent when there is one.
+      r = await getJson(`${endpoints.openrouter}/models`, cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}, signal);
+      if (r.ok) {
+        models = (JSON.parse(r.text).data || []).filter(m => m && isFreeOpenRouterModel(m.id)).map(m => {
+          const input = m.architecture && m.architecture.input_modalities;
+          return { id: m.id, ...(Array.isArray(input) ? { vision: input.includes('image') } : {}) };
+        });
+      }
+    }
+    if (!r.ok) {
+      const reason = (r.status === 401 || r.status === 403) ? 'the API key was refused'
+        : r.status === 429 ? 'daily limit or rate limit reached'
+        : r.status >= 500 ? `the service had a problem (HTTP ${r.status})`
+        : `the list was refused (HTTP ${r.status})`;
+      return { ok: false, reason: redact(reason, secrets) };
+    }
+    const seen = new Set();
+    models = models.filter(m => typeof m.id === 'string' && m.id && !NOT_CHAT_MODEL.test(m.id) && !seen.has(m.id) && seen.add(m.id));
+    models.sort((a, b) => a.id.localeCompare(b.id));
+    return { ok: true, models };
+  } catch (err) {
+    if (err instanceof SyntaxError) return { ok: false, reason: 'the list could not be read' };
+    return { ok: false, reason: redact(networkReason(cfg.id, err, cfg, timeoutMs), secrets) };
+  }
+}
+
 /**
  * Tries one provider. Returns { ok: true, tags, category } or { ok: false, reason }.
  * cfg: { id, label, model, url (Ollama), apiKey (online providers) }.
@@ -296,6 +366,7 @@ module.exports = {
   parseAnswer,
   matchExisting,
   tryProvider,
+  listModels,
   suggestWith,
   failureMessage
 };

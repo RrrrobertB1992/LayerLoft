@@ -7064,12 +7064,38 @@ async function runAiTests() {
       return { status: 401, json: { error: { message: `Invalid API Key ${body && body.model} gsk_SECRET_GROQ_KEY_123` } } };
     }
     if (url === '/openrouter/chat/completions') return openAiAnswer({ tags: ['openrouter tag', 'second'], category: 'Home' });
+    // The lists of models each provider offers.
+    if (url === '/api/tags') return { status: 200, json: { models: [{ name: 'llava:latest' }, { name: 'gemma3:4b' }] } };
+    if (url.startsWith('/gemini/models?')) return { status: 200, json: { models: [
+      { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent', 'countTokens'] },
+      { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+      { name: 'models/gemini-2.5-pro', supportedGenerationMethods: ['generateContent'] }] } };
+    if (url === '/groq/models') return { status: 401, json: { error: { message: 'Invalid API Key gsk_SECRET_GROQ_KEY_123' } } };
+    if (url === '/openrouter/models') return { status: 200, json: { data: [
+      { id: 'google/gemma-3-27b-it:free', architecture: { input_modalities: ['text', 'image'] } },
+      { id: 'meta-llama/llama-3.3-70b-instruct:free', architecture: { input_modalities: ['text'] } },
+      { id: 'openai/gpt-4o', architecture: { input_modalities: ['text', 'image'] } }] } };
     return null;
   });
   const endpoints = { gemini: `${mock.url}/gemini`, groq: `${mock.url}/groq`, openrouter: `${mock.url}/openrouter` };
   const request = { prompt: 'Suggest tags', image: { mime: 'image/png', base64: TINY_PNG.toString('base64') } };
 
   try {
+    await check('AI: the models a provider offers are listed (chat models only, free ones for OpenRouter), and a refused key is reported without being shown', async () => {
+      const ollamaList = await ai.listModels({ id: 'ollama', url: mock.url }, { endpoints });
+      assert(ollamaList.ok && ollamaList.models.map(m => m.id).join() === 'gemma3:4b,llava:latest', `Unexpected Ollama list ${JSON.stringify(ollamaList)}`);
+      const gem = await ai.listModels({ id: 'gemini', apiKey: 'AIzaSECRET_GEMINI_KEY_1' }, { endpoints });
+      assert(gem.ok && gem.models.map(m => m.id).join() === 'gemini-2.5-flash,gemini-2.5-pro', `Gemini should list only models that can answer, without the "models/" start: ${JSON.stringify(gem)}`);
+      const or = await ai.listModels({ id: 'openrouter' }, { endpoints });
+      assert(or.ok && or.models.length === 2 && or.models.every(m => m.id.endsWith(':free')), `OpenRouter should list only :free models: ${JSON.stringify(or)}`);
+      assert(or.models.find(m => m.id === 'google/gemma-3-27b-it:free').vision === true && or.models.find(m => m.id.startsWith('meta-llama')).vision === false, 'OpenRouter says which models take pictures');
+      const groq = await ai.listModels({ id: 'groq', apiKey: 'gsk_SECRET_GROQ_KEY_123' }, { endpoints });
+      assert(!groq.ok && groq.reason === 'the API key was refused' && !JSON.stringify(groq).includes('gsk_SECRET'), `A refused key should be reported plainly: ${JSON.stringify(groq)}`);
+      assert((await ai.listModels({ id: 'gemini' }, { endpoints })).reason === 'no API key', 'A provider that needs a key says so when there is none');
+      const dead = await ai.listModels({ id: 'ollama', url: `http://127.0.0.1:${deadPort}` }, { endpoints });
+      assert(!dead.ok && /not running/.test(dead.reason), `A stopped Ollama should say so: ${JSON.stringify(dead)}`);
+    });
+
     await check('AI: providers are tried in order, the next one is used when one fails, and each gets the picture in its own format', async () => {
       mock.requests.length = 0;
       const providers = [
@@ -7132,7 +7158,7 @@ async function runAiTests() {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(libDir, { recursive: true });
   let answer = { tags: ['GRIDFINITY', 'storage bin'], category: 'organizers' };
-  const ollama = await startMockAi(({ url }) => (url === '/api/chat' ? ollamaAnswer(answer) : null));
+  const ollama = await startMockAi(({ url }) => (url === '/api/chat' ? ollamaAnswer(answer) : url === '/api/tags' ? { status: 200, json: { models: [{ name: 'llava:latest' }] } } : null));
   const server = await startTestServer({ dataDir, libDir });
   const SECRET = 'AIzaTEST_SECRET_KEY_9f8e7d';
   try {
@@ -7307,6 +7333,20 @@ async function runAiTests() {
       assert(gem().key_hint.endsWith('wxyz'), `The key should be replaced, got ${gem().key_hint}`);
       r = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { remove_key: true }, groq: { remove_key: true } } } });
       assert(!gem().has_key && !grq().has_key && gem().key_hint === undefined, `Keys should be removed: ${JSON.stringify(r.data)}`);
+    });
+
+    await check('AI settings: the model list route asks the provider, is for admins only, and saves nothing', async () => {
+      const before = (await api('/api/ai/settings')).data;
+      let r = await api('/api/ai/provider-models', { method: 'POST', body: { provider: 'ollama', url: ollama.url } });
+      assert(r.status === 200 && r.data.ok === true && r.data.models.length === 1 && r.data.models[0].id === 'llava:latest', `Expected the mock's one model: ${JSON.stringify(r.data)}`);
+      r = await api('/api/ai/provider-models', { method: 'POST', body: { provider: 'gemini' } });
+      assert(r.status === 200 && r.data.ok === false && r.data.reason === 'no API key', `A provider without a key should say so: ${JSON.stringify(r.data)}`);
+      r = await api('/api/ai/provider-models', { method: 'POST', body: { provider: 'paidai' } });
+      assert(r.status === 400, `An unknown provider should be refused, got ${r.status}`);
+      r = await api('/api/ai/provider-models', { method: 'POST', body: { provider: 'ollama', url: 'ftp://x' } });
+      assert(r.status === 400, `A wrong address should be refused, got ${r.status}`);
+      assert((await asUploader('/api/ai/provider-models', { method: 'POST', body: { provider: 'ollama', url: ollama.url } })).status === 403, 'An uploader must not list models');
+      assert(JSON.stringify((await api('/api/ai/settings')).data) === JSON.stringify(before), 'Listing models should not save anything');
     });
 
     await check('AI settings: Test tries the form\'s values without saving them, sends nothing from the library, and gives one message for every provider', async () => {

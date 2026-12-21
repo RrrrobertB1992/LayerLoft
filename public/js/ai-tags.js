@@ -14,6 +14,7 @@ Object.assign(API, {
   acceptAiSuggestion(modelId, data) { return this.request(`/api/ai/models/${modelId}/suggestions/accept`, { method: 'POST', body: JSON.stringify(data) }); },
   ignoreAiSuggestion(modelId, data) { return this.request(`/api/ai/models/${modelId}/suggestions/ignore`, { method: 'POST', body: JSON.stringify(data) }); },
   clearAiSuggestions(modelId) { return this.request(`/api/ai/models/${modelId}/suggestions`, { method: 'DELETE' }); },
+  getAiProviderModels(data) { return this.request('/api/ai/provider-models', { method: 'POST', body: JSON.stringify(data) }); },
   testAi(data) { return this.request('/api/ai/test', { method: 'POST', body: JSON.stringify(data) }); }
 });
 
@@ -184,7 +185,12 @@ Object.assign(UI, {
             <input type="text" class="form-input" id="ai-ollama-url" value="${this.esc(p.url || '')}" placeholder="http://localhost:11434" autocomplete="off" spellcheck="false" style="${field}">
           </label>` : ''}
           <label style="font-size:.78rem;color:var(--text-secondary)">Model
-            <input type="text" class="form-input" id="ai-${id}-model" value="${this.esc(p.model && p.model !== p.default_model ? p.model : '')}" placeholder="${this.esc(p.default_model || '')}" autocomplete="off" spellcheck="false" style="${field}">
+            <input type="text" class="form-input" id="ai-${id}-model" list="ai-${id}-models" value="${this.esc(p.model && p.model !== p.default_model ? p.model : '')}" placeholder="${this.esc(p.default_model || '')}" autocomplete="off" spellcheck="false" style="${field}">
+            <datalist id="ai-${id}-models"></datalist>
+            <div style="margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-ghost btn-xs ai-models-btn" id="ai-${id}-models-btn" onclick="App.loadAiModels('${id}')">Show available models</button>
+              <span class="ai-models-result" id="ai-${id}-models-result" style="font-size:.75rem"></span>
+            </div>
           </label>
           ${p.needs_key ? `
           <label style="font-size:.78rem;color:var(--text-secondary)">API key
@@ -476,6 +482,39 @@ Object.assign(App, {
       this.toast(`${p ? p.label : id} key removed`);
     } catch (e) {
       this.toast(e.message || 'Failed to remove the key', 'error');
+    }
+  },
+
+  /**
+   * Asks the provider which models it offers (with the address and key in the row, else the
+   * saved ones) and puts them in the Model box's drop-down list. You can still type any name.
+   */
+  async loadAiModels(id) {
+    const btn = document.getElementById(`ai-${id}-models-btn`);
+    const out = document.getElementById(`ai-${id}-models-result`);
+    const list = document.getElementById(`ai-${id}-models`);
+    if (!out || !list) return;
+    if (btn) btn.disabled = true;
+    out.style.color = 'var(--text-muted)';
+    out.textContent = 'Asking…';
+    try {
+      const values = this.aiFormValues().providers[id] || {};
+      const r = await API.getAiProviderModels({ provider: id, url: values.url, api_key: values.api_key });
+      if (!r.ok) {
+        out.style.color = 'var(--accent-pink)';
+        out.textContent = `Could not get the list: ${r.reason}`;
+        return;
+      }
+      list.innerHTML = r.models.map(m => `<option value="${UI.esc(m.id)}">${m.vision === true ? 'sees pictures' : m.vision === false ? 'text only' : ''}</option>`).join('');
+      out.style.color = r.models.length ? 'var(--success)' : 'var(--text-secondary)';
+      out.textContent = r.models.length
+        ? `${r.models.length} model${r.models.length === 1 ? '' : 's'} found. Click the Model box and pick one (empty it first to see them all).`
+        : 'No models found. For Ollama, install one first (for example: ollama pull llava).';
+    } catch (e) {
+      out.style.color = 'var(--accent-pink)';
+      out.textContent = e.message || 'Could not get the list';
+    } finally {
+      if (btn) btn.disabled = false;
     }
   },
 
