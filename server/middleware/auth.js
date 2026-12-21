@@ -60,12 +60,30 @@ function userFromToken(token) {
   // A login or API key made before the password was changed or reset (tv is missing in
   // tokens made before this check existed, which count as version 0).
   if ((decoded.tv || 0) !== (account.token_version || 0)) throw new Error('This login was made before the password changed');
+  // A login that was logged out (API keys have no id and never come here).
+  if (decoded.jti && get('SELECT 1 AS x FROM revoked_logins WHERE jti = ?', [decoded.jti])) throw new Error('This login was logged out');
   return { ...decoded, id: account.id, username: account.username, role: account.role, token_version: account.token_version || 0 };
+}
+
+/**
+ * Ends one login for good (logging out). Rows of logins that would have run out by
+ * now are dropped on the way.
+ */
+function revokeLogin(decoded) {
+  if (!decoded || !decoded.jti) return;
+  const now = Math.floor(Date.now() / 1000);
+  run('DELETE FROM revoked_logins WHERE expires_at < ?', [now]);
+  run('INSERT OR REPLACE INTO revoked_logins (jti, expires_at) VALUES (?, ?)', [decoded.jti, decoded.exp || now + 30 * 24 * 3600]);
+}
+
+/** The id each login gets, so logging out can end that login alone. */
+function newLoginId() {
+  return crypto.randomBytes(16).toString('hex');
 }
 
 // The only changes an account with no permissions (a viewer) may make: its own
 // profile, logging out and an API key.
-const VIEWER_MAY_POST = ['/api/auth/profile', '/api/auth/logout', '/api/auth/api-key'];
+const VIEWER_MAY_POST = ['/api/auth/profile', '/api/auth/logout', '/api/auth/logout-all', '/api/auth/api-key'];
 
 function authenticate(req, res, next) {
   let token = req.cookies.pv_token;
@@ -126,6 +144,8 @@ module.exports = {
   canEditModel,
   canDeleteModel,
   userFromToken,
+  revokeLogin,
+  newLoginId,
   authenticate,
   requirePermission,
   getJwtSecret,

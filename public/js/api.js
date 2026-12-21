@@ -49,11 +49,14 @@ const API = {
     return this.request('/api/auth/register', { method: 'POST', body: JSON.stringify({ username, email, password, invite_token: token }) });
   },
   getMe() { return this.request('/api/auth/me'); },
+  logoutEverywhere() {
+    return this.request('/api/auth/logout-all', { method: 'POST' });
+  },
   updateProfile(data) {
     return this.request('/api/auth/profile', { method: 'PUT', body: JSON.stringify(data) });
   },
-  generateApiKey() {
-    return this.request('/api/auth/api-key', { method: 'POST' });
+  generateApiKey(days) {
+    return this.request('/api/auth/api-key', { method: 'POST', body: JSON.stringify(days === undefined ? {} : { expires_in_days: days }) });
   },
   forgotPassword(email) {
     return this.request('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) });
