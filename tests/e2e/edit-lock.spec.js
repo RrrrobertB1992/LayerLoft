@@ -132,6 +132,7 @@ test('an uploader can only change the models their account added, and admins can
     await uploader.reload();
     await expect(uploader.locator('.detail-title')).toHaveText('E2E Lock Admin Model');
     await uploader.goto('/#/settings?tab=ai');
+    await uploader.locator('#ai-gemini-toggle').click();
     const geminiState = uploader.locator('#ai-provider-list .ai-provider-row[data-provider="gemini"] .ai-key-state');
     await expect(geminiState).toContainText('Saved key:');
     await expect(geminiState.getByRole('button', { name: 'Remove key' })).toBeVisible();

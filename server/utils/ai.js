@@ -75,7 +75,7 @@ function buildPrompt({ name = '', description = '', existingTags = [], existingC
     hasPicture ? 'Look at the picture of the model and read its name and description.' : 'Read the name and description of the model (there is no picture).',
     `Name: ${String(name || '').slice(0, 200)}`,
     `Description: ${desc || '(none)'}`,
-    `Suggest 3 to ${MAX_TAGS} short tags (one to three words each) that say what the model is and what it is for.`,
+    `Suggest 3 to ${MAX_TAGS} short tags (one to three words each). Start with the subject: name what it shows or is (for example the animal, character, object or vehicle: "cat", "dragon", "phone stand"). Keep the subject general: "cat", not "calico cat" or "tabby kitten"; leave out breed, colour and other fine detail. Then add what kind of print it is or what it is for (for example "figurine", "desk organizer", "cosplay"). Skip vague tags such as "toy", "model", "3d print" or "multicolor" unless nothing more specific fits.`,
     tagList ? `Use tags from this list of existing tags whenever they fit, written exactly as they are here: ${tagList}. Add a new tag only when none of them fits.` : 'There are no tags in the library yet, so suggest new ones.',
     catList ? `Also pick one category, preferably one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : 'Also suggest one short category name.',
     'Answer with JSON only, nothing else, in this form: {"tags": ["tag one", "tag two"], "category": "Category"}'
@@ -177,15 +177,25 @@ function httpReason(provider, status, bodyText, cfg) {
     message = (j && (j.error && (j.error.message || j.error) || j.message)) || '';
     if (typeof message !== 'string') message = JSON.stringify(message);
   } catch (e) { message = bodyText || ''; }
-  message = String(message).replace(/\s+/g, ' ').trim().slice(0, 160);
+  // OpenRouter puts the real cause (which upstream provider said no, and why) in error.metadata.raw.
+  try {
+    const raw = JSON.parse(bodyText).error.metadata.raw;
+    if (raw) message = `${message ? message + ': ' : ''}${typeof raw === 'string' ? raw : JSON.stringify(raw)}`;
+  } catch (e) { /* no extra detail */ }
+  message = String(message).replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '').slice(0, 200);
+  const said = message ? `: ${message}` : '';
   if (provider === 'ollama' && status === 404 && /model/i.test(message)) {
     return `the model "${cfg.model}" is not installed (run: ollama pull ${cfg.model})`;
   }
   if (status === 401 || status === 403 || (status === 400 && /api key|api_key/i.test(message))) return keyRefusedReason(status, bodyText);
-  if (status === 429) return 'daily limit or rate limit reached';
+  if (status === 429) {
+    return provider === 'openrouter'
+      ? `daily limit or rate limit reached${said} (OpenRouter's free models share one small daily allowance, about 50 requests without credit on the account, and a free model can also be busy; try another free model or wait)`
+      : `daily limit or rate limit reached${said}`;
+  }
   if (status === 402) return 'this model needs paid credits; use a free model';
   if (status === 404) return `the model "${cfg.model}" was not found`;
-  if (status >= 500) return `the service had a problem (HTTP ${status})`;
+  if (status >= 500) return `the service had a problem (HTTP ${status}${said})${provider === 'openrouter' ? '. A free model is often busy or down; try another' : ''}`;
   return `the request was refused (HTTP ${status}${message ? `: ${message}` : ''})`;
 }
 
@@ -365,7 +375,11 @@ async function listModels(cfg, opts = {}) {
  * Tries one provider. Returns { ok: true, tags, category } or { ok: false, reason }.
  * cfg: { id, label, model, url (Ollama), apiKey (online providers) }.
  */
-async function tryProvider(cfg, request, opts = {}) {
+async function tryProvider(cfgIn, request, opts = {}) {
+  // A model with a picture goes to the picture model (cfg.model). One without goes to the
+  // text model when one is set, so a picture is never sent to a model that cannot read it
+  // and a plain text question does not use up a picture model's allowance.
+  const cfg = (!request.image && cfgIn.textModel) ? { ...cfgIn, model: cfgIn.textModel } : cfgIn;
   const info = providerInfo(cfg.id);
   if (!info) return { ok: false, reason: 'unknown provider' };
   const secrets = [cfg.apiKey].filter(Boolean);
@@ -423,6 +437,7 @@ module.exports = {
   AiError,
   providerInfo,
   isFreeOpenRouterModel,
+  httpReason,
   redact,
   buildPrompt,
   parseAnswer,

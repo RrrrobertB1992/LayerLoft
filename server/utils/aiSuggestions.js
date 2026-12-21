@@ -48,7 +48,9 @@ function readSettings() {
       id,
       label: info.label,
       enabled: isTrue(setting(`ai_${id}_enabled`)),
-      model: setting(`ai_${id}_model`) || info.defaultModel
+      model: setting(`ai_${id}_model`) || info.defaultModel,
+      // For a model with no picture. Empty: the same model as with a picture.
+      textModel: setting(`ai_${id}_text_model`) || ''
     };
     if (id === 'ollama') p.url = setting('ai_ollama_url') || ai.DEFAULT_OLLAMA_URL;
     if (info.needsKey) p.apiKey = setting(`ai_${id}_api_key`) || '';
@@ -74,7 +76,7 @@ function publicSettings(s = readSettings()) {
     available: s.providers.some(p => p.enabled),
     order: s.providers.map(p => p.id),
     providers: s.providers.map(p => {
-      const out = { id: p.id, label: p.label, enabled: p.enabled, model: p.model, needs_key: ai.providerInfo(p.id).needsKey, default_model: ai.providerInfo(p.id).defaultModel };
+      const out = { id: p.id, label: p.label, enabled: p.enabled, model: p.model, text_model: p.textModel || '', needs_key: ai.providerInfo(p.id).needsKey, default_model: ai.providerInfo(p.id).defaultModel };
       if (p.id === 'ollama') out.url = p.url;
       if (out.needs_key) {
         out.has_key = Boolean(p.apiKey);
@@ -114,13 +116,14 @@ function checkProvider(id, p) {
   const out = {};
   if (!p || typeof p !== 'object') return out;
   if (p.enabled !== undefined) out.enabled = p.enabled === true || p.enabled === 'true';
-  if (p.model !== undefined) {
-    const model = String(p.model || '').trim();
+  for (const [field, outName] of [['model', 'model'], ['text_model', 'textModel']]) {
+    if (p[field] === undefined) continue;
+    const model = String(p[field] || '').trim();
     if (model && !MODEL_NAME_RE.test(model)) throw badRequest(`${info.label}: "${model}" is not a model name.`);
     if (id === 'openrouter' && model && !ai.isFreeOpenRouterModel(model)) {
       throw badRequest(`OpenRouter: only free models can be used. Pick a model whose name ends in :free (for example ${info.defaultModel}).`);
     }
-    out.model = model;
+    out[outName] = model;
   }
   if (id === 'ollama' && p.url !== undefined) {
     const raw = String(p.url || '').trim();
@@ -162,6 +165,7 @@ function saveSettings(patch = {}) {
   for (const [id, c] of checkProviders(patch.providers || {})) {
     if (c.enabled !== undefined) writes.push([`ai_${id}_enabled`, c.enabled ? 'true' : 'false']);
     if (c.model !== undefined) writes.push([`ai_${id}_model`, c.model || null]);
+    if (c.textModel !== undefined) writes.push([`ai_${id}_text_model`, c.textModel || null]);
     if (c.url !== undefined) writes.push(['ai_ollama_url', c.url || null]);
     if (c.removeKey) writes.push([`ai_${id}_api_key`, null]);
     else if (c.apiKey) writes.push([`ai_${id}_api_key`, c.apiKey]);
@@ -181,7 +185,7 @@ const TEST_PICTURE = path.join(__dirname, '..', '..', 'public', 'img', 'logo-ico
  * a made-up name and LayerLoft's logo.
  * Returns { ok, provider, label, tags, category, failures, message, seconds }.
  */
-async function testSettings(patch = {}, { only = null, opts = {} } = {}) {
+async function testSettings(patch = {}, { only = null, mode = 'picture', opts = {} } = {}) {
   if (only !== null && only !== undefined && !ai.providerInfo(only)) throw badRequest(`Unknown AI provider: ${only}`);
   const saved = readSettings();
   const order = patch.order !== undefined ? checkOrder(patch.order) : saved.providers.map(p => p.id);
@@ -193,6 +197,7 @@ async function testSettings(patch = {}, { only = null, opts = {} } = {}) {
     const p = { ...base };
     if (c.enabled !== undefined) p.enabled = c.enabled;
     if (c.model !== undefined) p.model = c.model || info.defaultModel;
+    if (c.textModel !== undefined) p.textModel = c.textModel;
     if (c.url !== undefined) p.url = c.url || ai.DEFAULT_OLLAMA_URL;
     if (info.needsKey) p.apiKey = c.removeKey ? '' : (c.apiKey || base.apiKey || '');
     return p;
@@ -200,9 +205,12 @@ async function testSettings(patch = {}, { only = null, opts = {} } = {}) {
   const tried = only ? providers.filter(p => p.id === only).map(p => ({ ...p, enabled: true })) : providers;
   const secrets = [...savedKeys(saved), ...providers.map(p => p.apiKey)].filter(Boolean);
   let image = null;
-  try { image = { mime: 'image/png', base64: fs.readFileSync(TEST_PICTURE).toString('base64') }; } catch (e) { image = null; }
+  // mode 'text' tries the text model with no picture, as a model without one is asked.
+  if (mode !== 'text') {
+    try { image = { mime: 'image/png', base64: fs.readFileSync(TEST_PICTURE).toString('base64') }; } catch (e) { image = null; }
+  }
   const request = {
-    prompt: ai.buildPrompt({ name: 'Test cube', description: 'A test from the LayerLoft settings. The picture is the LayerLoft logo.', hasPicture: Boolean(image) }),
+    prompt: ai.buildPrompt({ name: 'Test cube', description: 'A test from the LayerLoft settings.' + (image ? ' The picture is the LayerLoft logo.' : ''), hasPicture: Boolean(image) }),
     image
   };
   const started = Date.now();
