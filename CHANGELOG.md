@@ -4,9 +4,17 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.8.2 (December 21, 2026): The sidebar printer card shows the print's progress
+### 4.8.4 (December 21, 2026): The sidebar printer card shows the print's progress
 
 - **The sidebar printer card shows the print's progress ([#200](https://github.com/RrrrobertB1992/LayerLoft/pull/200)):** while a printer prints or is paused, its card shows the file name, a progress bar with the percent, and the time left (guessed from the time printed so far), or "Paused" (issue #153). It reads `print_stats`, `virtual_sdcard` and `display_status` from the connection the card already uses. An idle printer's card stays as it was, and a printer whose temperatures are set to Hidden shows nothing extra.
+
+### 4.8.3 (December 21, 2026): Send to printer can start the print right away
+
+- **Start printing right after the upload ([#199](https://github.com/RrrrobertB1992/LayerLoft/pull/199)):** the Send to Printer dialog has a **Start printing right away** box, off by default, with a warning that the printer starts moving (issue #154). LayerLoft sends Moonraker's `print=true` with the upload, but only when the printer is not already printing or paused: then the file is still sent and the message says it was not started. Send to Printer now always opens this dialog, also with one printer (it used to send straight away).
+
+### 4.8.2 (December 21, 2026): AGENTS.md: version labels and the framework approval for #67
+
+- **Rules for AI agents and contributors ([#198](https://github.com/RrrrobertB1992/LayerLoft/pull/198)):** `AGENTS.md` now lists the `version: patch`, `version: minor` and `version: major` labels for open issues, and records the owner's approval (December 21, 2026) of a front-end framework for the redesign in issue #67. The choice of framework is still open. No change to LayerLoft itself.
 
 ### 4.8.1 (December 21, 2026): Browsers keep 3D model files instead of downloading them again
 
