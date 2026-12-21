@@ -7098,7 +7098,7 @@ async function runAiTests() {
     // Descriptions (issue: AI descriptions): asked for only when wanted, and cleaned like tags.
     assert(!ai.buildPrompt({ name: 'A', hasPicture: true }).includes('"description"'), 'A model that has a description is not asked for one');
     const askDesc = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true });
-    assert(askDesc.includes('"description"') && askDesc.includes('do not invent') && askDesc.includes('distinctive visible details') && askDesc.includes('generic filler'), 'The prompt should ask for a specific description, rule out generic filler, and say not to invent facts');
+    assert(askDesc.includes('"description"') && askDesc.includes('do not invent') && askDesc.includes('distinctive visible details') && askDesc.includes('not generic'), 'The prompt should ask for a specific description, rule out generic filler, and say not to invent facts');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"A **grey** cat, curled up.\\n\\nGood for shelves."}').description === 'A grey cat, curled up. Good for shelves.', 'Markdown and line breaks are taken out of a description');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"<script>x</script>"}').description === null, 'A description with markup is left out');
     assert(ai.parseAnswer('{"tags":["cat"]}').description === null, 'No description in the answer');
@@ -7107,7 +7107,7 @@ async function runAiTests() {
     const custom = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true, wantName: true, rules: { tags: 'MYTAGRULE', category: 'MYCATRULE', description: 'MYDESCRULE', name: 'MYNAMERULE', extra: 'Write in Swedish.' } });
     assert(['MYTAGRULE', 'MYCATRULE', 'MYDESCRULE', 'MYNAMERULE', 'More instructions from the owner of this library: Write in Swedish.'].every(t => custom.includes(t)) && !custom.includes('Start with the subject') && custom.includes('JSON only'), 'Custom prompt texts replace the built-in ones, and the answer format stays');
     const memorable = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true, wantName: true });
-    assert((memorable.match(/something memorable/g) || []).length === 3 && memorable.includes('First decide whether this is something from a known') && memorable.indexOf('First decide') < memorable.indexOf('Suggest 3 to'), 'Tags, description and name all ask to recognise something memorable, and only when confident');
+    assert((memorable.match(/known film, game, show, comic or book/g) || []).length === 1 && memorable.includes('"facehugger egg", not "alien egg"') && memorable.indexOf('known film') < memorable.indexOf('Suggest 3 to'), 'The question asks once, before the tags, to use the specific name of something memorable, and only when confident');
     assert(ai.buildPrompt({ name: 'A', hasPicture: true, rules: { tags: '   ', extra: '' } }).includes('Start with the subject'), 'Empty prompt texts use the built-in ones');
     const longDesc = ai.parseAnswer(JSON.stringify({ tags: ['cat'], description: 'A cat sits here. '.repeat(80) })).description;
     assert(longDesc.length <= 601 && longDesc.endsWith('.'), `A long description is cut at a sentence: ${longDesc.length}`);
