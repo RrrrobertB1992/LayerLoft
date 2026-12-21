@@ -2388,13 +2388,21 @@ const UI = {
 
   sendToPrinterForm(fileId, printers = []) {
     const options = printers.map(p => `<option value="${this.esc(p.id)}">${this.esc(p.name)} (${this.esc(p.url)})</option>`).join('');
-    return `
-      <form onsubmit="App.handleSendToPrinter(event, ${fileId})">
-        <div class="form-group">
+    // One printer needs no choice: its name is shown and sent as it is.
+    const chooser = printers.length === 1
+      ? `<input type="hidden" name="printer_id" value="${this.esc(printers[0].id)}"><input type="hidden" name="printer_name" value="${this.esc(printers[0].name)}"><div class="form-group"><label class="form-label">Printer</label><div>${this.esc(printers[0].name)} (${this.esc(printers[0].url)})</div></div>`
+      : `<div class="form-group">
           <label class="form-label">Select Printer</label>
           <select class="form-select" name="printer_id">
             ${options}
           </select>
+        </div>`;
+    return `
+      <form onsubmit="App.handleSendToPrinter(event, ${fileId})">
+        ${chooser}
+        <div class="form-group">
+          <label class="form-checkbox"><input type="checkbox" name="start_print" value="true"> Start printing right away</label>
+          <p class="form-hint" style="font-size:0.78rem; color:var(--text-muted); margin-top:6px">The printer starts moving as soon as the file is there. Make sure the bed is clear. Nothing starts if the printer is already printing.</p>
         </div>
         <div class="form-actions">
           <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>

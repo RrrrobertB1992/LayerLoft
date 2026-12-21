@@ -276,8 +276,8 @@ const API = {
     return this.request(`/api/files/${id}?deleteDisk=${deleteDisk}`, { method: 'DELETE' }); 
   },
 
-  sendToPrinter(id, printerId) {
-    return this.request(`/api/files/${id}/send-to-printer`, { method: 'POST', body: JSON.stringify({ printer_id: printerId }) });
+  sendToPrinter(id, printerId, startPrint = false) {
+    return this.request(`/api/files/${id}/send-to-printer`, { method: 'POST', body: JSON.stringify({ printer_id: printerId, start_print: !!startPrint }) });
   },
 
   // Prints
