@@ -7102,6 +7102,9 @@ async function runAiTests() {
     assert(ai.parseAnswer('{"tags":["cat"],"description":"A **grey** cat, curled up.\\n\\nGood for shelves."}').description === 'A grey cat, curled up. Good for shelves.', 'Markdown and line breaks are taken out of a description');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"<script>x</script>"}').description === null, 'A description with markup is left out');
     assert(ai.parseAnswer('{"tags":["cat"]}').description === null, 'No description in the answer');
+    const custom = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true, wantName: true, rules: { tags: 'MYTAGRULE', category: 'MYCATRULE', description: 'MYDESCRULE', name: 'MYNAMERULE', extra: 'Write in Swedish.' } });
+    assert(['MYTAGRULE', 'MYCATRULE', 'MYDESCRULE', 'MYNAMERULE', 'More instructions from the owner of this library: Write in Swedish.'].every(t => custom.includes(t)) && !custom.includes('Start with the subject') && custom.includes('JSON only'), 'Custom prompt texts replace the built-in ones, and the answer format stays');
+    assert(ai.buildPrompt({ name: 'A', hasPicture: true, rules: { tags: '   ', extra: '' } }).includes('Start with the subject'), 'Empty prompt texts use the built-in ones');
     const longDesc = ai.parseAnswer(JSON.stringify({ tags: ['cat'], description: 'A cat sits here. '.repeat(80) })).description;
     assert(longDesc.length <= 601 && longDesc.endsWith('.'), `A long description is cut at a sentence: ${longDesc.length}`);
   });
@@ -7332,6 +7335,25 @@ async function runAiTests() {
       assert(!s.data.providers.find(p => p.id === 'ollama').enabled && s.data.providers.find(p => p.id === 'gemini').has_key, 'POST /api/settings/system should not change AI settings');
       assert((await asUploader('/api/ai/settings')).status === 403, 'A non-admin should not read the AI settings');
       assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: true } })).status === 403, 'A non-admin should not change the AI settings');
+    });
+
+    await check('AI: the prompt texts can be changed, previewed and reset, and are checked', async () => {
+      let s = await api('/api/ai/settings');
+      assert(s.data.prompts.tags.value === '' && s.data.prompts.tags.default.includes('Start with the subject') && s.data.prompts.extra.default === '', `Unexpected prompt defaults ${JSON.stringify(s.data.prompts)}`);
+      const put = await api('/api/ai/settings', { method: 'PUT', body: { prompts: { tags: 'Only pick MYSHAPE tags.', extra: 'Write in Swedish.' } } });
+      assert(put.status === 200 && put.data.prompts.tags.value === 'Only pick MYSHAPE tags.', `Prompt text should be saved: ${put.status} ${JSON.stringify(put.data)}`);
+      let pv = await api('/api/ai/prompt-preview', { method: 'POST', body: {} });
+      assert(pv.status === 200 && pv.data.prompt.includes('Only pick MYSHAPE tags.') && pv.data.prompt.includes('Write in Swedish.') && pv.data.prompt.includes('JSON only'), `Preview should use the saved texts: ${JSON.stringify(pv.data)}`);
+      pv = await api('/api/ai/prompt-preview', { method: 'POST', body: { prompts: { tags: 'FROM THE FORM' } } });
+      assert(pv.data.prompt.includes('FROM THE FORM') && !pv.data.prompt.includes('MYSHAPE'), 'Preview should use the form text over the saved one');
+      assert((await asUploader('/api/ai/prompt-preview', { method: 'POST', body: {} })).status === 403, 'A non-admin should not use the preview');
+      for (const body of [{ prompts: { nope: 'x' } }, { prompts: { tags: 'x'.repeat(1501) } }, { prompts: { tags: 5 } }, { prompts: [] }]) {
+        assert((await api('/api/ai/settings', { method: 'PUT', body })).status === 400, `Should be refused: ${JSON.stringify(body).slice(0, 60)}`);
+      }
+      s = await api('/api/ai/settings');
+      assert(s.data.prompts.tags.value === 'Only pick MYSHAPE tags.', 'A refused save should change nothing');
+      const reset = await api('/api/ai/settings', { method: 'PUT', body: { prompts: { tags: s.data.prompts.tags.default, extra: '' } } });
+      assert(reset.data.prompts.tags.value === '' && reset.data.prompts.extra.value === '', 'The default text, or an empty one, resets a part');
     });
 
     await check('AI: bad settings are refused, a non-free OpenRouter model included, and a key can be removed', async () => {

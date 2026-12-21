@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🎛️ **Change what the AI is asked:** **Settings > AI > What the AI is asked** lets an admin reword how tags, category, description and name are requested, add their own instructions, reset any box to its default, and preview the full question.
 - 🖼️ **A better New Model dialog:** the files come first, each with a small picture, and **Suggest with AI** looks at one picture and fills in the description, tags and category, and offers a name. Nothing is saved until you press Create.
 - ✍️ **AI descriptions:** for a model with no description, **Suggest** on its page also offers a short description, which you use or ignore. It is never written by itself.
 - 🤖 **Simpler AI settings:** each provider is one compact row with setup steps and a status, and you pick one model (only ones that can read pictures are listed); an optional tick box adds a separate model for models with no picture, like G-code.
@@ -360,6 +361,8 @@ LayerLoft can ask an AI that looks at pictures for tags and a category for a mod
 - **Settings > AI > Suggest tags for new uploads** (off by default): new uploads get suggestions once they have a picture, ready on their page. They are never added by themselves.
 - Free online providers may use what is sent to them (pictures, names, descriptions) to train their models. Ollama keeps everything on your computer.
 - An admin sets the providers up in **Settings > AI**: turn each one on or off, drag them (or use the arrows) into the order they are tried in, set the Ollama address and the model each one uses, and paste the API keys. Keys are saved on the server, shown only masked (the last 4 characters at most), and can be replaced or removed; they are never sent back in full and never written to the logs. **Test** tries one provider with what is in the form, and **Try them in order** tries every provider that is on and shows the one message for all of them. A test sends only a made-up name and the LayerLoft logo.
+
+- **Settings > AI > What the AI is asked** shows the wording used for tags, category, description and name in boxes an admin can edit (each has **Reset to default**), plus an **Anything else** box for extra instructions such as a language. **Show the full question** previews what is sent. The answer format and your tag and category lists are always added by LayerLoft. Whatever is written there is sent to the provider with every question.
 
 Setting up a provider (all free, none needs a payment method):
 

@@ -24,6 +24,7 @@ Object.assign(API, {
     if (!res.ok) throw new Error(data.error || 'Could not get suggestions');
     return data;
   },
+  previewAiPrompt(data) { return this.request('/api/ai/prompt-preview', { method: 'POST', body: JSON.stringify(data) }); },
   testAi(data) { return this.request('/api/ai/test', { method: 'POST', body: JSON.stringify(data) }); }
 });
 
@@ -143,6 +144,7 @@ Object.assign(UI, {
             ${(settings.providers || []).map((p, i) => this.aiProviderRow(p, i)).join('')}
           </div>
         </div>
+        ${this.aiPromptSection(settings)}
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <button type="button" class="btn btn-primary btn-sm" id="ai-save-btn" onclick="App.saveAiSettingsForm()">Save AI settings</button>
           <button type="button" class="btn btn-secondary btn-sm" id="ai-test-all-btn" onclick="App.testAiProviders()">Try them in order</button>
@@ -153,6 +155,47 @@ Object.assign(UI, {
           ${on.length ? `AI providers turned on, tried in this order: ${this.esc(on.join(', '))}.` : 'No AI provider is turned on, so nothing is sent anywhere and the Suggest tags buttons are hidden.'}
         </div>
       </div>`;
+  },
+
+  /** Settings > AI: the parts of the question that can be changed. */
+  aiPromptSection(settings) {
+    const prompts = settings.prompts || {};
+    const limit = Number(settings.prompt_limit) || 1500;
+    const parts = [
+      ['tags', 'Tags', 'How the AI should choose tags.'],
+      ['category', 'Category', 'How the AI should choose a category. The categories you already have are added after this text.'],
+      ['description', 'Description', 'How the AI should write a description (only asked for a model with no description).'],
+      ['name', 'Name', 'How the AI should suggest a name (only asked for in the New Model window).'],
+      ['extra', 'Anything else', 'Extra instructions added to every question, such as "Write in Swedish." Empty by default.']
+    ];
+    const box = ([part, title, help]) => {
+      const info = prompts[part] || { value: '', default: '' };
+      return `
+        <div class="ai-prompt-part" data-part="${part}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <label for="ai-prompt-${part}" style="font-weight:600;font-size:.85rem">${title}</label>
+            <button type="button" class="btn btn-ghost btn-xs ai-prompt-reset" id="ai-prompt-${part}-reset" onclick="App.resetAiPrompt('${part}')">Reset to default</button>
+          </div>
+          <div style="font-size:.75rem;color:var(--text-muted);margin:2px 0 4px">${help}</div>
+          <textarea class="form-input ai-prompt-text" id="ai-prompt-${part}" rows="${part === 'extra' ? 2 : 3}" maxlength="${limit}" data-default="${this.esc(info.default || '')}" placeholder="${part === 'extra' ? 'Nothing extra' : ''}" spellcheck="true" style="width:100%;padding:7px 10px;font-size:.85rem;resize:vertical">${this.esc(info.value || info.default || '')}</textarea>
+        </div>`;
+    };
+    return `
+      <details id="ai-prompt-settings" style="border:1px solid var(--border);border-radius:10px;padding:10px 14px;background:var(--bg-secondary)">
+        <summary style="cursor:pointer;font-weight:600">What the AI is asked</summary>
+        <div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
+          <div style="font-size:.85rem;color:var(--text-secondary);line-height:1.5">
+            Change the wording of the question LayerLoft sends. The answer format and your own tags and categories are always added by LayerLoft, so they cannot be broken here.
+            What you write here is sent to the AI provider with every question. A box left at its default keeps getting the improved wording of new LayerLoft versions.
+          </div>
+          ${parts.map(box).join('')}
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn btn-secondary btn-sm" id="ai-prompt-preview-btn" onclick="App.previewAiPromptText()">Show the full question</button>
+            <span style="font-size:.75rem;color:var(--text-muted)">Shows what is in the boxes, saved or not, with example tags.</span>
+          </div>
+          <pre id="ai-prompt-preview" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78rem;padding:10px 12px;border:1px solid var(--border);border-radius:8px;max-height:320px;overflow:auto;margin:0"></pre>
+        </div>
+      </details>`;
   },
 
   /** How to set up each provider, for its row in Settings > AI. */
@@ -709,7 +752,30 @@ Object.assign(App, {
       if (key && key.value.trim()) p.api_key = key.value.trim();
       providers[id] = p;
     }
-    return { order: rows.map(r => r.dataset.provider), providers };
+    const prompts = {};
+    document.querySelectorAll('#ai-prompt-settings .ai-prompt-text').forEach(t => { prompts[t.id.replace('ai-prompt-', '')] = t.value; });
+    return { order: rows.map(r => r.dataset.provider), providers, ...(Object.keys(prompts).length ? { prompts } : {}) };
+  },
+
+  resetAiPrompt(part) {
+    const t = document.getElementById(`ai-prompt-${part}`);
+    if (t) t.value = t.dataset.default || '';
+  },
+
+  async previewAiPromptText() {
+    const out = document.getElementById('ai-prompt-preview');
+    const btn = document.getElementById('ai-prompt-preview-btn');
+    if (!out) return;
+    if (btn) btn.disabled = true;
+    try {
+      const r = await API.previewAiPrompt({ prompts: this.aiFormValues().prompts });
+      out.textContent = r.prompt;
+    } catch (e) {
+      out.textContent = e.message || 'Could not show the question';
+    } finally {
+      out.hidden = false;
+      if (btn) btn.disabled = false;
+    }
   },
 
   async saveAiSettingsForm() {

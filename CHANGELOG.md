@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.11.0 (December 21, 2026): AI prompt settings
+
+- **Change what the AI is asked ([#207](https://github.com/RrrrobertB1992/LayerLoft/pull/207)):** **Settings > AI > What the AI is asked** has a box each for the tags, category, description and name wording, plus an "Anything else" box for your own instructions (a language, say). Each box starts with the built-in text and has a **Reset to default** button, and **Show the full question** shows exactly what would be sent. The answer format and your own tags and categories are always added by LayerLoft, so they cannot be broken. A box left at its default keeps getting the improved wording of new versions. Texts are limited to 1500 characters each.
+
 ### 4.10.3 (December 21, 2026): Fix a flaky printer progress browser test
 
 - **A browser test no longer fails now and then ([#206](https://github.com/RrrrobertB1992/LayerLoft/pull/206)):** the test for the sidebar printer card (#200) sometimes failed because the page that was open while its fake printers were saved tried their WebSockets before the reload, which the page's old rules blocked. That blocked try is now left out of the test's error check (it failed once in 8 runs before and passed 40 of 40 after). Tests only; nothing in LayerLoft itself changed.

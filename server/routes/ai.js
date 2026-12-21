@@ -64,7 +64,7 @@ router.put('/settings', authenticate, requirePermission('manageSettings'), (req,
 router.post('/test', authenticate, requirePermission('manageSettings'), async (req, res) => {
   try {
     const body = req.body || {};
-    const r = await aiSuggestions.testSettings({ order: body.order, providers: body.providers }, { only: body.only || null, mode: body.mode === 'text' ? 'text' : 'picture' });
+    const r = await aiSuggestions.testSettings({ order: body.order, providers: body.providers, prompts: body.prompts }, { only: body.only || null, mode: body.mode === 'text' ? 'text' : 'picture' });
     logger.info('AI', `Settings test${body.only ? ` of ${body.only}` : ''}: ${r.ok ? `${r.label} answered` : 'no provider answered'}`);
     res.json(r);
   } catch (e) {
@@ -84,6 +84,17 @@ router.post('/provider-models', authenticate, requirePermission('manageSettings'
     if (e.status === 400) return res.status(400).json({ error: e.message });
     logger.error('AI', `Could not list models: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
     res.status(500).json({ error: 'Could not list the models' });
+  }
+});
+
+// The question as it would be asked, with the texts in the admin's form.
+router.post('/prompt-preview', authenticate, requirePermission('manageSettings'), (req, res) => {
+  try {
+    res.json({ prompt: aiSuggestions.previewPrompt((req.body || {}).prompts) });
+  } catch (e) {
+    if (e.status === 400) return res.status(400).json({ error: e.message });
+    logger.error('AI', `Could not make the prompt preview: ${e.message}`);
+    res.status(500).json({ error: 'Failed to show the question' });
   }
 });
 

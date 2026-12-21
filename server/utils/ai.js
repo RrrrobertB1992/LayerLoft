@@ -66,8 +66,27 @@ function redact(text, secrets = []) {
   return out.replace(/([?&](?:key|api_key|apikey)=)[^&\s"']+/gi, '$1[key hidden]');
 }
 
-/** The question asked: tags only (existing ones first) and one category. */
-function buildPrompt({ name = '', description = '', existingTags = [], existingCategories = [], hasPicture = false, wantDescription = false, wantName = false, fileNames = [] } = {}) {
+// The parts of the question an admin can change in Settings > AI. The lists of the library's own
+// tags and categories and the line that says how to answer (JSON) are not parts: they stay as
+// they are, because the answer is read from that form.
+const PROMPT_PARTS = ['tags', 'category', 'description', 'name', 'extra'];
+const MAX_PROMPT_PART = 1500;
+const PROMPT_DEFAULTS = {
+  tags: `Suggest 3 to ${MAX_TAGS} short tags (one to three words each). Start with the subject: name what it shows or is (for example the animal, character, object or vehicle: "cat", "dragon", "phone stand"). Keep the subject general: "cat", not "calico cat" or "tabby kitten"; leave out breed, colour and other fine detail. Then add what kind of print it is or what it is for (for example "figurine", "desk organizer", "cosplay"). Skip vague tags such as "toy", "model", "3d print" or "multicolor" unless nothing more specific fits.`,
+  category: 'Also pick one category.',
+  description: 'Also write a description of two plain sentences. Say what the model is, then give its most distinctive visible details: colours, clothing, accessories, markings, pose, expression, parts. Be specific to this model. Do not write generic filler such as "can be printed as a decorative figurine or toy" or "a great display piece"; leave out what it could be used for unless the name or description says. Describe only what the picture, name and description show: do not invent a size, material, print settings, a designer or other facts you cannot see. No markdown, no title, no list.',
+  name: 'Also suggest a short name for the model (two to five words, in the style of a model on a 3D printing site). Use the name it already has when that is good; the file names may hint at it.',
+  extra: ''
+};
+
+/** One part of the question: the admin's text when there is some, else the built-in one. */
+function promptPart(rules, part) {
+  const custom = rules && typeof rules[part] === 'string' ? rules[part].replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, MAX_PROMPT_PART) : '';
+  return custom || PROMPT_DEFAULTS[part];
+}
+
+/** The question asked: tags (existing ones first), a category and, when wanted, a description and a name. */
+function buildPrompt({ name = '', description = '', existingTags = [], existingCategories = [], hasPicture = false, wantDescription = false, wantName = false, fileNames = [], rules = {} } = {}) {
   const desc = String(description || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
   const tagList = existingTags.slice(0, 300).join(', ');
   const catList = existingCategories.slice(0, 100).join(', ');
@@ -77,11 +96,12 @@ function buildPrompt({ name = '', description = '', existingTags = [], existingC
     `Name: ${String(name || '').slice(0, 200)}`,
     `Description: ${desc || '(none)'}`,
     fileNames.length ? `Files: ${fileNames.slice(0, 20).map(f => String(f).slice(0, 120)).join(', ')}` : '',
-    `Suggest 3 to ${MAX_TAGS} short tags (one to three words each). Start with the subject: name what it shows or is (for example the animal, character, object or vehicle: "cat", "dragon", "phone stand"). Keep the subject general: "cat", not "calico cat" or "tabby kitten"; leave out breed, colour and other fine detail. Then add what kind of print it is or what it is for (for example "figurine", "desk organizer", "cosplay"). Skip vague tags such as "toy", "model", "3d print" or "multicolor" unless nothing more specific fits.`,
+    promptPart(rules, 'tags'),
     tagList ? `Use tags from this list of existing tags whenever they fit, written exactly as they are here: ${tagList}. Add a new tag only when none of them fits.` : 'There are no tags in the library yet, so suggest new ones.',
-    catList ? `Also pick one category, preferably one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : 'Also suggest one short category name.',
-    wantDescription ? 'Also write a description of two plain sentences. Say what the model is, then give its most distinctive visible details: colours, clothing, accessories, markings, pose, expression, parts. Be specific to this model. Do not write generic filler such as "can be printed as a decorative figurine or toy" or "a great display piece"; leave out what it could be used for unless the name or description says. Describe only what the picture, name and description show: do not invent a size, material, print settings, a designer or other facts you cannot see. No markdown, no title, no list.' : '',
-    wantName ? 'Also suggest a short name for the model (two to five words, in the style of a model on a 3D printing site). Use the name it already has when that is good; the file names may hint at it.' : '',
+    catList ? `${promptPart(rules, 'category')} Prefer one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : `${promptPart(rules, 'category')} There are no categories yet, so suggest one short category name.`,
+    wantDescription ? promptPart(rules, 'description') : '',
+    wantName ? promptPart(rules, 'name') : '',
+    promptPart(rules, 'extra') ? `More instructions from the owner of this library: ${promptPart(rules, 'extra')}` : '',
     'Answer with JSON only, nothing else, in this form: ' + `{"tags": ["tag one", "tag two"], "category": "Category"${wantDescription ? ', "description": "One or two sentences."' : ''}${wantName ? ', "name": "Short Name"' : ''}}`
   ].filter(Boolean).join('\n');
 }
@@ -453,6 +473,9 @@ module.exports = {
   MAX_TAGS,
   AiError,
   providerInfo,
+  PROMPT_PARTS,
+  PROMPT_DEFAULTS,
+  MAX_PROMPT_PART,
   isFreeOpenRouterModel,
   httpReason,
   cleanDescription,
