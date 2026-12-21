@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.10.2 (December 21, 2026): AI suggestions on a model's page also see the file names
 
-- **The AI also gets the file names on a model's page ([#205](https://github.com/RrrrobertB1992/LayerLoft/pull/205)):** the New Model dialog already sent the file names with the picture, but **Suggest** on an existing model's page only sent the model's name, so the same model could get a worse description than a fresh upload (a name like "Brutus the Buckeye" often sits in the file name). It now sends up to 20 file names (not files inside archives) there too.
+- **The AI also gets the file names on a model's page ([#205](https://github.com/RrrrobertB1992/LayerLoft/pull/205)):** the New Model dialog already sent the file names with the picture, but **Suggest** on an existing model's page only sent the model's name. It now sends up to 20 file names (not files inside archives) there too, so both ask the AI the same way. The picture can still differ: the dialog sends a 768 px copy of the file's own preview, the model page sends the model's saved picture.
 
 ### 4.10.1 (December 21, 2026): New Model dialog: files first with pictures, and Suggest with AI
 
