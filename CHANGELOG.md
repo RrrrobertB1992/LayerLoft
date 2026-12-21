@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.10.3 (December 21, 2026): Fix a flaky printer progress browser test
+
+- **A browser test no longer fails now and then ([#206](https://github.com/RrrrobertB1992/LayerLoft/pull/206)):** the test for the sidebar printer card (#200) sometimes failed because the page that was open while its fake printers were saved tried their WebSockets before the reload, which the page's old rules blocked. That blocked try is now left out of the test's error check (it failed once in 8 runs before and passed 40 of 40 after). Tests only; nothing in LayerLoft itself changed.
+
 ### 4.10.2 (December 21, 2026): AI suggestions on a model's page also see the file names
 
 - **The AI also gets the file names on a model's page ([#205](https://github.com/RrrrobertB1992/LayerLoft/pull/205)):** the New Model dialog already sent the file names with the picture, but **Suggest** on an existing model's page only sent the model's name. It now sends up to 20 file names (not files inside archives) there too, so both ask the AI the same way. The picture can still differ: the dialog sends a 768 px copy of the file's own preview, the model page sends the model's saved picture.
