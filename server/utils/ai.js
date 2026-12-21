@@ -96,6 +96,7 @@ function buildPrompt({ name = '', description = '', existingTags = [], existingC
     `Name: ${String(name || '').slice(0, 200)}`,
     `Description: ${desc || '(none)'}`,
     fileNames.length ? `Files: ${fileNames.slice(0, 20).map(f => String(f).slice(0, 120)).join(', ')}` : '',
+    'First decide whether this is something from a known film, game, show, comic or book, and if so what its specific name is there. When you are confident, use that specific name in the name, the tags and the description (for example "facehugger egg", not just "alien egg"). When you are not sure, treat it as an ordinary model and do not guess a franchise.',
     promptPart(rules, 'tags'),
     tagList ? `Use tags from this list of existing tags whenever they fit, written exactly as they are here: ${tagList}. Add a new tag only when none of them fits.` : 'There are no tags in the library yet, so suggest new ones.',
     catList ? `${promptPart(rules, 'category')} Prefer one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : `${promptPart(rules, 'category')} There are no categories yet, so suggest one short category name.`,
