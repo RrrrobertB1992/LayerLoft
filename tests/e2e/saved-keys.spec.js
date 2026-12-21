@@ -18,6 +18,7 @@ test('the Owner shows a saved AI key with their password, and a wrong password s
 
     await page.goto('/#/settings?tab=ai');
     const row = page.locator('#ai-provider-list .ai-provider-row[data-provider="gemini"]');
+    await page.locator('#ai-gemini-toggle').click();
     const state = row.locator('.ai-key-state');
     await expect(state).toContainText('Saved key:');
     // Providers without a saved key have no Show button.
