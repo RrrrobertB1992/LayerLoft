@@ -4954,12 +4954,6 @@ const App = {
         return this.toast('No printers with a Moonraker URL. Add one in Settings > 3D Printers.', 'error');
       }
       
-      if (printers.length === 1) {
-        this.toast('Sending to ' + printers[0].name + '...', 'info');
-        await API.sendToPrinter(fileId, printers[0].id);
-        return this.toast('G-Code sent successfully to ' + printers[0].name);
-      }
-      
       this.openModal('Send to Moonraker', UI.sendToPrinterForm(fileId, printers));
     } catch(err) {
       this.toast(err.message, 'error');
@@ -4970,13 +4964,17 @@ const App = {
     e.preventDefault();
     const fd = new FormData(e.target);
     const printerId = fd.get('printer_id');
+    const startPrint = fd.get('start_print') === 'true';
     const select = e.target.querySelector('select');
-    const printerName = select.options[select.selectedIndex].text.split(' (')[0];
+    const printerName = select
+      ? select.options[select.selectedIndex].text.split(' (')[0]
+      : (fd.get('printer_name') || 'the printer');
     try {
       this.toast('Sending to ' + printerName + '...', 'info');
       this.closeModal();
-      await API.sendToPrinter(fileId, printerId);
-      this.toast('G-Code sent successfully to ' + printerName);
+      const res = await API.sendToPrinter(fileId, printerId, startPrint);
+      if (res && res.message) this.toast(res.message, 'info');
+      else this.toast(res && res.started ? 'Sent to ' + printerName + ' and print started' : 'G-Code sent successfully to ' + printerName);
     } catch (err) { this.toast(err.message, 'error'); }
   },
 

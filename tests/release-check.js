@@ -4612,6 +4612,44 @@ async function runSmartCollectionTests() {
       }
     });
 
+    await check('Send to printer: "start printing" is off unless asked for, and nothing starts on a busy printer', async () => {
+      const fileId = (await as('admin', `/api/models/${made['Alice Shared Vase']}`)).data.files[0].id;
+      let state = 'standby';
+      const uploads = [];
+      const moonraker = require('http').createServer((req, res) => {
+        if (req.url.startsWith('/printer/objects/query')) {
+          res.setHeader('Content-Type', 'application/json');
+          return res.end(JSON.stringify({ result: { status: { print_stats: { state } } } }));
+        }
+        let body = Buffer.alloc(0);
+        req.on('data', c => { body = Buffer.concat([body, c]); });
+        req.on('end', () => {
+          uploads.push({ url: req.url, startsPrint: /name="print"\r\n\r\ntrue/.test(body.toString('latin1')) });
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ result: { item: { path: 'x.gcode' } } }));
+        });
+      });
+      await new Promise(r => moonraker.listen(0, '127.0.0.1', r));
+      const before = (await as('admin', '/api/settings/system')).data.printers || '[]';
+      try {
+        const url = `http://127.0.0.1:${moonraker.address().port}`;
+        assert((await as('admin', '/api/settings/system', { method: 'POST', body: { printers: JSON.stringify([{ id: 'p-fake', name: 'Fake', url }]) } })).status === 200, 'Saving the printer failed');
+        const send = body => as('admin', `/api/files/${fileId}/send-to-printer`, { method: 'POST', body: { printer_id: 'p-fake', ...body } });
+        const plain = await send({});
+        assert(plain.status === 200 && plain.data.started === false && uploads[0] && !uploads[0].startsPrint, `A plain send must not start the print: ${JSON.stringify(plain.data)} ${JSON.stringify(uploads)}`);
+        const start = await send({ start_print: true });
+        assert(start.status === 200 && start.data.started === true && uploads[1].startsPrint, `start_print should ask Moonraker to start: ${JSON.stringify(start.data)} ${JSON.stringify(uploads)}`);
+        const off = await send({ start_print: 'false' });
+        assert(off.data.started === false && !uploads[2].startsPrint, 'The text "false" must not start a print');
+        state = 'printing';
+        const busy = await send({ start_print: true });
+        assert(busy.status === 200 && busy.data.started === false && /printing/.test(busy.data.message || '') && !uploads[3].startsPrint, `A busy printer must get the file but no start: ${JSON.stringify(busy.data)}`);
+      } finally {
+        await as('admin', '/api/settings/system', { method: 'POST', body: { printers: before } });
+        moonraker.close();
+      }
+    });
+
     await check('Reset links: a forged Host cannot put another site in the mail, and the web address is saved in SMTP & Mail', async () => {
       // The mail code with the database stood in for, so each case sets the saved address.
       const dbPath = require.resolve('../server/database');
