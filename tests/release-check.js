@@ -7421,6 +7421,36 @@ async function runAiTests() {
       } finally { answer = saved; }
     });
 
+    await check('AI: suggestions for a model that is not made yet use only the picture sent with them, store nothing, and ask for a name', async () => {
+      const saved = answer;
+      answer = { tags: ['draft tag', 'Gridfinity'], category: 'organizers', description: 'A draft. Two sentences.', name: 'Draft Name' };
+      const draft = (fields, image = TINY_PNG, type = 'image/png') => {
+        const form = new FormData();
+        for (const [k, v] of Object.entries(fields)) form.append(k, v);
+        if (image) form.append('image', new Blob([image], { type }), 'picture.png');
+        return asUploader('/api/ai/suggest-draft', { method: 'POST', body: form });
+      };
+      try {
+        const modelsBefore = (await api('/api/models?limit=1000')).data;
+        const count = d => (Array.isArray(d) ? d : d.models || []).length;
+        const r = await draft({ name: '', description: '', file_names: JSON.stringify(['bin.stl', 'plate.gcode']) });
+        assert(r.status === 200, `Draft suggestions failed (${r.status}): ${JSON.stringify(r.data)}`);
+        assert(r.data.name === 'Draft Name' && r.data.description === 'A draft. Two sentences.' && r.data.used_picture === true, `Unexpected answer ${JSON.stringify(r.data)}`);
+        assert(r.data.tags.some(t => t.name === 'gridfinity' && t.existing) && r.data.tags.some(t => t.name === 'draft tag' && !t.existing), `Existing tags keep their spelling: ${JSON.stringify(r.data.tags)}`);
+        assert(r.data.category && r.data.category.name === 'Organizers' && r.data.category.existing, `Unexpected category ${JSON.stringify(r.data.category)}`);
+        const sent = ollama.requests[ollama.requests.length - 1].body;
+        assert(sent.messages[0].images.length === 1 && sent.messages[0].content.includes('Files: bin.stl, plate.gcode') && sent.messages[0].content.includes('"name"') && sent.messages[0].content.includes('"description"'), 'The picture, the file names and the asks for a name and description should be sent');
+        const typed = await draft({ name: 'Typed', description: 'Already written', file_names: '[]' }, null);
+        assert(typed.status === 200 && typed.data.description === null && typed.data.used_picture === false, `A typed description is not asked for, and no picture is fine: ${JSON.stringify(typed.data)}`);
+        assert(!ollama.requests[ollama.requests.length - 1].body.messages[0].content.includes('"description"'), 'No description should be asked for');
+        assert((await draft({ name: 'x', file_names: '[]' }, Buffer.from('not a picture'))).status === 400, 'A file that is not a picture is refused');
+        assert((await draft({ name: '', file_names: '[]' }, null)).status === 400, 'Nothing to look at is refused');
+        const anon = await fetch(`${server.baseUrl}/api/ai/suggest-draft`, { method: 'POST' });
+        assert(anon.status === 401, `Asking without logging in should be 401, got ${anon.status}`);
+        assert(count((await api('/api/models?limit=1000')).data) === count(modelsBefore), 'Nothing is made or stored by asking');
+      } finally { answer = saved; }
+    });
+
     await check('AI: only those who may change a model can ask for, accept or read its suggestions', async () => {
       const id = await makeModel('AI Admin Only');
       for (const [method, url, body] of [['GET', `/api/ai/models/${id}/suggestions`], ['POST', `/api/ai/models/${id}/suggestions`], ['POST', `/api/ai/models/${id}/suggestions/accept`, { tag: 'x' }]]) {

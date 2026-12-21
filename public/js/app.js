@@ -4588,6 +4588,8 @@ const App = {
     }
     await this.loadCache();
     this.pendingFiles = [];
+    this.draftPictureUid = null;
+    this.draftUndo = null;
     let formHtml = UI.modelForm(null, this.cache.categories, this.cache.tags);
     
     // New models go into LayerLoft's own store. Made from a category folder in the
@@ -4598,6 +4600,8 @@ const App = {
     }
     
     this.openModal('New Model', formHtml);
+    // The Suggest with AI button shows when an AI provider is turned on.
+    this.updateDraftBox();
     // Add from link (#65), in public/js/model-links.js.
     if (window.ModelLinks) window.ModelLinks.addToNewModelDialog();
     // Put the cursor in the name box, unless the user (or a test) is already typing
@@ -4641,6 +4645,11 @@ const App = {
     if(docsContent) docsContent.style.display = tab === 'docs' ? 'block' : 'none';
   },
 
+  // Each picked file has a small picture made in the browser (FilePreview), kept here by file.
+  pendingMeta: new WeakMap(),
+  pendingUid: 0,
+  pendingRenderQueue: Promise.resolve(),
+
   addPendingFiles(files) {
     const MAX_SIZE = 500 * 1024 * 1024; // 500MB
     const validFiles = [];
@@ -4653,28 +4662,85 @@ const App = {
     }
     if (validFiles.length) {
       this.pendingFiles.push(...validFiles);
+      for (const f of validFiles) {
+        const kind = typeof FilePreview !== 'undefined' ? FilePreview.kind(f) : null;
+        const box = document.createElement('div');
+        box.style.cssText = 'width:100%;height:100%';
+        this.pendingMeta.set(f, { uid: ++this.pendingUid, kind, state: kind ? 'loading' : 'none', dataUrl: null, box });
+      }
       this.renderPendingFiles();
+      for (const f of validFiles) this.startPendingPreview(f);
+      this.updateDraftBox();
+    }
+  },
+
+  /** Makes the small picture of a picked file. Drawn pictures wait their turn, one at a time. */
+  startPendingPreview(file) {
+    const meta = this.pendingMeta.get(file);
+    if (!meta || meta.state !== 'loading') return;
+    const run = async () => {
+      const dataUrl = await FilePreview.make(file, meta.box);
+      meta.dataUrl = dataUrl;
+      meta.state = dataUrl ? 'ready' : 'none';
+      if (dataUrl && !this.draftPictureUid) this.draftPictureUid = meta.uid;
+      this.paintPendingThumb(file);
+      this.updateDraftBox();
+    };
+    if (meta.kind === 'render') {
+      this.pendingRenderQueue = this.pendingRenderQueue.then(run, run);
+    } else {
+      run();
+    }
+  },
+
+  /** Shows one file's picture (or its type, when it has none) in the list. */
+  paintPendingThumb(file) {
+    const meta = this.pendingMeta.get(file);
+    const el = meta && document.getElementById(`pf-thumb-${meta.uid}`);
+    if (!el) return;
+    el.classList.toggle('loading', meta.state === 'loading');
+    el.classList.toggle('has-picture', Boolean(meta.dataUrl));
+    el.classList.toggle('selected', Boolean(meta.dataUrl) && this.draftPictureUid === meta.uid);
+    if (meta.dataUrl) {
+      el.innerHTML = `<img src="${meta.dataUrl}" alt="">`;
+      el.title = 'Click to use this picture for AI suggestions';
+    } else if (meta.state === 'none') {
+      el.textContent = (file.name.split('.').pop() || '?').slice(0, 5).toUpperCase();
+      el.title = 'No picture for this kind of file';
+    } else if (!el.contains(meta.box)) {
+      el.appendChild(meta.box);
     }
   },
 
   removePendingFile(index) {
-    this.pendingFiles.splice(index, 1);
+    const [gone] = this.pendingFiles.splice(index, 1);
+    const meta = gone && this.pendingMeta.get(gone);
+    if (meta && this.draftPictureUid === meta.uid) this.draftPictureUid = null;
     this.renderPendingFiles();
+    this.updateDraftBox();
   },
 
   renderPendingFiles() {
     const list = document.getElementById('create-file-list');
     if (!list) return;
-    if (!this.pendingFiles.length) { list.style.display = 'none'; return; }
+    if (!this.pendingFiles.length) { list.style.display = 'none'; list.innerHTML = ''; return; }
     list.style.display = 'block';
-    list.innerHTML = this.pendingFiles.map((f, i) =>
-      `<div class="upload-file-item">
+    // The first file that has a picture is the one the AI looks at, until another is chosen.
+    if (!this.pendingFiles.some(f => { const m = this.pendingMeta.get(f); return m && m.uid === this.draftPictureUid && m.dataUrl; })) {
+      const first = this.pendingFiles.map(f => this.pendingMeta.get(f)).find(m => m && m.dataUrl);
+      this.draftPictureUid = first ? first.uid : null;
+    }
+    list.innerHTML = this.pendingFiles.map((f, i) => {
+      const meta = this.pendingMeta.get(f) || { uid: 0 };
+      return `<div class="upload-file-item">
+        <div class="pf-thumb" id="pf-thumb-${meta.uid}" onclick="App.pickDraftPicture(${meta.uid})"></div>
         <span class="badge badge-${UI.esc(f.name.split('.').pop().toLowerCase())}">${UI.esc(f.name.split('.').pop().toUpperCase())}</span>
-        <span>${UI.esc(f.name)}</span>
+        <span class="pf-name">${UI.esc(f.name)}</span>
         <span style="color:var(--text-muted);font-size:.7rem">${UI.formatSize(f.size)}</span>
         <button class="remove-file" onclick="event.preventDefault();App.removePendingFile(${i})">×</button>
-      </div>`
-    ).join('');
+      </div>`;
+    }).join('');
+    for (const f of this.pendingFiles) this.paintPendingThumb(f);
   },
 
   addInlineTag() {
@@ -4683,7 +4749,15 @@ const App = {
     if (!input || !container) return;
     const val = input.value.trim();
     if (!val) return;
-    
+    this.addTagPill(val);
+    input.value = '';
+    input.focus();
+  },
+
+  /** Adds a tag that does not exist yet to the tag list of the form, ticked. Returns its label. */
+  addTagPill(val) {
+    const container = document.getElementById('model-tags-container');
+    if (!container) return null;
     const label = document.createElement('label');
     label.className = 'tag-pill-checkbox';
     // Use a prefix to identify it as a new tag string rather than an ID
@@ -4692,8 +4766,7 @@ const App = {
       <input type="checkbox" name="tags" value="NEW:${safeVal}" checked> 
       <span class="tag-pill new">${safeVal}</span>`;
     container.appendChild(label);
-    input.value = '';
-    input.focus();
+    return label;
   },
 
   addCustomMetaField() {

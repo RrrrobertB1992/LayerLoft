@@ -404,6 +404,58 @@ async function suggestForModel(modelId, { auto = false, opts = {} } = {}) {
   try { return await job; } finally { running.delete(id); }
 }
 
+const DRAFT_PICTURE_TYPES = {
+  'image/png': b => b.length > 8 && b[0] === 0x89 && b[1] === 0x50,
+  'image/jpeg': b => b.length > 3 && b[0] === 0xff && b[1] === 0xd8,
+  'image/webp': b => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP',
+  'image/gif': b => b.length > 6 && b.toString('ascii', 0, 3) === 'GIF'
+};
+
+/**
+ * Suggestions for a model that is not made yet (the New Model dialog): the picture the
+ * browser made of its files, the name and description typed so far and the file names.
+ * Nothing is stored. A description is asked for only when none was typed. Returns
+ * { name, description, tags: [{name, existing}], category, provider, used_picture }.
+ */
+async function suggestDraft({ name = '', description = '', fileNames = [], picture = null, opts = {} } = {}) {
+  const s = readSettings();
+  let image = null;
+  if (picture && picture.buffer && picture.buffer.length) {
+    const check = DRAFT_PICTURE_TYPES[picture.mimetype];
+    if (!check || !check(picture.buffer)) { const e = new Error('The picture must be a PNG, JPEG, WebP or GIF image'); e.status = 400; throw e; }
+    image = { mime: picture.mimetype, base64: picture.buffer.toString('base64') };
+  }
+  const ctx = {
+    existingTags: all('SELECT t.name FROM tags t LEFT JOIN model_tags mt ON mt.tag_id = t.id GROUP BY t.id ORDER BY COUNT(mt.model_id) DESC, t.name').map(r => r.name),
+    existingCategories: all('SELECT name FROM categories ORDER BY name').map(r => r.name),
+    modelTags: [],
+    modelCategory: null
+  };
+  const wantDescription = !String(description || '').trim();
+  const request = {
+    prompt: ai.buildPrompt({ name, description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image), wantDescription, wantName: true, fileNames }),
+    image
+  };
+  try {
+    const r = await ai.suggestWith(s.providers, request, opts);
+    const matched = ai.matchExisting({ tags: r.tags, category: r.category }, ctx);
+    return {
+      name: r.name || null,
+      description: wantDescription ? r.description : null,
+      tags: matched.tags,
+      category: matched.category,
+      provider: r.label,
+      used_picture: Boolean(image)
+    };
+  } catch (err) {
+    const message = ai.redact(err.message, savedKeys(s));
+    logger.warn('AI', `No suggestions for a new model. ${message}`);
+    const e = new ai.AiError(message, { code: err.code, failures: err.failures });
+    e.status = err.code === 'none' ? 409 : 502;
+    throw e;
+  }
+}
+
 /** Removes one tag or the category from a model's stored suggestions. */
 function dropFromSuggestions(modelId, { tag, category, description }) {
   const row = storedRow(modelId);
@@ -478,6 +530,7 @@ module.exports = {
   picturePath,
   suggestionView,
   suggestForModel,
+  suggestDraft,
   dropFromSuggestions,
   clearSuggestions,
   noteNewModel,

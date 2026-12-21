@@ -15,6 +15,15 @@ Object.assign(API, {
   ignoreAiSuggestion(modelId, data) { return this.request(`/api/ai/models/${modelId}/suggestions/ignore`, { method: 'POST', body: JSON.stringify(data) }); },
   clearAiSuggestions(modelId) { return this.request(`/api/ai/models/${modelId}/suggestions`, { method: 'DELETE' }); },
   getAiProviderModels(data) { return this.request('/api/ai/provider-models', { method: 'POST', body: JSON.stringify(data) }); },
+  async suggestDraft(formData) {
+    const csrfToken = localStorage.getItem('pv_csrf_token');
+    const headers = {};
+    if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+    const res = await fetch('/api/ai/suggest-draft', { method: 'POST', body: formData, headers, credentials: 'same-origin' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not get suggestions');
+    return data;
+  },
   testAi(data) { return this.request('/api/ai/test', { method: 'POST', body: JSON.stringify(data) }); }
 });
 
@@ -287,6 +296,184 @@ Object.assign(UI, {
 Object.assign(App, {
   aiStatus: null,
   aiStatusUserId: null,
+
+  // ─── Suggest with AI in the New Model dialog ───────────────────────────
+  // The picture is the small one the browser made of a picked file (FilePreview). Only
+  // that picture, the name, the description typed so far and the file names go to the
+  // server; the files themselves are not uploaded until Create Model.
+  draftPictureUid: null,
+  draftUndo: null,
+  draftName: null,
+
+  /** The file (and its picture data) the AI will look at. */
+  draftPicture() {
+    for (const f of this.pendingFiles || []) {
+      const m = this.pendingMeta.get(f);
+      if (m && m.dataUrl && m.uid === this.draftPictureUid) return { file: f, meta: m };
+    }
+    return null;
+  },
+
+  /** Shows the Suggest with AI button when a provider is on, and says what it will look at. */
+  async updateDraftBox() {
+    if (!document.getElementById('ai-draft-box')) return;
+    const status = await this.loadAiStatus();
+    const box = document.getElementById('ai-draft-box');
+    if (!box) return;
+    const show = Boolean(status && status.available);
+    box.style.display = show ? '' : 'none';
+    if (!show) return;
+    const files = this.pendingFiles || [];
+    const metas = files.map(f => this.pendingMeta.get(f)).filter(Boolean);
+    const loading = metas.some(m => m.state === 'loading');
+    const btn = document.getElementById('ai-draft-btn');
+    if (btn && !btn.dataset.busy) btn.disabled = loading;
+    const note = document.getElementById('ai-draft-status');
+    if (!note || note.dataset.keep) return;
+    const pic = this.draftPicture();
+    note.textContent = loading ? 'Making pictures of the files…'
+      : pic ? `Looks at the picture of ${pic.file.name}${metas.filter(m => m.dataUrl).length > 1 ? ' (click another picture to use that one)' : ''}.`
+      : files.length ? 'No picture could be made, so the AI only gets the name and file names.'
+      : 'Add a file or type a name first.';
+  },
+
+  /** Chooses which file's picture the AI looks at. */
+  pickDraftPicture(uid) {
+    const hit = (this.pendingFiles || []).find(f => { const m = this.pendingMeta.get(f); return m && m.uid === uid && m.dataUrl; });
+    if (!hit) return;
+    this.draftPictureUid = uid;
+    for (const f of this.pendingFiles) this.paintPendingThumb(f);
+    this.updateDraftBox();
+  },
+
+  async suggestDraft() {
+    const form = document.getElementById('model-form');
+    const btn = document.getElementById('ai-draft-btn');
+    const note = document.getElementById('ai-draft-status');
+    if (!form || !btn || !note) return;
+    const name = form.querySelector('[name="name"]').value.trim();
+    const description = (form.querySelector('[name="description"]') || {}).value || '';
+    const fileNames = (this.pendingFiles || []).map(f => f.name);
+    if (!name && !fileNames.length) { this.toast('Add a file or type a name first', 'info'); return; }
+    const pic = this.draftPicture();
+    const fd = new FormData();
+    fd.append('name', name);
+    fd.append('description', description);
+    fd.append('file_names', JSON.stringify(fileNames));
+    btn.disabled = true;
+    btn.dataset.busy = '1';
+    note.dataset.keep = '1';
+    note.style.color = 'var(--text-muted)';
+    note.textContent = 'Asking the AI…';
+    try {
+      if (pic) fd.append('image', await (await fetch(pic.meta.dataUrl)).blob(), 'picture.jpg');
+      const r = await API.suggestDraft(fd);
+      if (!document.getElementById('model-form')) return; // the dialog was closed
+      this.applyDraft(r, pic);
+    } catch (e) {
+      note.style.color = 'var(--accent-pink)';
+      note.textContent = e.message || 'Could not get suggestions';
+    } finally {
+      delete btn.dataset.busy;
+      btn.disabled = false;
+    }
+  },
+
+  /** Puts the suggestions into the form: empty boxes are filled, tags added, a name offered. */
+  applyDraft(r, pic) {
+    const form = document.getElementById('model-form');
+    const note = document.getElementById('ai-draft-status');
+    if (!form || !note) return;
+    const undo = { description: null, ticked: [], added: [], category: null };
+    const changes = [];
+
+    const desc = form.querySelector('[name="description"]');
+    if (r.description && desc && !desc.value.trim()) {
+      undo.description = '';
+      desc.value = r.description;
+      changes.push('a description');
+    }
+
+    const known = [...form.querySelectorAll('#model-tags-container input[name="tags"]')];
+    const wanted = (r.tags || []).map(t => t.name);
+    for (const t of wanted) {
+      const box = known.find(i => {
+        const label = i.parentElement && i.parentElement.querySelector('.tag-pill');
+        return label && label.textContent.trim().toLowerCase() === t.toLowerCase();
+      });
+      if (box) {
+        if (!box.checked) { box.checked = true; undo.ticked.push(box); }
+      } else {
+        const label = this.addTagPill(t);
+        if (label) undo.added.push(label);
+      }
+    }
+    if (wanted.length) changes.push(UI.countOf(wanted.length, 'tag'));
+
+    let missingCategory = '';
+    const select = form.querySelector('[name="category_id"]');
+    if (r.category && select && !select.value) {
+      const opt = [...select.options].find(o => o.textContent.trim().toLowerCase() === r.category.name.toLowerCase());
+      if (opt) { undo.category = select.value; select.value = opt.value; changes.push(`the category ${opt.textContent.trim()}`); }
+      else missingCategory = r.category.name;
+    }
+
+    const nameInput = form.querySelector('[name="name"]');
+    const slot = document.getElementById('ai-name-suggestion');
+    this.draftName = r.name && nameInput && r.name !== nameInput.value.trim() ? r.name : null;
+    if (slot) {
+      if (this.draftName) {
+        slot.style.display = '';
+        slot.innerHTML = `Suggested name: <button type="button" class="btn btn-ghost btn-xs" id="ai-name-use" onclick="App.useDraftName()" style="color:var(--accent-cyan);padding:2px 6px">${UI.esc(this.draftName)}</button>`;
+      } else { slot.style.display = 'none'; slot.innerHTML = ''; }
+    }
+
+    this.draftUndo = undo;
+    note.style.color = 'var(--text-muted)';
+    const parts = [];
+    if (changes.length) parts.push(`Added ${changes.join(', ')}`);
+    else parts.push('Nothing new to add');
+    parts.push(`suggested by ${r.provider}${r.used_picture && pic ? `, from the picture of ${pic.file.name}` : ', with no picture'}`);
+    if (missingCategory) parts.push(`the category "${missingCategory}" isn't in your list yet`);
+    note.textContent = `${parts.join('; ')}. Look it over before you create the model. `;
+    if (changes.length) {
+      const undoBtn = document.createElement('button');
+      undoBtn.type = 'button';
+      undoBtn.className = 'btn btn-ghost btn-xs';
+      undoBtn.id = 'ai-draft-undo';
+      undoBtn.textContent = 'Undo';
+      undoBtn.onclick = () => this.undoDraft();
+      note.appendChild(undoBtn);
+    }
+  },
+
+  /** Fills the name box with the suggested name. */
+  useDraftName() {
+    const input = document.getElementById('model-name-input');
+    if (!input || !this.draftName) return;
+    input.value = this.draftName;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const slot = document.getElementById('ai-name-suggestion');
+    if (slot) { slot.style.display = 'none'; slot.innerHTML = ''; }
+    this.draftName = null;
+  },
+
+  /** Takes back what the last Suggest with AI added. */
+  undoDraft() {
+    const u = this.draftUndo;
+    const form = document.getElementById('model-form');
+    if (!u || !form) return;
+    const desc = form.querySelector('[name="description"]');
+    if (u.description !== null && desc) desc.value = u.description;
+    u.ticked.forEach(i => { i.checked = false; });
+    u.added.forEach(l => l.remove());
+    const select = form.querySelector('[name="category_id"]');
+    if (u.category !== null && select) select.value = u.category;
+    this.draftUndo = null;
+    const note = document.getElementById('ai-draft-status');
+    if (note) { delete note.dataset.keep; note.textContent = ''; }
+    this.updateDraftBox();
+  },
 
   /**
    * Whether an AI provider is turned on, for the Suggest tags buttons. Asked once

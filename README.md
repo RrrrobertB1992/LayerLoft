@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🖼️ **A better New Model dialog:** the files come first, each with a small picture, and **Suggest with AI** looks at one picture and fills in the description, tags and category, and offers a name. Nothing is saved until you press Create.
 - ✍️ **AI descriptions:** for a model with no description, **Suggest** on its page also offers a short description, which you use or ignore. It is never written by itself.
 - 🤖 **Simpler AI settings:** each provider is one compact row with setup steps and a status, and you pick one model (only ones that can read pictures are listed); an optional tick box adds a separate model for models with no picture, like G-code.
 - 🤖 **Pick an AI model from a list:** Settings > AI has a **Show available models** button that asks the provider (and your key) which models you can use.
@@ -289,7 +290,7 @@ Importing a file that is already in the store does not make a second copy. Layer
 
 Every way of adding a model puts it in the store:
 
-- **New Model** with files, or **Upload** on a model's page. If the main file is already in the store under another model, LayerLoft opens that model instead, adds the files it didn't have yet, keeps the tags you typed, and removes the empty new model.
+- **New Model** with files (each picked file shows a small picture, and **Suggest with AI** can fill in the description, tags and category from it), or **Upload** on a model's page. If the main file is already in the store under another model, LayerLoft opens that model instead, adds the files it didn't have yet, keeps the tags you typed, and removes the empty new model.
 - **Send from a slicer** (`/api/upload-slicer`). The file becomes a model named after the file. Sending the same file again finds the model it is already in. A file that isn't a model or G-code (a `.txt`, a picture) is refused.
 - **Import Folder** for a folder or USB drive, described below.
 - **Add from link** in the New Model dialog, for a Thingiverse link, described below. For Printables, MakerWorld and other sites, upload the downloaded files or ZIP with **New Model**.

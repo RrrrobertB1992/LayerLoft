@@ -67,7 +67,7 @@ function redact(text, secrets = []) {
 }
 
 /** The question asked: tags only (existing ones first) and one category. */
-function buildPrompt({ name = '', description = '', existingTags = [], existingCategories = [], hasPicture = false, wantDescription = false } = {}) {
+function buildPrompt({ name = '', description = '', existingTags = [], existingCategories = [], hasPicture = false, wantDescription = false, wantName = false, fileNames = [] } = {}) {
   const desc = String(description || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
   const tagList = existingTags.slice(0, 300).join(', ');
   const catList = existingCategories.slice(0, 100).join(', ');
@@ -76,13 +76,13 @@ function buildPrompt({ name = '', description = '', existingTags = [], existingC
     hasPicture ? 'Look at the picture of the model and read its name and description.' : 'Read the name and description of the model (there is no picture).',
     `Name: ${String(name || '').slice(0, 200)}`,
     `Description: ${desc || '(none)'}`,
+    fileNames.length ? `Files: ${fileNames.slice(0, 20).map(f => String(f).slice(0, 120)).join(', ')}` : '',
     `Suggest 3 to ${MAX_TAGS} short tags (one to three words each). Start with the subject: name what it shows or is (for example the animal, character, object or vehicle: "cat", "dragon", "phone stand"). Keep the subject general: "cat", not "calico cat" or "tabby kitten"; leave out breed, colour and other fine detail. Then add what kind of print it is or what it is for (for example "figurine", "desk organizer", "cosplay"). Skip vague tags such as "toy", "model", "3d print" or "multicolor" unless nothing more specific fits.`,
     tagList ? `Use tags from this list of existing tags whenever they fit, written exactly as they are here: ${tagList}. Add a new tag only when none of them fits.` : 'There are no tags in the library yet, so suggest new ones.',
     catList ? `Also pick one category, preferably one of these existing categories, written exactly as here: ${catList}. Name a new category only when none of them fits.` : 'Also suggest one short category name.',
     wantDescription ? 'Also write a description of one or two plain sentences that say what the model is and what it could be used for. Describe only what the picture, name and description show: do not invent a size, material, print settings, a designer or other facts you cannot see. No markdown, no title, no list.' : '',
-    wantDescription
-      ? 'Answer with JSON only, nothing else, in this form: {"tags": ["tag one", "tag two"], "category": "Category", "description": "One or two sentences."}'
-      : 'Answer with JSON only, nothing else, in this form: {"tags": ["tag one", "tag two"], "category": "Category"}'
+    wantName ? 'Also suggest a short name for the model (two to five words, in the style of a model on a 3D printing site). Use the name it already has when that is good; the file names may hint at it.' : '',
+    'Answer with JSON only, nothing else, in this form: ' + `{"tags": ["tag one", "tag two"], "category": "Category"${wantDescription ? ', "description": "One or two sentences."' : ''}${wantName ? ', "name": "Short Name"' : ''}}`
   ].filter(Boolean).join('\n');
 }
 
@@ -122,7 +122,7 @@ function parseAnswer(text) {
   if (start !== -1 && end > start) {
     try { obj = JSON.parse(raw.slice(start, end + 1)); } catch (e) { obj = null; }
   }
-  if (!obj || typeof obj !== 'object') return { tags: [], category: null, description: null };
+  if (!obj || typeof obj !== 'object') return { tags: [], category: null, description: null, name: null };
   let tags = obj.tags;
   if (typeof tags === 'string') tags = tags.split(',');
   if (!Array.isArray(tags)) tags = [];
@@ -135,7 +135,7 @@ function parseAnswer(text) {
   if (Array.isArray(category)) category = category[0];
   if (category && typeof category === 'object') category = category.name;
   category = cleanText(category, MAX_CATEGORY_LENGTH) || null;
-  return { tags: cleanTags, category, description: cleanDescription(obj.description) };
+  return { tags: cleanTags, category, description: cleanDescription(obj.description), name: cleanText(obj.name, 100) || null };
 }
 
 /**
@@ -411,7 +411,7 @@ async function tryProvider(cfgIn, request, opts = {}) {
     if (result.status) return { ok: false, reason: redact(httpReason(cfg.id, result.status, result.text, cfg), secrets) };
     const parsed = parseAnswer(result.answer);
     if (!parsed.tags.length) return { ok: false, reason: 'the answer had no tags' };
-    return { ok: true, tags: parsed.tags, category: parsed.category, description: parsed.description };
+    return { ok: true, tags: parsed.tags, category: parsed.category, description: parsed.description, name: parsed.name };
   } catch (err) {
     if (err instanceof AiError) return { ok: false, reason: redact(err.message, secrets) };
     if (err instanceof SyntaxError) return { ok: false, reason: 'the answer could not be read' };
@@ -439,7 +439,7 @@ async function suggestWith(providers, request, opts = {}) {
     const info = providerInfo(cfg.id);
     const label = cfg.label || (info && info.label) || cfg.id;
     const r = await tryProvider(cfg, request, opts);
-    if (r.ok) return { provider: cfg.id, label, tags: r.tags, category: r.category, description: r.description || null, failures };
+    if (r.ok) return { provider: cfg.id, label, tags: r.tags, category: r.category, description: r.description || null, name: r.name || null, failures };
     failures.push({ provider: cfg.id, label, reason: r.reason });
   }
   throw new AiError(`No AI provider could suggest tags. ${failureMessage(failures)}`, { code: 'failed', failures });
