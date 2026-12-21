@@ -2211,6 +2211,37 @@ const UI = {
     return `${nozzles}<span class="bed-temp" title="Bed">B: ${t(temps.heater_bed)}</span>`;
   },
 
+  /**
+   * How long is left, as "45 min left" or "1 h 12 min left", from how long the print has run
+   * and how far along it is (0 to 1). Empty until there is enough progress to guess from.
+   */
+  printerTimeLeft(durationSeconds, progress) {
+    if (!(durationSeconds > 0) || !(progress >= 0.01) || progress >= 1) return '';
+    const minutes = Math.max(1, Math.round((durationSeconds * (1 - progress) / progress) / 60));
+    if (minutes < 60) return `${minutes} min left`;
+    const h = Math.floor(minutes / 60);
+    if (h >= 100) return `${h} h left`;
+    return `${h} h ${minutes % 60} min left`;
+  },
+
+  /**
+   * The line under a printer's temperatures in the sidebar while it prints or is paused:
+   * the file name, a progress bar with the percent, and the time left. job is what the
+   * printer's connection knows ({ state, filename, duration, sdcardProgress, displayProgress }).
+   * Returns '' for a printer that is doing nothing.
+   */
+  printerJobHtml(job = {}) {
+    if (!job || (job.state !== 'printing' && job.state !== 'paused')) return '';
+    const raw = typeof job.sdcardProgress === 'number' ? job.sdcardProgress : job.displayProgress;
+    const progress = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : null;
+    const name = String(job.filename || '').split('/').pop().replace(/\.(gcode|bgcode|g|gco)$/i, '') || 'Print';
+    const percent = progress === null ? null : Math.floor(progress * 100);
+    const left = job.state === 'paused' ? 'Paused' : this.printerTimeLeft(job.duration, progress);
+    return `<div class="printer-job-name" title="${this.escapeHtml(job.filename || '')}">${this.escapeHtml(name)}</div>`
+      + (percent === null ? '' : `<div class="printer-job-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>`)
+      + `<div class="printer-job-info"><span class="printer-job-percent">${percent === null ? '' : percent + '%'}</span><span class="printer-job-left">${this.escapeHtml(left)}</span></div>`;
+  },
+
   /** What a Settings tab shows when its settings can't be loaded (#158), with a Try again button. */
   settingsTabError(err) {
     const why = (err && err.message) || 'unknown error';
