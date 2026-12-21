@@ -7099,10 +7099,27 @@ async function runAiTests() {
       assert(or.ok && or.models.length === 2 && or.models.every(m => m.id.endsWith(':free')), `OpenRouter should list only :free models: ${JSON.stringify(or)}`);
       assert(or.models.find(m => m.id === 'google/gemma-3-27b-it:free').vision === true && or.models.find(m => m.id.startsWith('meta-llama')).vision === false, 'OpenRouter says which models take pictures');
       const groq = await ai.listModels({ id: 'groq', apiKey: 'gsk_SECRET_GROQ_KEY_123' }, { endpoints });
-      assert(!groq.ok && groq.reason === 'the API key was refused' && !JSON.stringify(groq).includes('gsk_SECRET'), `A refused key should be reported plainly: ${JSON.stringify(groq)}`);
+      assert(!groq.ok && groq.reason === 'the API key was refused (HTTP 401: Invalid API Key [key hidden])' && !JSON.stringify(groq).includes('gsk_SECRET'), `A refused key should be reported plainly: ${JSON.stringify(groq)}`);
       assert((await ai.listModels({ id: 'gemini' }, { endpoints })).reason === 'no API key', 'A provider that needs a key says so when there is none');
       const dead = await ai.listModels({ id: 'ollama', url: `http://127.0.0.1:${deadPort}` }, { endpoints });
       assert(!dead.ok && /not running/.test(dead.reason), `A stopped Ollama should say so: ${JSON.stringify(dead)}`);
+    });
+
+    await check('AI: requests name LayerLoft (a bot check can turn a generic client away), and a 403 page is not called a wrong key', async () => {
+      const seen = [];
+      const bot = require('http').createServer((req, res) => {
+        seen.push(req.headers['user-agent']);
+        res.writeHead(403, { 'Content-Type': 'text/html' });
+        res.end('<html><body>Error 1010: access denied</body></html>');
+      });
+      await new Promise(r => bot.listen(0, '127.0.0.1', r));
+      try {
+        const r = await ai.listModels({ id: 'groq', apiKey: 'gsk_x1234' }, { endpoints: { ...endpoints, groq: `http://127.0.0.1:${bot.address().port}` } });
+        assert(!r.ok && /turned the request away \(HTTP 403/.test(r.reason) && !/key was refused/.test(r.reason), `A 403 page should not read as a wrong key: ${JSON.stringify(r)}`);
+        const t = await ai.tryProvider({ id: 'groq', model: 'm', apiKey: 'gsk_x1234' }, { prompt: 'hi' }, { endpoints: { ...endpoints, groq: `http://127.0.0.1:${bot.address().port}` } });
+        assert(!t.ok && /turned the request away/.test(t.reason), `The test should say the same: ${JSON.stringify(t)}`);
+        assert(seen.length === 2 && seen.every(ua => /^LayerLoft\/\d+\.\d+\.\d+ /.test(ua || '')), `Every request should name LayerLoft: ${JSON.stringify(seen)}`);
+      } finally { bot.close(); }
     });
 
     await check('AI: providers are tried in order, the next one is used when one fails, and each gets the picture in its own format', async () => {
@@ -7118,7 +7135,7 @@ async function runAiTests() {
       assert(err && err.code === 'failed', `Expected every provider to fail, got ${err && err.message}`);
       assert(err.message.includes(`Ollama: not running at 127.0.0.1:${deadPort}.`), `Missing the Ollama reason: ${err.message}`);
       assert(err.message.includes('Gemini: daily limit or rate limit reached.'), `Missing the Gemini reason: ${err.message}`);
-      assert(err.message.includes('Groq: the API key was refused.'), `Missing the Groq reason: ${err.message}`);
+      assert(err.message.includes('Groq: the API key was refused (HTTP 401: Invalid API Key'), `Missing the Groq reason: ${err.message}`);
       assert(!err.message.includes('OpenRouter'), 'A provider that is turned off should not be tried');
       assert(!/SECRET/.test(err.message), `An API key is in the error message: ${err.message}`);
 

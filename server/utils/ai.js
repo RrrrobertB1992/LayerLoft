@@ -13,6 +13,11 @@
  * aiSuggestions.js.
  */
 
+// Every request names LayerLoft. The bot check in front of some of these services (Groq's, for
+// one) can turn away a request that carries a generic client's name, like Node's own "node",
+// with a 403, which looked like a refused key.
+const USER_AGENT = `LayerLoft/${require('../../package.json').version} (+https://github.com/RrrrobertB1992/LayerLoft)`;
+
 const PROVIDERS = [
   { id: 'ollama', label: 'Ollama', needsKey: false, defaultModel: 'llava', timeoutMs: 120000 },
   { id: 'gemini', label: 'Gemini', needsKey: true, defaultModel: 'gemini-2.5-flash', timeoutMs: 45000 },
@@ -147,6 +152,23 @@ function hostOf(url) {
   try { return new URL(url).host; } catch (e) { return String(url || ''); }
 }
 
+/**
+ * The reason for a 401 or 403. Says which status came back and what the service said, so a
+ * wrong key can be told from the service turning LayerLoft away (a page of HTML with a 403
+ * comes from a bot check, not from the key).
+ */
+function keyRefusedReason(status, bodyText) {
+  let message = '';
+  try {
+    const j = JSON.parse(bodyText);
+    message = (j && (j.error && (j.error.message || j.error) || j.message)) || '';
+    if (typeof message !== 'string') message = JSON.stringify(message);
+  } catch (e) { message = ''; }
+  message = String(message).replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!message && status === 403) return 'the service turned the request away (HTTP 403, not a message about the key)';
+  return `the API key was refused (HTTP ${status}${message ? `: ${message}` : ''})`;
+}
+
 /** A plain reason for a failed HTTP answer, without the key. */
 function httpReason(provider, status, bodyText, cfg) {
   let message = '';
@@ -159,7 +181,7 @@ function httpReason(provider, status, bodyText, cfg) {
   if (provider === 'ollama' && status === 404 && /model/i.test(message)) {
     return `the model "${cfg.model}" is not installed (run: ollama pull ${cfg.model})`;
   }
-  if (status === 401 || status === 403 || (status === 400 && /api key|api_key/i.test(message))) return 'the API key was refused';
+  if (status === 401 || status === 403 || (status === 400 && /api key|api_key/i.test(message))) return keyRefusedReason(status, bodyText);
   if (status === 429) return 'daily limit or rate limit reached';
   if (status === 402) return 'this model needs paid credits; use a free model';
   if (status === 404) return `the model "${cfg.model}" was not found`;
@@ -180,7 +202,7 @@ function networkReason(provider, err, cfg, timeoutMs) {
 async function postJson(url, headers, body, signal) {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
+    headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT, ...headers },
     body: JSON.stringify(body),
     signal
   });
@@ -235,7 +257,7 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
 const NOT_CHAT_MODEL = /whisper|tts|guard|embed|moderation|rerank|imagen|veo|lyria/i;
 
 async function getJson(url, headers, signal) {
-  const res = await fetch(url, { headers, signal });
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...headers }, signal });
   const text = await res.text();
   return { status: res.status, ok: res.ok, text };
 }
@@ -315,7 +337,7 @@ async function listModels(cfg, opts = {}) {
       }
     }
     if (!r.ok) {
-      const reason = (r.status === 401 || r.status === 403) ? 'the API key was refused'
+      const reason = (r.status === 401 || r.status === 403) ? keyRefusedReason(r.status, r.text)
         : r.status === 429 ? 'daily limit or rate limit reached'
         : r.status >= 500 ? `the service had a problem (HTTP ${r.status})`
         : `the list was refused (HTTP ${r.status})`;
