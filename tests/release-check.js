@@ -7368,6 +7368,7 @@ async function runAiTests() {
       assert(r.data.category && r.data.category.name === 'Organizers' && r.data.category.existing, `Unexpected category ${JSON.stringify(r.data.category)}`);
       const sent = ollama.requests[ollama.requests.length - 1].body;
       assert(sent.model === 'llava' && sent.messages[0].content.includes('AI Bin <b>') && sent.messages[0].content.includes('gridfinity'), 'The name and the existing tags should be in the question');
+      assert(sent.messages[0].content.includes('Files: part.stl'), `The file names should be in the question too: ${sent.messages[0].content}`);
       let model = await api(`/api/models/${id}`);
       assert(tagNames(model.data) === tagNames(start) && model.data.category_id === start.category_id, 'Nothing should be saved on the model before a suggestion is accepted');
       assert(!start.tags.some(t => t.name === 'gridfinity') && start.category_name !== 'Organizers', `The test model should not start with the suggested tag or category: ${JSON.stringify(start.tags)} ${start.category_name}`);
