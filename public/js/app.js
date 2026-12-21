@@ -3780,7 +3780,7 @@ const App = {
       this.detailModel = model;
       this.loadBedCheck(model);
       if (previewCadFile && typeof Viewer !== 'undefined') {
-        const stlUrl = `${previewCadFile.url || '/uploads/'+previewCadFile.filename}?t=${Date.now()}`;
+        const stlUrl = `${previewCadFile.url || '/uploads/'+previewCadFile.filename}`;
         setTimeout(async () => {
           if (seq !== this.routeSeq) return;
           const v = Viewer.create(`stl-viewer-${model.id}`, stlUrl, previewCadFile.file_type, this.detailViewerMeta(model, previewCadFile));
@@ -4312,7 +4312,7 @@ const App = {
       const file = model && (model.files || []).find(f => UI.isModelType(f.file_type) && (f.url || '/uploads/' + f.filename) === url);
       setTimeout(() => {
         if (file) {
-          Viewer.create(`stl-viewer-${modelId}`, `${url}?t=${Date.now()}`, file.file_type, this.detailViewerMeta(model, file));
+          Viewer.create(`stl-viewer-${modelId}`, `${url}`, file.file_type, this.detailViewerMeta(model, file));
         } else {
           Viewer.create(`stl-viewer-${modelId}`, url, fileType);
         }

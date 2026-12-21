@@ -70,4 +70,19 @@ function guardFiles(kind, root) {
   };
 }
 
-module.exports = { guardFiles };
+/**
+ * Lets the browser keep a model file instead of downloading it again each time the 3D
+ * viewer or a card opens it. `private` keeps shared caches (a proxy in front of
+ * LayerLoft) from storing a file that may belong to a private collection. After the
+ * time is up the browser asks again and gets a short "not changed" answer (the files
+ * have an ETag), and that request goes through guardFiles, so a lost access counts
+ * from then on. Files in the store sit in a folder named after their content, so
+ * they keep a day; the rest an hour.
+ */
+const CACHE_STORE_SECONDS = 24 * 60 * 60;
+const CACHE_OTHER_SECONDS = 60 * 60;
+function cacheModelFile(seconds = CACHE_OTHER_SECONDS) {
+  return (res) => res.setHeader('Cache-Control', `private, max-age=${seconds}`);
+}
+
+module.exports = { guardFiles, cacheModelFile, CACHE_STORE_SECONDS, CACHE_OTHER_SECONDS };

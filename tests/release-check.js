@@ -4582,6 +4582,36 @@ async function runSmartCollectionTests() {
       assert(!(await outside.text()).includes('root:'), 'A path outside the store must not be served');
     });
 
+    await check('Model files: the browser may keep them (private cache, ETag, 304), and a refused file is never cacheable', async () => {
+      const secretUrl = (await as('alice', `/api/models/${made['Alice Secret Vase']}`)).data.files[0].url;
+      const first = await sessionFetch(base, sessions.alice, secretUrl, { raw: true });
+      assert(first.status === 200, `Alice should open her file, got ${first.status}`);
+      const cc = first.headers.get('cache-control') || '';
+      assert(/private/.test(cc) && /max-age=86400/.test(cc) && !/public/.test(cc), `A store file should be cacheable by the browser only for a day, got "${cc}"`);
+      const etag = first.headers.get('etag');
+      assert(etag, 'The file needs an ETag so the browser can ask "has it changed?"');
+      // Node's fetch adds its own cache rules to a request with If-None-Match, so ask with http.
+      const askAgain = (headers) => new Promise((resolve, reject) => {
+        require('http').get(`${base}${secretUrl}`, { headers }, r => { r.resume(); resolve({ status: r.statusCode, headers: r.headers }); }).on('error', reject);
+      });
+      const again = await askAgain({ Cookie: sessions.alice.cookie, 'If-None-Match': etag });
+      assert(again.status === 304, `An unchanged file should answer 304, got ${again.status}`);
+      // Asking again still goes through the access check: a guest gets 403 even with the ETag.
+      const guest = await askAgain({ 'If-None-Match': etag });
+      assert(guest.status === 403 && !/max-age=[1-9]/.test(guest.headers['cache-control'] || ''), `A refused file must be 403 and not cacheable, got ${guest.status} "${guest.headers['cache-control']}"`);
+      // The same file through /api/files/:id/stream.
+      const fileId = (await as('alice', `/api/models/${made['Alice Secret Vase']}`)).data.files[0].id;
+      const streamed = await sessionFetch(base, sessions.alice, `/api/files/${fileId}/stream`, { raw: true });
+      assert(streamed.status === 200 && /private, max-age=\d+/.test(streamed.headers.get('cache-control') || ''), `The stream should be cacheable too, got "${streamed.headers.get('cache-control')}"`);
+    });
+
+    await check('Model files: the pages ask for a file by its plain address, so the browser cache can be used', async () => {
+      for (const f of ['app.js', 'components.js', 'viewer.js']) {
+        const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', f), 'utf8');
+        assert(!/\?t=\$\{Date\.now\(\)\}/.test(src), `${f} adds a time to a file address, which makes every visit a new download`);
+      }
+    });
+
     await check('Reset links: a forged Host cannot put another site in the mail, and the web address is saved in SMTP & Mail', async () => {
       // The mail code with the database stood in for, so each case sets the saved address.
       const dbPath = require.resolve('../server/database');

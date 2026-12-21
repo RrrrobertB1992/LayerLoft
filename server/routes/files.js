@@ -9,6 +9,8 @@ const { get, all, run } = require('../database');
 const { LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { authenticate, requirePermission, canEditModel } = require('../middleware/auth');
 const { heavyLimiter } = require('../middleware/rateLimit');
+const { cacheModelFile, CACHE_STORE_SECONDS } = require('../middleware/fileAccess');
+const { isInStore } = require('../utils/store');
 const { upload, getFileType } = require('../middleware/upload');
 const { validatePathConfinement, confineToAny } = require('../middleware/security');
 const { contentDisposition, getSettingBool, getZipEntryBuffer, removeOwnUpload, upAxisOf, clearSnapshotThumbnail, getFileUrl, gltfFilesFor, PREVIEW_FILE_TYPES } = require('../utils/modelHelpers');
@@ -83,18 +85,22 @@ router.get('/:id/stream', (req, res, next) => {
 
         res.setHeader('Content-Type', contentType);
         res.setHeader('Content-Disposition', contentDisposition('inline', file.filename));
-        return res.send(getZipEntryBuffer(entry));
+        const entryData = getZipEntryBuffer(entry);
+        cacheModelFile(CACHE_STORE_SECONDS)(res);
+        return res.send(entryData);
       }
 
       if (file.library_path && fs.existsSync(file.library_path)) {
         const confined = confineToAny([LIBRARY_PATH, STORE_PATH], file.library_path);
         if (!confined) return res.status(403).json({ error: 'Access denied' });
+        cacheModelFile(isInStore(confined) ? CACHE_STORE_SECONDS : undefined)(res);
         return res.sendFile(confined);
       }
       const uploadPath = path.join(UPLOADS_DIR, file.filename);
       if (fs.existsSync(uploadPath)) {
         const confined = validatePathConfinement(UPLOADS_DIR, path.relative(UPLOADS_DIR, uploadPath));
         if (!confined) return res.status(403).json({ error: 'Access denied' });
+        cacheModelFile()(res);
         return res.sendFile(confined);
       }
 
