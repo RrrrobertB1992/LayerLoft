@@ -1,4 +1,4 @@
-// AI tag suggestions (issue #60). Mounted at /api/ai.
+// AI tag and description suggestions (issues #60 and the description request). Mounted at /api/ai.
 //
 // The AI is only called when someone presses "Suggest tags" (or, with "Suggest
 // tags for new uploads" on, when a new model has its picture), and only when an
@@ -137,8 +137,15 @@ router.post('/models/:id/suggestions/accept', authenticate, (req, res) => {
       }
       run('UPDATE models SET category_id = ? WHERE id = ?', [cat.id, model.id]);
       aiSuggestions.dropFromSuggestions(model.id, { category: name });
+    } else if (body.description !== undefined) {
+      // The suggested description, as stored: only into an empty description.
+      const row = get('SELECT description FROM ai_suggestions WHERE model_id = ?', [model.id]);
+      if (!row || !row.description) return res.status(404).json({ error: 'There is no suggested description for this model' });
+      if (String(model.description || '').trim()) return res.status(409).json({ error: 'This model already has a description, so the suggestion was not used.' });
+      run('UPDATE models SET description = ? WHERE id = ?', [row.description, model.id]);
+      aiSuggestions.dropFromSuggestions(model.id, { description: true });
     } else {
-      return res.status(400).json({ error: 'Send a tag or a category to accept' });
+      return res.status(400).json({ error: 'Send a tag, a category or the description to accept' });
     }
     run("UPDATE models SET updated_at = datetime('now') WHERE id = ?", [model.id]);
     // A model in the store keeps its tags and category in meta.json too.
@@ -156,8 +163,8 @@ router.post('/models/:id/suggestions/ignore', authenticate, (req, res) => {
     const model = editableModel(req, res);
     if (!model) return;
     const body = req.body || {};
-    if (body.tag === undefined && body.category === undefined) return res.status(400).json({ error: 'Send a tag or a category to ignore' });
-    aiSuggestions.dropFromSuggestions(model.id, { tag: body.tag, category: body.category });
+    if (body.tag === undefined && body.category === undefined && body.description === undefined) return res.status(400).json({ error: 'Send a tag, a category or the description to ignore' });
+    aiSuggestions.dropFromSuggestions(model.id, { tag: body.tag, category: body.category, description: body.description !== undefined });
     res.json(aiSuggestions.suggestionView(model.id));
   } catch (e) {
     res.status(500).json({ error: 'Failed to ignore the suggestion' });

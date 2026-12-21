@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- ✍️ **AI descriptions:** for a model with no description, **Suggest** on its page also offers a short description, which you use or ignore. It is never written by itself.
 - 🤖 **Simpler AI settings:** each provider is one compact row with setup steps and a status, and you pick one model (only ones that can read pictures are listed); an optional tick box adds a separate model for models with no picture, like G-code.
 - 🤖 **Pick an AI model from a list:** Settings > AI has a **Show available models** button that asks the provider (and your key) which models you can use.
 - 📈 **Print progress in the sidebar:** a printer's card shows the file, percent and time left while it prints.
@@ -53,7 +54,7 @@ LayerLoft now keeps every model in its own store and sorts it for you, instead o
 - 🔐 **Edit lock:** only the account that added a model, and admins, can change it, on every page and in the MCP server. A model with no owner (its account was deleted) is admin-only, and admins can hand any model to another account with **Change Owner** on its page.
 - 🔑 **The MCP server needs an API key:** AI tools that connect over HTTP (the SSE or JSON-RPC endpoint) now send a LayerLoft API key, made under **Profile > API & Integrations**, and see and change only what that account may. See **Settings > MCP** for the setup.
 - ✨ **Smart collections:** a collection can fill itself from rules, such as "tag contains benchy" or "added in the last 30 days", with a live count while you build them. **Save search as smart collection** on the Models page turns a search into one. See [Smart collections](#smart-collections).
-- 🏷️ **AI tag suggestions:** **Suggest tags** on a model's page asks an AI to look at its picture and suggest tags and a category, which you accept or ignore. Off until an admin sets up a free provider (Ollama on your own computer, or the free tiers of Gemini, Groq or OpenRouter) in **Settings > AI**. See [AI tag suggestions](#ai-tag-suggestions).
+- 🏷️ **AI tag suggestions:** **Suggest tags** on a model's page asks an AI to look at its picture and suggest tags, a category and, for a model with no description, a short description, which you accept or ignore. Off until an admin sets up a free provider (Ollama on your own computer, or the free tiers of Gemini, Groq or OpenRouter) in **Settings > AI**. See [AI tag suggestions](#ai-tag-suggestions).
 - 🔗 **Add from link:** paste a Thingiverse link in the New Model dialog to add that model with its files, pictures, tags, creator and license. Off until an admin saves a free Thingiverse App Token in **Settings > Model Sites**. See [Add from link](#add-from-link-thingiverse).
 - 📁 **Folders button:** the Models page has a **Folders** button next to Grid and List, and every sort, size included, now works on the folders.
 - 🗂️ **Collection buttons:** collections can be searched, sorted, selected and deleted together, and a collection's page has buttons to add, take out or copy models, edit it and download it as a ZIP.
@@ -353,7 +354,7 @@ The built-in rules are a generic starting point for common 3D-print categories (
 LayerLoft can ask an AI that looks at pictures for tags and a category for a model. It is off until an admin turns a provider on, and only free providers are offered: **Ollama** on your own computer (nothing leaves it), or the free tiers of **Google Gemini**, **Groq** and **OpenRouter** (OpenRouter's free models only, whose names end in `:free`). The server makes the calls, so API keys never reach the browser.
 
 - **Suggest tags** on a model's page sends the model's picture, name and description to the first provider that is turned on. If it fails (not running, no answer, daily limit reached, bad key), the next one is tried. When none works, one message says why each failed.
-- The AI is asked for tags only, preferring tags you already have, and one category, preferring your categories. The suggestions show as chips: accept one with ✓ or ignore it with ✕. Nothing is saved on the model until you accept it.
+- The AI is asked for tags, preferring tags you already have, and one category, preferring your categories. A model that has no description is also asked for a short one (one or two plain sentences, only what the picture and name show). A model that already has a description keeps it and is not asked. The suggestions show as chips: accept one with ✓ or ignore it with ✕. Nothing is saved on the model until you accept it.
 - Select several models on the Models page and press **Suggest tags** to get suggestions for each of them, one after another.
 - **Settings > AI > Suggest tags for new uploads** (off by default): new uploads get suggestions once they have a picture, ready on their page. They are never added by themselves.
 - Free online providers may use what is sent to them (pictures, names, descriptions) to train their models. Ollama keeps everything on your computer.

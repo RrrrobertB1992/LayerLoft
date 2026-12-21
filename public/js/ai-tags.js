@@ -39,6 +39,19 @@ Object.assign(UI, {
       </span>`;
   },
 
+  /** The suggested description: the text, with buttons to accept or ignore it. */
+  aiDescriptionBlock(modelId, text, where) {
+    const arg = `${Number(modelId)}, 'description', '', '${where}'`;
+    return `<div class="ai-description" data-ai-kind="description" style="padding:8px 10px;border:1px dashed var(--accent-cyan);border-radius:8px;background:var(--bg-tertiary);margin-bottom:10px">
+        <div style="font-size:.72rem;color:var(--text-muted);margin-bottom:4px">Description</div>
+        <div class="ai-description-text" style="font-size:.85rem;color:var(--text-primary);line-height:1.45">${this.esc(text)}</div>
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <button type="button" class="btn btn-ghost btn-xs ai-description-accept" aria-label="Accept the description" onclick="App.acceptAiSuggestion(${arg})" style="padding:2px 8px;color:var(--success)">✓ Use it</button>
+          <button type="button" class="btn btn-ghost btn-xs ai-description-ignore" aria-label="Ignore the description" onclick="App.ignoreAiSuggestion(${arg})" style="padding:2px 8px;color:var(--text-muted)">✕ Ignore</button>
+        </div>
+      </div>`;
+  },
+
   /** The chips and status line of one model's suggestions. */
   aiSuggestionsBody(modelId, view, where = 'page') {
     view = view || {};
@@ -48,21 +61,21 @@ Object.assign(UI, {
       ...(view.tags || []).map(t => this.aiChip(modelId, 'tag', t, where)),
       ...(view.category ? [this.aiChip(modelId, 'category', view.category, where)] : [])
     ];
-    let html = '';
+    let html = view.description ? this.aiDescriptionBlock(modelId, view.description, where) : '';
     if (view.error && (view.status === 'failed' || where === 'bulk')) {
       html += `<div class="ai-error" style="color:var(--accent-pink);font-size:.85rem;margin-bottom:${chips.length ? '10px' : '0'}">${this.esc(view.error)}</div>`;
     }
-    if (chips.length) {
-      html += `<div class="ai-chips" style="display:flex;flex-wrap:wrap;gap:8px">${chips.join('')}</div>`;
+    if (chips.length || view.description) {
+      if (chips.length) html += `<div class="ai-chips" style="display:flex;flex-wrap:wrap;gap:8px">${chips.join('')}</div>`;
       html += `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:.75rem;color:var(--text-muted)">
           ${view.provider ? `<span>Suggested by ${this.esc(view.provider)}. Nothing is saved until you accept it.</span>` : '<span>Nothing is saved until you accept it.</span>'}
           <button type="button" class="btn btn-ghost btn-xs" onclick="App.acceptAllAiSuggestions(${Number(modelId)}, '${where}')">Accept all</button>
           <button type="button" class="btn btn-ghost btn-xs" onclick="App.ignoreAllAiSuggestions(${Number(modelId)}, '${where}')">Ignore all</button>
         </div>`;
     } else if (!view.error && where === 'page') {
-      html += '<div class="ai-status" style="color:var(--text-muted);font-size:.85rem">Suggest tags has the AI look at this model\'s picture, name and description. Nothing is saved until you accept a suggestion.</div>';
+      html += '<div class="ai-status" style="color:var(--text-muted);font-size:.85rem">Suggest has the AI look at this model\'s picture, name and description, and suggest tags, a category and, when it has none, a description. Nothing is saved until you accept a suggestion.</div>';
     } else if (!view.error) {
-      html += '<div class="ai-status" style="color:var(--text-muted);font-size:.85rem">No new tags to suggest.</div>';
+      html += '<div class="ai-status" style="color:var(--text-muted);font-size:.85rem">No new suggestions.</div>';
     }
     return html;
   },
@@ -73,8 +86,8 @@ Object.assign(UI, {
     return `
       <div class="glass-panel" id="ai-suggest-panel" style="margin-bottom:24px">
         <div class="panel-header">
-          <div class="panel-title">${this.aiIcon()}AI Tag Suggestions</div>
-          <button type="button" class="btn btn-secondary btn-sm" id="ai-suggest-btn" onclick="App.suggestTags(${Number(modelId)})" ${busy ? 'disabled' : ''}>Suggest tags</button>
+          <div class="panel-title">${this.aiIcon()}AI Suggestions</div>
+          <button type="button" class="btn btn-secondary btn-sm" id="ai-suggest-btn" onclick="App.suggestTags(${Number(modelId)})" ${busy ? 'disabled' : ''}>Suggest</button>
         </div>
         <div class="panel-body" id="ai-suggest-body">${this.aiSuggestionsBody(modelId, view, 'page')}</div>
       </div>`;
@@ -331,8 +344,8 @@ Object.assign(App, {
     let view;
     try {
       view = await API.suggestTags(modelId);
-      const count = (view.tags || []).length + (view.category ? 1 : 0);
-      this.toast(count ? `${UI.countOf(count, 'suggestion')} ready` : 'No new tags to suggest');
+      const count = (view.tags || []).length + (view.category ? 1 : 0) + (view.description ? 1 : 0);
+      this.toast(count ? `${UI.countOf(count, 'suggestion')} ready` : 'No new suggestions');
     } catch (e) {
       this.toast(e.message || 'Could not get tag suggestions', 'error');
       view = await API.getAiSuggestions(modelId).catch(() => null);
@@ -363,8 +376,8 @@ Object.assign(App, {
 
   async acceptAiSuggestion(modelId, kind, name, where = 'page') {
     try {
-      const view = await API.acceptAiSuggestion(modelId, kind === 'category' ? { category: name } : { tag: name });
-      this.toast(kind === 'category' ? `Category set: ${name}` : `Tag added: ${name}`);
+      const view = await API.acceptAiSuggestion(modelId, kind === 'description' ? { description: true } : kind === 'category' ? { category: name } : { tag: name });
+      this.toast(kind === 'description' ? 'Description added' : kind === 'category' ? `Category set: ${name}` : `Tag added: ${name}`);
       await this.afterAiChange(modelId, view, where, true);
     } catch (e) {
       this.toast(e.message || 'Could not accept the suggestion', 'error');
@@ -373,7 +386,7 @@ Object.assign(App, {
 
   async ignoreAiSuggestion(modelId, kind, name, where = 'page') {
     try {
-      const view = await API.ignoreAiSuggestion(modelId, kind === 'category' ? { category: name } : { tag: name });
+      const view = await API.ignoreAiSuggestion(modelId, kind === 'description' ? { description: true } : kind === 'category' ? { category: name } : { tag: name });
       await this.afterAiChange(modelId, view, where, false);
     } catch (e) {
       this.toast(e.message || 'Could not ignore the suggestion', 'error');
@@ -384,6 +397,9 @@ Object.assign(App, {
     try {
       let view = await API.getAiSuggestions(modelId);
       let added = 0;
+      if (view.description) {
+        try { view = await API.acceptAiSuggestion(modelId, { description: true }); added++; } catch (e) { this.toast(e.message, 'error'); }
+      }
       for (const t of view.tags || []) { view = await API.acceptAiSuggestion(modelId, { tag: t.name }); added++; }
       if (view.category) {
         try { view = await API.acceptAiSuggestion(modelId, { category: view.category.name }); added++; } catch (e) { this.toast(e.message, 'error'); }
@@ -432,7 +448,7 @@ Object.assign(App, {
     const settings = await API.getAiSettings();
     content.innerHTML = `
       <div class="glass-panel">
-        <div class="panel-header"><div class="panel-title">${UI.aiIcon()}AI Tag Suggestions</div></div>
+        <div class="panel-header"><div class="panel-title">${UI.aiIcon()}AI Suggestions</div></div>
         <div class="panel-body">${UI.aiSettingsForm(settings)}</div>
       </div>`;
     this.bindAiProviderDrag();

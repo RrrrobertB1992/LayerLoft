@@ -7095,6 +7095,15 @@ async function runAiTests() {
     const prompt = ai.buildPrompt({ name: 'Cable Clip', description: 'Holds cables', existingTags: ['gridfinity'], existingCategories: ['Tools'], hasPicture: true });
     assert(prompt.includes('Cable Clip') && prompt.includes('gridfinity') && prompt.includes('Tools') && /JSON only/.test(prompt), 'The prompt should hold the name, the existing tags and categories, and ask for JSON only');
     assert(prompt.includes('Start with the subject') && prompt.includes('not "calico cat"') && prompt.includes('Skip vague tags'), 'The prompt should ask for the general subject first, not a fine detail, and skip vague tags');
+    // Descriptions (issue: AI descriptions): asked for only when wanted, and cleaned like tags.
+    assert(!ai.buildPrompt({ name: 'A', hasPicture: true }).includes('"description"'), 'A model that has a description is not asked for one');
+    const askDesc = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true });
+    assert(askDesc.includes('"description"') && askDesc.includes('do not invent'), 'The prompt should ask for a description and say not to invent facts');
+    assert(ai.parseAnswer('{"tags":["cat"],"description":"A **grey** cat, curled up.\\n\\nGood for shelves."}').description === 'A grey cat, curled up. Good for shelves.', 'Markdown and line breaks are taken out of a description');
+    assert(ai.parseAnswer('{"tags":["cat"],"description":"<script>x</script>"}').description === null, 'A description with markup is left out');
+    assert(ai.parseAnswer('{"tags":["cat"]}').description === null, 'No description in the answer');
+    const longDesc = ai.parseAnswer(JSON.stringify({ tags: ['cat'], description: 'A cat sits here. '.repeat(80) })).description;
+    assert(longDesc.length <= 601 && longDesc.endsWith('.'), `A long description is cut at a sentence: ${longDesc.length}`);
   });
 
   const deadPort = await closedPort();
@@ -7375,6 +7384,41 @@ async function runAiTests() {
       assert(!tags.data.some(t => t.name === 'storage bin'), 'An ignored tag should not be made');
       const after = await api(`/api/ai/models/${id}/suggestions`);
       assert(after.data.status === null, 'Once every suggestion is accepted or ignored, none are kept');
+    });
+
+    await check('AI: a model with no description gets one suggested, it is used only when accepted, and a model that has one is not asked', async () => {
+      const mk = async (name, description) => { const m = await api('/api/models', { method: 'POST', body: { name, description } }); assert(m.status === 201, 'make'); return m.data.id; };
+      const bare = await mk('AI Bare Model', '');
+      const had = await mk('AI Described Model', 'Already written');
+      const saved = answer;
+      answer = { tags: ['desk'], category: 'Organizers', description: 'A small **desk** tray. Holds pens.' };
+      try {
+        const r = await api(`/api/ai/models/${bare}/suggestions`, { method: 'POST' });
+        assert(r.status === 200 && r.data.description === 'A small desk tray. Holds pens.', `Expected a clean description, got ${JSON.stringify(r.data)}`);
+        assert(ollama.requests[ollama.requests.length - 1].body.messages[0].content.includes('"description"'), 'The question should ask for a description');
+        assert((await api(`/api/models/${bare}`)).data.description === '', 'Nothing is saved on the model before it is accepted');
+        const acc = await api(`/api/ai/models/${bare}/suggestions/accept`, { method: 'POST', body: { description: true } });
+        assert(acc.status === 200 && acc.data.description === null, `Accepting should clear it: ${JSON.stringify(acc.data)}`);
+        assert((await api(`/api/models/${bare}`)).data.description === 'A small desk tray. Holds pens.', 'The accepted description should be on the model');
+        const again = await api(`/api/ai/models/${bare}/suggestions/accept`, { method: 'POST', body: { description: true } });
+        assert(again.status === 404, `A second accept has nothing to take: ${again.status}`);
+
+        const r2 = await api(`/api/ai/models/${had}/suggestions`, { method: 'POST' });
+        assert(r2.status === 200 && r2.data.description === null, 'A model with a description gets no suggested one');
+        assert(!ollama.requests[ollama.requests.length - 1].body.messages[0].content.includes('"description"'), 'It is not asked for one either');
+
+        // Ignoring leaves the model alone; writing one yourself hides a waiting suggestion and blocks accepting it.
+        const third = await mk('AI Ignore Model', '');
+        await api(`/api/ai/models/${third}/suggestions`, { method: 'POST' });
+        const ign = await api(`/api/ai/models/${third}/suggestions/ignore`, { method: 'POST', body: { description: true } });
+        assert(ign.status === 200 && ign.data.description === null && (await api(`/api/models/${third}`)).data.description === '', 'Ignoring leaves the description empty');
+        const fourth = await mk('AI Typed Model', '');
+        await api(`/api/ai/models/${fourth}/suggestions`, { method: 'POST' });
+        await api(`/api/models/${fourth}`, { method: 'PUT', body: { name: 'AI Typed Model', description: 'Typed by hand' } });
+        assert((await api(`/api/ai/models/${fourth}/suggestions`)).data.description === null, 'A description written meanwhile hides the suggestion');
+        const blocked = await api(`/api/ai/models/${fourth}/suggestions/accept`, { method: 'POST', body: { description: true } });
+        assert(blocked.status === 409 && (await api(`/api/models/${fourth}`)).data.description === 'Typed by hand', 'The typed description is never replaced');
+      } finally { answer = saved; }
     });
 
     await check('AI: only those who may change a model can ask for, accept or read its suggestions', async () => {

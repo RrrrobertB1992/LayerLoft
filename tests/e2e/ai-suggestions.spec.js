@@ -5,7 +5,7 @@
 const http = require('http');
 const { test, expect, expectNoBrowserErrors, selectCard, toasts, modal, api, createModel } = require('./support/test');
 
-const ANSWER = { tags: ['e2e-ai-accepted', 'e2e-ai-ignored'], category: 'E2E AI Category' };
+const ANSWER = { tags: ['e2e-ai-accepted', 'e2e-ai-ignored'], category: 'E2E AI Category', description: 'A small e2e test cube. Useful for checking suggestions.' };
 const requests = [];
 let mock;
 let mockUrl;
@@ -67,12 +67,21 @@ test('Suggest tags on a model page: accepting a chip adds the tag, ignoring one 
     await expect(ignored).toBeVisible();
     await expect(panel.locator('.ai-chip[data-ai-kind="category"]')).toContainText('Category: E2E AI Category');
     await expect(panel).toContainText('Suggested by Ollama');
+    // A model with no description is also offered one; it is only used when accepted.
+    await expect(panel.locator('.ai-description-text')).toHaveText('A small e2e test cube. Useful for checking suggestions.');
+    expect((await api(page, 'GET', `/api/models/${id}`)).body.description || '').toBe('');
     // The question went to the stand-in with the model's name; nothing is saved yet.
     const sent = requests.find(r => r.url === '/api/chat');
     expect(sent && sent.body.messages[0].content).toContain('E2E AI Cube');
     expect(await modelTags(page, id)).not.toContain('e2e-ai-accepted');
 
-    await accepted.locator('.ai-chip-accept').click();
+    await panel.locator('.ai-description-accept').click();
+    await expect(toasts(page)).toContainText('Description added');
+    await expect(page.locator('.detail-description')).toContainText('A small e2e test cube.');
+    await expect(page.locator('#ai-suggest-panel .ai-description')).toHaveCount(0);
+    expect((await api(page, 'GET', `/api/models/${id}`)).body.description).toBe('A small e2e test cube. Useful for checking suggestions.');
+
+    await page.locator('#ai-suggest-panel .ai-chip[data-ai-name="e2e-ai-accepted"] .ai-chip-accept').click();
     await expect(toasts(page)).toContainText('Tag added: e2e-ai-accepted');
     await expect(page.locator('.badge-tag', { hasText: 'e2e-ai-accepted' })).toBeVisible();
     // The page is drawn again: the accepted chip is gone, the other one is still there.
