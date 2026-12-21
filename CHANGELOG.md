@@ -4,7 +4,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.11.0 (December 21, 2026): New Model dialog: files first with pictures, and Suggest with AI
+### 4.10.1 (December 21, 2026): New Model dialog: files first with pictures, and Suggest with AI
 
 - **A redesigned New Model dialog ([#204](https://github.com/RrrrobertB1992/LayerLoft/pull/204)):** the files are now at the top, above the Name, and each picked file has a small picture, made in your browser before anything is uploaded: the picture itself for an image, the preview the slicer saved inside a 3MF, G-code or BGCODE file, and a drawing of the model for STL, OBJ, STEP, AMF, GLB and PLY files (one at a time, skipped above 80 MB; a 3MF is read for its preview up to 150 MB). A kind of file with no picture shows its type. Click a picture to choose the one the AI looks at (the first one by default).
 - **Suggest with AI in the New Model dialog ([#204](https://github.com/RrrrobertB1992/LayerLoft/pull/204)):** when an AI provider is on, a button under the files sends that one small picture, the name and description typed so far and the file names (never the files) to the AI, and fills in what is still empty: the description, the tags (existing ones are ticked, new ones added) and the category (when it is in your list). A name is only offered, as a line under the Name box that fills it when clicked. A description you typed is kept and not asked for. **Undo** takes it back. Nothing is stored until you press Create Model. New admin-and-uploader route `POST /api/ai/suggest-draft` (a picture of 3 MB at most, PNG, JPEG, WebP or GIF).
