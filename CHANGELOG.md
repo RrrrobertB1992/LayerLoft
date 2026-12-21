@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.8.2 (December 21, 2026): AGENTS.md: version labels and the framework approval for #67
+
+- **Rules for AI agents and contributors ([#198](https://github.com/RrrrobertB1992/LayerLoft/pull/198)):** `AGENTS.md` now lists the `version: patch`, `version: minor` and `version: major` labels for open issues, and records the owner's approval (December 21, 2026) of a front-end framework for the redesign in issue #67. The choice of framework is still open. No change to LayerLoft itself.
+
 ### 4.8.1 (December 21, 2026): Browsers keep 3D model files instead of downloading them again
 
 - **Browsers keep 3D model files ([#197](https://github.com/RrrrobertB1992/LayerLoft/pull/197)):** the files LayerLoft serves for the 3D viewer and the model cards (`/store-files`, `/library-files`, `/uploads` and `/api/files/<id>/stream`) now come with a `Cache-Control: private` time: a day for files in the store (their folder is named after their content) and an hour for the rest. Opening a model again no longer downloads its file again, and after that time the browser only asks whether it changed (a short 304 answer). The access check for private collections still runs on that question, and `private` keeps a proxy in front of LayerLoft from storing the files. The pages also stop adding `?t=<time>` to the address of each model file (the 3D viewer, model cards and the model page did), which made every visit a new address that no cache could use. No database change.
