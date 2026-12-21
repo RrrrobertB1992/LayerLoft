@@ -6,7 +6,7 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ### 4.9.0 (December 21, 2026): AI settings: pick a model from the list the provider offers
 
-- **Pick an AI model from a list ([#201](https://github.com/RrrrobertB1992/LayerLoft/pull/201)):** each provider's row in Settings > AI has a **Show available models** button. It asks the provider which models it offers and puts them in the Model box's drop-down, so no name has to be looked up: Ollama's installed models, the Gemini models that can answer, the Groq models the key may use, and OpenRouter's free models (marked "sees pictures" or "text only"). It uses the key and address typed in the row, else the saved ones, saves nothing, and never shows a key. Any model name can still be typed. A new route, `POST /api/ai/provider-models` (admin only).
+- **Pick an AI model from a list ([#201](https://github.com/RrrrobertB1992/LayerLoft/pull/201)):** each provider's row in Settings > AI has a **Show available models** button. It asks the provider which models it offers and shows them in a list under the Model box, so no name has to be looked up: Ollama's installed models, the Gemini models that can answer, the Groq models the key may use, and OpenRouter's free models (marked "sees pictures" or "text only"). It uses the key and address typed in the row, else the saved ones, saves nothing, and never shows a key. Any model name can still be typed. A new route, `POST /api/ai/provider-models` (admin only).
 
 ### 4.8.1 (December 21, 2026): Browsers keep 3D model files instead of downloading them again
 

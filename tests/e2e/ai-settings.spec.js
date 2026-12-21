@@ -138,7 +138,7 @@ test('Settings > AI: a key is saved and shown masked, providers are reordered, a
   }
 });
 
-test('Settings > AI: "Show available models" fills the Model box\'s list, and says why when it cannot', async ({ page }) => {
+test('Settings > AI: "Show available models" shows a list to pick from, and says why when it cannot', async ({ page }) => {
   const dead = await closedPort();
   await page.goto('/#/settings?tab=ai');
   const row = page.locator('.ai-provider-row[data-provider="ollama"]');
@@ -146,9 +146,14 @@ test('Settings > AI: "Show available models" fills the Model box\'s list, and sa
   await page.locator('#ai-ollama-url').fill(mockUrl);
   await row.getByRole('button', { name: 'Show available models' }).click();
   await expect(page.locator('#ai-ollama-models-result')).toContainText('2 models found');
-  await expect(page.locator('#ai-ollama-models option')).toHaveCount(2);
-  await expect(page.locator('#ai-ollama-model')).toHaveAttribute('list', 'ai-ollama-models');
-  expect(await page.locator('#ai-ollama-models option').evaluateAll(o => o.map(x => x.value))).toEqual(['gemma3:4b', 'llava:latest']);
+  const picker = page.locator('#ai-ollama-models');
+  await expect(picker).toBeVisible();
+  expect(await picker.locator('option').evaluateAll(o => o.map(x => x.value))).toEqual(['', 'gemma3:4b', 'llava:latest']);
+  await picker.selectOption('llava:latest');
+  await expect(page.locator('#ai-ollama-model')).toHaveValue('llava:latest');
+  // Typing another name still works.
+  await page.locator('#ai-ollama-model').fill('my-own-model');
+  await expect(page.locator('#ai-ollama-model')).toHaveValue('my-own-model');
 
   // A provider with no key says so instead of listing.
   await page.locator('.ai-provider-row[data-provider="gemini"]').getByRole('button', { name: 'Show available models' }).click();

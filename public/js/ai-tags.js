@@ -185,8 +185,8 @@ Object.assign(UI, {
             <input type="text" class="form-input" id="ai-ollama-url" value="${this.esc(p.url || '')}" placeholder="http://localhost:11434" autocomplete="off" spellcheck="false" style="${field}">
           </label>` : ''}
           <label style="font-size:.78rem;color:var(--text-secondary)">Model
-            <input type="text" class="form-input" id="ai-${id}-model" list="ai-${id}-models" value="${this.esc(p.model && p.model !== p.default_model ? p.model : '')}" placeholder="${this.esc(p.default_model || '')}" autocomplete="off" spellcheck="false" style="${field}">
-            <datalist id="ai-${id}-models"></datalist>
+            <input type="text" class="form-input" id="ai-${id}-model" value="${this.esc(p.model && p.model !== p.default_model ? p.model : '')}" placeholder="${this.esc(p.default_model || '')}" autocomplete="off" spellcheck="false" style="${field}">
+            <select class="form-select ai-models-select" id="ai-${id}-models" aria-label="Available models for ${label}" style="display:none;margin-top:6px;${field}" onchange="App.pickAiModel('${id}', this.value)"></select>
             <div style="margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <button type="button" class="btn btn-ghost btn-xs ai-models-btn" id="ai-${id}-models-btn" onclick="App.loadAiModels('${id}')">Show available models</button>
               <span class="ai-models-result" id="ai-${id}-models-result" style="font-size:.75rem"></span>
@@ -485,9 +485,15 @@ Object.assign(App, {
     }
   },
 
+  /** Puts the model chosen in the list into the Model box. */
+  pickAiModel(id, value) {
+    const input = document.getElementById(`ai-${id}-model`);
+    if (input && value) input.value = value;
+  },
+
   /**
    * Asks the provider which models it offers (with the address and key in the row, else the
-   * saved ones) and puts them in the Model box's drop-down list. You can still type any name.
+   * saved ones) and shows them in a list under the Model box. You can still type any name.
    */
   async loadAiModels(id) {
     const btn = document.getElementById(`ai-${id}-models-btn`);
@@ -505,10 +511,13 @@ Object.assign(App, {
         out.textContent = `Could not get the list: ${r.reason}`;
         return;
       }
-      list.innerHTML = r.models.map(m => `<option value="${UI.esc(m.id)}">${m.vision === true ? 'sees pictures' : m.vision === false ? 'text only' : ''}</option>`).join('');
+      // A list under the box, not the browser's own drop-down: that one gets covered by the
+      // browser's saved-login pop-up when the box is empty.
+      list.innerHTML = '<option value="">Choose a model…</option>' + r.models.map(m => `<option value="${UI.esc(m.id)}">${UI.esc(m.id)}${m.vision === true ? ' (sees pictures)' : m.vision === false ? ' (text only)' : ''}</option>`).join('');
+      list.style.display = r.models.length ? '' : 'none';
       out.style.color = r.models.length ? 'var(--success)' : 'var(--text-secondary)';
       out.textContent = r.models.length
-        ? `${r.models.length} model${r.models.length === 1 ? '' : 's'} found. Click the Model box and pick one (empty it first to see them all).`
+        ? `${r.models.length} model${r.models.length === 1 ? '' : 's'} found. Choose one below, or type a name.`
         : 'No models found. For Ollama, install one first (for example: ollama pull llava).';
     } catch (e) {
       out.style.color = 'var(--accent-pink)';
