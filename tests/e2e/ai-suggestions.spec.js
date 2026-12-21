@@ -162,3 +162,42 @@ test('Suggest tags for several selected models shows each model\'s chips', async
     await setAi(page, { on: false });
   }
 });
+
+test('With two providers ready, each has its own button on a model page and in the window for selected models', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  // Groq is on with a made-up key and is never asked: only the buttons for Ollama are used.
+  const on = await api(page, 'PUT', '/api/ai/settings', {
+    order: ['groq', 'ollama', 'gemini', 'openrouter'],
+    providers: { ollama: { enabled: true, url: mockUrl, model: 'llava' }, groq: { enabled: true, api_key: 'gsk_e2e_FAKE_KEY_not_real_0000wxyz' } }
+  });
+  expect(on.status).toBe(200);
+  await page.reload();
+  try {
+    const a = await createModel(page, { name: 'E2E AI Two Providers A', files: ['cube.stl'], variant: 'ai-two-a' });
+    const b = await createModel(page, { name: 'E2E AI Two Providers B', files: ['cube.3mf'], variant: 'ai-two-b' });
+    const panel = page.locator('#ai-suggest-panel');
+    await expect(panel.locator('.ai-ask-btn')).toHaveText(['Groq', 'Ollama']);
+    requests.length = 0;
+    await panel.locator('.ai-ask-btn[data-provider="ollama"]').click();
+    await expect(panel).toContainText('Suggested by Ollama');
+    expect(requests.filter(r => r.url === '/api/chat').length).toBe(1);
+
+    await page.goto('/#/models');
+    await page.reload();
+    await selectCard(page.locator(`#models-grid .model-card[data-model-id="${a}"]`));
+    await selectCard(page.locator(`#models-grid .model-card[data-model-id="${b}"]`));
+    await page.locator('#bulk-ai-suggest-btn').click();
+    const dialog = modal(page);
+    await expect(dialog.locator('#ai-bulk-providers .ai-ask-btn')).toHaveText(['Groq', 'Ollama']);
+    await expect(dialog.locator('#ai-bulk-providers .ai-ask-btn[data-provider="ollama"]')).toBeEnabled({ timeout: 30000 });
+    // The window asked Groq first and fell back to Ollama; asking Ollama alone skips Groq.
+    requests.length = 0;
+    await dialog.locator('#ai-bulk-providers .ai-ask-btn[data-provider="ollama"]').click();
+    await expect(dialog.locator('#ai-bulk-providers .ai-ask-btn[data-provider="ollama"]')).toBeEnabled({ timeout: 30000 });
+    for (const id of [a, b]) await expect(dialog.locator(`#ai-bulk-row-${id}`)).toContainText('Ollama');
+    expect(requests.filter(r => r.url === '/api/chat').length).toBe(2);
+    expectNoBrowserErrors(page);
+  } finally {
+    await api(page, 'PUT', '/api/ai/settings', { providers: { ollama: { enabled: false }, groq: { enabled: false, remove_key: true } } });
+  }
+});

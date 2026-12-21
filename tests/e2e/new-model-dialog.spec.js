@@ -172,3 +172,24 @@ test('New Model: Suggest with AI says when a provider tried first failed', async
     await api(page, 'PUT', '/api/ai/settings', { providers: { ollama: { enabled: false } } });
   }
 });
+
+test('New Model: with two providers ready, each has its own button and asks only that provider', async ({ page }) => {
+  await page.goto('/#/dashboard');
+  expect((await api(page, 'PUT', '/api/ai/settings', {
+    order: ['groq', 'ollama', 'gemini', 'openrouter'],
+    providers: { ollama: { enabled: true, url: mockUrl, model: 'llava' }, groq: { enabled: true, api_key: 'gsk_e2e_FAKE_KEY_not_real_0000wxyz' } }
+  })).status).toBe(200);
+  try {
+    await page.reload();
+    const dialog = await openDialog(page);
+    await expect(dialog.locator('#ai-draft-providers .ai-ask-btn')).toHaveText(['Groq', 'Ollama']);
+    await dialog.locator('[name="name"]').fill('Some model');
+    requests.length = 0;
+    await dialog.locator('#ai-draft-providers .ai-ask-btn[data-provider="ollama"]').click();
+    await expect(dialog.locator('#ai-draft-status')).toContainText('suggested by Ollama');
+    await expect(dialog.locator('#ai-draft-status')).not.toContainText('tried first and failed');
+    expect(requests.filter(r => r.url === '/api/chat').length).toBe(1);
+  } finally {
+    await api(page, 'PUT', '/api/ai/settings', { providers: { ollama: { enabled: false }, groq: { enabled: false, remove_key: true } } });
+  }
+});

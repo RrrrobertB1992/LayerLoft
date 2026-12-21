@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 🔘 **A button for each AI provider:** with two or more providers ready, **Suggest**, **Suggest with AI** and the window for selected models also have a button for each provider, to ask just that one (for example the faster one, or the one that recognises more).
 - 🎛️ **Change what the AI is asked:** **Settings > AI > What the AI is asked** lets an admin reword how tags, category, description and name are requested, add their own instructions, reset any box to its default, and preview the full question.
 - 🖼️ **A better New Model dialog:** the files come first, each with a small picture, and **Suggest with AI** looks at one picture and fills in the description, tags and category, and offers a name. Nothing is saved until you press Create.
 - ✍️ **AI descriptions:** for a model with no description, **Suggest** on its page also offers a short description, which you use or ignore. It is never written by itself.
@@ -356,6 +357,7 @@ The built-in rules are a generic starting point for common 3D-print categories (
 LayerLoft can ask an AI that looks at pictures for tags and a category for a model. It is off until an admin turns a provider on, and only free providers are offered: **Ollama** on your own computer (nothing leaves it), or the free tiers of **Google Gemini**, **Groq** and **OpenRouter** (OpenRouter's free models only, whose names end in `:free`). The server makes the calls, so API keys never reach the browser.
 
 - **Suggest tags** on a model's page sends the model's picture, name and description to the first provider that is turned on. If it fails (not running, no answer, daily limit reached, bad key), the next one is tried. When none works, one message says why each failed.
+- With two or more providers ready, a button for each one sits next to **Suggest** (and **Suggest with AI**, and in the window for selected models) to ask only that provider. If it fails, nothing else is tried.
 - The AI is asked for tags, preferring tags you already have, and one category, preferring your categories. A model that has no description is also asked for a short one (one or two plain sentences, only what the picture and name show). A model that already has a description keeps it and is not asked. The suggestions show as chips: accept one with ✓ or ignore it with ✕. Nothing is saved on the model until you accept it.
 - Select several models on the Models page and press **Suggest tags** to get suggestions for each of them, one after another.
 - **Settings > AI > Suggest tags for new uploads** (off by default): new uploads get suggestions once they have a picture, ready on their page. They are never added by themselves.

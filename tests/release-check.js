@@ -7495,7 +7495,28 @@ async function runAiTests() {
         assert(r.status === 403, `${method} ${url} as another user should be 403, got ${r.status}`);
       }
       const st = await asUploader('/api/ai/status');
-      assert(st.status === 200 && st.data.available === true && Object.keys(st.data).length === 2, `Status should only say whether AI is on: ${JSON.stringify(st.data)}`);
+      assert(st.status === 200 && st.data.available === true && Object.keys(st.data).length === 3 && Array.isArray(st.data.providers) && !JSON.stringify(st.data).includes('gsk_'), `Status should only say whether AI is on, and which providers are ready: ${JSON.stringify(st.data)}`);
+    });
+
+    await check('AI: one provider can be asked on its own, for a model and for a new model', async () => {
+      await api('/api/ai/settings', { method: 'PUT', body: { order: ['groq', 'ollama', 'gemini', 'openrouter'], providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' }, groq: { enabled: true, api_key: 'gsk_ONLY_ONE_TEST_KEY_0000' } } } });
+      const st = await api('/api/ai/status');
+      assert(st.data.providers.map(p => p.id).join(',') === 'groq,ollama', `Ready providers, in order: ${JSON.stringify(st.data.providers)}`);
+      const id = await makeModel('AI One Provider', [['part.stl', makeStl('ai-one')]]);
+      const before = ollama.requests.length;
+      const r = await api(`/api/ai/models/${id}/suggestions`, { method: 'POST', body: { provider: 'ollama' } });
+      assert(r.status === 200 && r.data.provider === 'Ollama' && ollama.requests.length === before + 1, `Only Ollama should be asked, and not Groq first: ${r.status} ${JSON.stringify(r.data)}`);
+      assert((await api(`/api/ai/models/${id}/suggestions`, { method: 'POST', body: { provider: 'nope' } })).status === 400, 'An unknown provider is refused');
+      const off = await api(`/api/ai/models/${id}/suggestions`, { method: 'POST', body: { provider: 'gemini' } });
+      assert(off.status === 409 && /Gemini is not turned on/.test(off.data.error), `A provider that is off is refused: ${off.status} ${JSON.stringify(off.data)}`);
+      const form = new FormData();
+      form.append('name', 'Draft one'); form.append('file_names', '[]'); form.append('provider', 'ollama');
+      const d = await asUploader('/api/ai/suggest-draft', { method: 'POST', body: form });
+      assert(d.status === 200 && d.data.provider === 'Ollama', `A new model can ask one provider: ${d.status} ${JSON.stringify(d.data)}`);
+      const form2 = new FormData();
+      form2.append('name', 'Draft two'); form2.append('file_names', '[]'); form2.append('provider', 'openrouter');
+      assert((await asUploader('/api/ai/suggest-draft', { method: 'POST', body: form2 })).status === 409, 'A new model cannot ask a provider that is off');
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { groq: { enabled: false, remove_key: true } } } });
     });
 
     await check('AI: when every provider fails, one message says why each failed, and no key is in it or in the logs', async () => {
