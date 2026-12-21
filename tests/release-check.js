@@ -7063,7 +7063,11 @@ async function runAiTests() {
     if (url === '/groq/chat/completions') {
       return { status: 401, json: { error: { message: `Invalid API Key ${body && body.model} gsk_SECRET_GROQ_KEY_123` } } };
     }
-    if (url === '/openrouter/chat/completions') return openAiAnswer({ tags: ['openrouter tag', 'second'], category: 'Home' });
+    if (url === '/openrouter/chat/completions') {
+      // A model that cannot read pictures refuses the list form of "content".
+      if (model === 'text-only/model:free' && Array.isArray(body.messages[0].content)) return { status: 400, json: { error: { message: 'messages[0].content must be a string' } } };
+      return openAiAnswer({ tags: ['openrouter tag', 'second'], category: 'Home' });
+    }
     // The lists of models each provider offers.
     if (url === '/api/tags') return { status: 200, json: { models: [{ name: 'llava:latest' }, { name: 'gemma3:4b' }] } };
     if (url.startsWith('/gemini/models?')) return { status: 200, json: { models: [
@@ -7120,6 +7124,18 @@ async function runAiTests() {
         assert(!t.ok && /turned the request away/.test(t.reason), `The test should say the same: ${JSON.stringify(t)}`);
         assert(seen.length === 2 && seen.every(ua => /^LayerLoft\/\d+\.\d+\.\d+ /.test(ua || '')), `Every request should name LayerLoft: ${JSON.stringify(seen)}`);
       } finally { bot.close(); }
+    });
+
+    await check('AI: a text-only model is asked again without the picture instead of failing, and a request with no picture sends plain text', async () => {
+      mock.requests.length = 0;
+      const r = await ai.tryProvider({ id: 'openrouter', model: 'text-only/model:free', apiKey: 'sk-or-x' }, request, { endpoints });
+      assert(r.ok && r.tags.includes('openrouter tag'), `A text-only model should still answer: ${JSON.stringify(r)}`);
+      const sent = mock.requests.filter(q => q.url === '/openrouter/chat/completions').map(q => q.body.messages[0].content);
+      assert(sent.length === 2 && Array.isArray(sent[0]) && typeof sent[1] === 'string', `Expected the list form, then plain text: ${JSON.stringify(sent.map(c => typeof c))}`);
+      mock.requests.length = 0;
+      const noPicture = await ai.tryProvider({ id: 'openrouter', model: 'text-only/model:free', apiKey: 'sk-or-x' }, { prompt: 'Suggest tags' }, { endpoints });
+      const plain = mock.requests.filter(q => q.url === '/openrouter/chat/completions');
+      assert(noPicture.ok && plain.length === 1 && typeof plain[0].body.messages[0].content === 'string', 'Without a picture the content is plain text, sent once');
     });
 
     await check('AI: providers are tried in order, the next one is used when one fails, and each gets the picture in its own format', async () => {

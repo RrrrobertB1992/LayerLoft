@@ -236,15 +236,23 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
     const cand = j && j.candidates && j.candidates[0];
     return { answer: cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts.map(p => p.text || '').join('') : '' };
   }
-  // Groq and OpenRouter take OpenAI's chat format.
-  const content = [{ type: 'text', text: prompt }];
-  if (image) content.push({ type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}` } });
-  const r = await postJson(`${endpoints[cfg.id]}/chat/completions`, { Authorization: `Bearer ${cfg.apiKey}` }, {
-    model: cfg.model,
-    temperature: 0.2,
-    max_tokens: 400,
-    messages: [{ role: 'user', content }]
-  }, signal);
+  // Groq and OpenRouter take OpenAI's chat format. With a picture the content is a list of
+  // parts; without one it is the plain text, which every model takes. A model that cannot
+  // read pictures refuses the list ("content must be a string"), so it is asked again with
+  // the text alone.
+  const ask = async (withImage) => {
+    const content = withImage
+      ? [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}` } }]
+      : prompt;
+    return postJson(`${endpoints[cfg.id]}/chat/completions`, { Authorization: `Bearer ${cfg.apiKey}` }, {
+      model: cfg.model,
+      temperature: 0.2,
+      max_tokens: 400,
+      messages: [{ role: 'user', content }]
+    }, signal);
+  };
+  let r = await ask(Boolean(image));
+  if (!r.ok && image && r.status === 400 && /content.*must be a string/i.test(r.text)) r = await ask(false);
   if (!r.ok) return { status: r.status, text: r.text };
   const j = JSON.parse(r.text);
   const choice = j && j.choices && j.choices[0];
@@ -325,7 +333,7 @@ async function listModels(cfg, opts = {}) {
       }
     } else if (cfg.id === 'groq') {
       r = await getJson(`${endpoints.groq}/models`, { Authorization: `Bearer ${cfg.apiKey}` }, signal);
-      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id }));
+      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id, ...(/llama-4|vision|scout|maverick/i.test(m.id) ? { vision: true } : {}) }));
     } else {
       // OpenRouter: the list is public; a key is sent when there is one.
       r = await getJson(`${endpoints.openrouter}/models`, cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}, signal);
