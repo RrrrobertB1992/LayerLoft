@@ -6,11 +6,13 @@
 // or category is only given to the model when someone accepts it here.
 const { can } = require('../utils/roles');
 const express = require('express');
+const multer = require('multer');
 const router = express.Router();
 
 const { get, run } = require('../database');
 const { authenticate, requirePermission, canEditModel } = require('../middleware/auth');
 const aiSuggestions = require('../utils/aiSuggestions');
+const { heavyLimiter } = require('../middleware/rateLimit');
 const logger = require('../utils/logger');
 
 /** Loads the model of :id and checks that the user may change it. */
@@ -82,6 +84,32 @@ router.post('/provider-models', authenticate, requirePermission('manageSettings'
     if (e.status === 400) return res.status(400).json({ error: e.message });
     logger.error('AI', `Could not list models: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
     res.status(500).json({ error: 'Could not list the models' });
+  }
+});
+
+// ─── A model that is not made yet (the New Model dialog) ────────────────────
+// Takes the small picture the browser made of the files, the name and description typed so
+// far and the file names. Nothing is stored and the files themselves never come here.
+const draftUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 10 } });
+router.post('/suggest-draft', authenticate, requirePermission('upload'), heavyLimiter, (req, res, next) => {
+  draftUpload.single('image')(req, res, err => {
+    if (!err) return next();
+    res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'The picture is too big (3 MB at most)' : 'The picture could not be read' });
+  });
+}, async (req, res) => {
+  try {
+    const body = req.body || {};
+    let fileNames = [];
+    try { fileNames = JSON.parse(body.file_names || '[]'); } catch (e) { fileNames = []; }
+    if (!Array.isArray(fileNames)) fileNames = [];
+    const name = String(body.name || '').slice(0, 200);
+    const description = String(body.description || '').slice(0, 5000);
+    if (!req.file && !name.trim() && !fileNames.length) return res.status(400).json({ error: 'Add a file or type a name first, so the AI has something to look at' });
+    res.json(await aiSuggestions.suggestDraft({ name, description, fileNames: fileNames.map(String), picture: req.file || null }));
+  } catch (e) {
+    if (e.status && e.status < 600) return res.status(e.status).json({ error: e.message, failures: e.failures || [] });
+    logger.error('AI', `Suggestions for a new model failed: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
+    res.status(500).json({ error: 'Failed to get suggestions' });
   }
 });
 

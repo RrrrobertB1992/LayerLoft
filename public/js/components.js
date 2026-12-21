@@ -1272,9 +1272,31 @@ const UI = {
 
     return `
       <form id="model-form" onsubmit="App.handleModelSubmit(event,${model?.id || 'null'})">
+        ${!isEdit ? `
+        <div class="form-group">
+          <label class="form-label">Files (optional)</label>
+          <div class="upload-zone" id="create-upload-zone" onclick="document.getElementById('create-file-input').click()"
+            ondragover="event.preventDefault();this.classList.add('dragover')"
+            ondragleave="this.classList.remove('dragover')"
+            ondrop="event.preventDefault();this.classList.remove('dragover');App.handleCreateFileDrop(event)">
+            <div class="upload-zone-icon" style="color:var(--accent-cyan);opacity:0.8"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+            <div class="upload-zone-text"><strong>Click to browse</strong> or drag & drop files</div>
+            <div style="color:var(--text-muted);font-size:.7rem;margin-top:4px">STL · Gcode · BGCODE · 3MF · OBJ · STEP · F3D · Images · Documents</div>
+            <input type="file" id="create-file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.mtl,.step,.stp,.amf,.glb,.gltf,.bin,.ply,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleCreateFileSelect(event)">
+          </div>
+          <div id="create-file-list" class="upload-file-list" style="display:none"></div>
+          <div id="ai-draft-box" style="display:none;margin-top:10px">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <button type="button" class="btn btn-secondary btn-sm" id="ai-draft-btn" onclick="App.suggestDraft()">${this.aiIcon(14)}Suggest with AI</button>
+              <span id="ai-draft-status" style="font-size:.78rem;color:var(--text-muted)"></span>
+            </div>
+          </div>
+          <div id="create-upload-progress" style="margin-top:12px"></div>
+        </div>` : ''}
         <div class="form-group">
           <label class="form-label">Name *</label>
           <input class="form-input" name="name" required value="${this.esc(model?.name || '')}" placeholder="e.g. Phone Stand v2" id="model-name-input">
+          <div id="ai-name-suggestion" style="display:none;margin-top:6px;font-size:.78rem"></div>
         </div>
         <div class="form-group">
           <label class="form-label">Category</label>
@@ -1327,21 +1349,6 @@ const UI = {
             <button type="button" class="btn btn-secondary btn-sm" onclick="App.addInlineTag()">Add</button>
           </div>
         </div>
-        ${!isEdit ? `
-        <div class="form-group">
-          <label class="form-label">Files (Optional)</label>
-          <div class="upload-zone" id="create-upload-zone" onclick="document.getElementById('create-file-input').click()"
-            ondragover="event.preventDefault();this.classList.add('dragover')"
-            ondragleave="this.classList.remove('dragover')"
-            ondrop="event.preventDefault();this.classList.remove('dragover');App.handleCreateFileDrop(event)">
-            <div class="upload-zone-icon" style="color:var(--accent-cyan);opacity:0.8"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
-            <div class="upload-zone-text"><strong>Click to browse</strong> or drag & drop files</div>
-            <div style="color:var(--text-muted);font-size:.7rem;margin-top:4px">STL · Gcode · BGCODE · 3MF · OBJ · STEP · F3D · Images · Documents</div>
-            <input type="file" id="create-file-input" multiple accept=".stl,.gcode,.bgcode,.3mf,.obj,.mtl,.step,.stp,.amf,.glb,.gltf,.bin,.ply,.f3d,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md" onchange="App.handleCreateFileSelect(event)">
-          </div>
-          <div id="create-file-list" class="upload-file-list" style="display:none"></div>
-          <div id="create-upload-progress" style="margin-top:12px"></div>
-        </div>` : ''}
         <div class="form-actions">
           <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>
           <button type="submit" class="btn btn-primary" id="model-submit-btn">${isEdit ? 'Save Changes' : 'Create Model'}</button>
