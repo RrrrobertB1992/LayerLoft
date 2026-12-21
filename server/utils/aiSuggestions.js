@@ -337,6 +337,7 @@ function suggestionView(modelId, s = readSettings()) {
     running: running.has(Number(modelId)),
     tags: [],
     category: null,
+    description: null,
     provider: row ? row.provider : null,
     error: row ? row.error : null,
     updated_at: row ? row.updated_at : null
@@ -347,17 +348,19 @@ function suggestionView(modelId, s = readSettings()) {
       const m = ai.matchExisting({ tags: parseList(row.tags), category: row.category }, libraryContext(model));
       view.tags = m.tags;
       view.category = m.category;
+      // Not shown once the model has a description of its own.
+      view.description = row.description && !String(model.description || '').trim() ? row.description : null;
     }
   }
   return view;
 }
 
-function saveRow(modelId, { status, tags = [], category = null, provider = null, error = null }) {
-  run(`INSERT INTO ai_suggestions (model_id, status, tags, category, provider, error, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+function saveRow(modelId, { status, tags = [], category = null, description = null, provider = null, error = null }) {
+  run(`INSERT INTO ai_suggestions (model_id, status, tags, category, description, provider, error, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(model_id) DO UPDATE SET status = excluded.status, tags = excluded.tags, category = excluded.category,
-         provider = excluded.provider, error = excluded.error, updated_at = excluded.updated_at`,
-  [modelId, status, JSON.stringify(tags), category, provider, error]);
+         description = excluded.description, provider = excluded.provider, error = excluded.error, updated_at = excluded.updated_at`,
+  [modelId, status, JSON.stringify(tags), category, description, provider, error]);
 }
 
 /**
@@ -374,14 +377,16 @@ async function suggestForModel(modelId, { auto = false, opts = {} } = {}) {
     if (!model) { const e = new Error('Model not found'); e.status = 404; throw e; }
     const ctx = libraryContext(model);
     const image = readPicture(model);
+    // A model that already has a description keeps it: one is only asked for when it has none.
+    const wantDescription = !String(model.description || '').trim();
     const request = {
-      prompt: ai.buildPrompt({ name: model.name, description: model.description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image) }),
+      prompt: ai.buildPrompt({ name: model.name, description: model.description, existingTags: ctx.existingTags, existingCategories: ctx.existingCategories, hasPicture: Boolean(image), wantDescription }),
       image
     };
     try {
       const r = await ai.suggestWith(s.providers, request, opts);
       const matched = ai.matchExisting({ tags: r.tags, category: r.category }, ctx);
-      saveRow(id, { status: 'ready', tags: matched.tags.map(t => t.name), category: matched.category ? matched.category.name : null, provider: r.label });
+      saveRow(id, { status: 'ready', tags: matched.tags.map(t => t.name), category: matched.category ? matched.category.name : null, description: wantDescription ? r.description : null, provider: r.label });
       if (r.failures.length) logger.info('AI', `Model ${id}: ${r.label} suggested tags after: ${ai.redact(ai.failureMessage(r.failures), savedKeys(s))}`);
       return { ...suggestionView(id, s), running: false, used_picture: Boolean(image) };
     } catch (err) {
@@ -400,15 +405,16 @@ async function suggestForModel(modelId, { auto = false, opts = {} } = {}) {
 }
 
 /** Removes one tag or the category from a model's stored suggestions. */
-function dropFromSuggestions(modelId, { tag, category }) {
+function dropFromSuggestions(modelId, { tag, category, description }) {
   const row = storedRow(modelId);
   if (!row) return;
   let tags = parseList(row.tags);
   let cat = row.category;
   if (tag) tags = tags.filter(t => t.toLowerCase() !== String(tag).toLowerCase());
   if (category && cat && cat.toLowerCase() === String(category).toLowerCase()) cat = null;
-  if (!tags.length && !cat) run('DELETE FROM ai_suggestions WHERE model_id = ?', [modelId]);
-  else run("UPDATE ai_suggestions SET tags = ?, category = ?, updated_at = datetime('now') WHERE model_id = ?", [JSON.stringify(tags), cat, modelId]);
+  const desc = description ? null : row.description || null;
+  if (!tags.length && !cat && !desc) run('DELETE FROM ai_suggestions WHERE model_id = ?', [modelId]);
+  else run("UPDATE ai_suggestions SET tags = ?, category = ?, description = ?, updated_at = datetime('now') WHERE model_id = ?", [JSON.stringify(tags), cat, desc, modelId]);
 }
 
 function clearSuggestions(modelId) {

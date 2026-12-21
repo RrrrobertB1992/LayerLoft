@@ -240,6 +240,15 @@ const MIGRATIONS = [
     up(db) {
       db.run('CREATE TABLE revoked_logins (jti TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)');
     }
+  },
+  {
+    // A description the AI suggested for a model, kept next to its tags until it is
+    // accepted or ignored. An older LayerLoft can't open a database that has this column.
+    version: 11,
+    name: 'ai-suggestion-description',
+    up(db) {
+      db.run('ALTER TABLE ai_suggestions ADD COLUMN description TEXT');
+    }
   }
 ];
 
