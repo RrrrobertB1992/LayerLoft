@@ -172,10 +172,10 @@ Object.assign(UI, {
     const inputId = text ? `ai-${id}-text-model` : `ai-${id}-model`;
     const listId = text ? `ai-${id}-text-models` : `ai-${id}-models`;
     const field = 'width:100%;padding:7px 10px;font-size:.85rem';
-    const title = text ? 'Model with no picture' : 'Model with a picture';
+    const title = text ? 'Model with no picture' : 'Model';
     const help = text
       ? 'Used for a model that has no picture (a G-code file, say), so nothing is sent to a picture model for it. Empty: the same model as with a picture.'
-      : 'Used when the model has a picture. Pick one that can read pictures.';
+      : 'Pick a model that can read pictures. It is also used when a model has no picture, unless you choose another one below.';
     const placeholder = text ? 'Same as the model with a picture' : (p.default_model || '');
     return `
       <div class="ai-model-control" data-kind="${kind}" style="font-size:.78rem;color:var(--text-secondary)">
@@ -234,16 +234,21 @@ Object.assign(UI, {
               <button type="button" class="btn btn-ghost btn-xs ai-models-btn" id="ai-${id}-models-btn" onclick="App.loadAiModels('${id}')">Refresh the lists</button>
               <span class="ai-models-result" id="ai-${id}-models-result" style="font-size:.75rem"></span>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px, 100%),1fr));gap:14px">
+            <div style="display:flex;flex-direction:column;gap:10px">
               ${this.aiModelControl(p.id, 'picture', p)}
-              ${this.aiModelControl(p.id, 'text', p)}
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:.8rem;cursor:pointer">
+                <input type="checkbox" id="ai-${id}-split" ${p.text_model ? 'checked' : ''} onchange="App.updateAiRow('${id}')"> Use a different model when there is no picture
+              </label>
+              <div id="ai-${id}-text-wrap" ${p.text_model ? '' : 'hidden style="display:none"'}>
+                ${this.aiModelControl(p.id, 'text', p)}
+              </div>
             </div>
           </div>
           <div>
             <div style="font-weight:600;font-size:.85rem;margin-bottom:6px">3. Test</div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <button type="button" class="btn btn-secondary btn-xs ai-test-btn" id="ai-test-${id}" onclick="App.testAiProvider('${id}', 'picture')">Test with a picture</button>
-              <button type="button" class="btn btn-secondary btn-xs ai-test-btn" id="ai-test-${id}-text" onclick="App.testAiProvider('${id}', 'text')">Test with no picture</button>
+              <button type="button" class="btn btn-secondary btn-xs ai-test-btn" id="ai-test-${id}-text" ${p.text_model ? '' : 'hidden style="display:none"'} onclick="App.testAiProvider('${id}', 'text')">Test with no picture</button>
               <span class="ai-test-result" id="ai-test-${id}-result" style="font-size:.8rem"></span>
             </div>
           </div>
@@ -493,7 +498,7 @@ Object.assign(App, {
       const p = {
         enabled: row.querySelector('.ai-provider-enabled').checked,
         model: (row.querySelector(`#ai-${id}-model`) || {}).value || '',
-        text_model: (row.querySelector(`#ai-${id}-text-model`) || {}).value || ''
+        text_model: (row.querySelector(`#ai-${id}-split`) || {}).checked ? ((row.querySelector(`#ai-${id}-text-model`) || {}).value || '') : ''
       };
       const url = row.querySelector('#ai-ollama-url');
       if (id === 'ollama' && url) p.url = url.value;
@@ -564,10 +569,16 @@ Object.assign(App, {
       status.style.color = k === 'ok' ? 'var(--success)' : k === 'warn' ? 'var(--accent-pink)' : 'var(--text-muted)';
     }
     const picture = (row.querySelector(`#ai-${id}-model`) || {}).value.trim();
-    const text = (row.querySelector(`#ai-${id}-text-model`) || {}).value.trim();
+    const split = Boolean((row.querySelector(`#ai-${id}-split`) || {}).checked);
+    const text = split ? (row.querySelector(`#ai-${id}-text-model`) || {}).value.trim() : '';
+    for (const el of [row.querySelector(`#ai-${id}-text-wrap`), row.querySelector(`#ai-test-${id}-text`)]) {
+      if (!el) continue;
+      el.hidden = !split;
+      el.style.display = split ? '' : 'none';
+    }
     const defaultModel = (row.querySelector(`#ai-${id}-model`) || {}).placeholder || 'the default';
     const summary = row.querySelector(`#ai-${id}-summary`);
-    if (summary) summary.textContent = `With a picture: ${picture || defaultModel}. With no picture: ${text || 'the same model'}.`;
+    if (summary) summary.textContent = text ? `With a picture: ${picture || defaultModel}. With no picture: ${text}.` : `Model: ${picture || defaultModel}.`;
   },
 
   /** Puts a model chosen in a list into its box. */

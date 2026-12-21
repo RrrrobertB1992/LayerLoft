@@ -121,6 +121,8 @@ test('Settings > AI: a key is saved and shown masked, providers are reordered, a
     expect(sent.body.model).toBe('llava');
 
     // The text model is used for a test with no picture, and no picture is sent to it.
+    await expect(page.locator('#ai-test-ollama-text')).toBeHidden();
+    await page.locator('#ai-ollama-split').check();
     await page.locator('#ai-ollama-text-model').fill('text-llama');
     requests.length = 0;
     await page.locator('#ai-test-ollama-text').click();
@@ -128,7 +130,8 @@ test('Settings > AI: a key is saved and shown masked, providers are reordered, a
     const textSent = requests.find(r => r.url === '/api/chat');
     expect(textSent.body.model).toBe('text-llama');
     expect(textSent.body.messages[0].images).toBeUndefined();
-    await page.locator('#ai-ollama-text-model').fill('');
+    await page.locator('#ai-ollama-split').uncheck();
+    await expect(page.locator('#ai-test-ollama-text')).toBeHidden();
 
     // An address where nothing runs, typed but not saved: the test says why it failed.
     await page.locator('#ai-ollama-url').fill(`http://127.0.0.1:${dead}`);
@@ -172,7 +175,7 @@ test('Settings > AI: the model lists fill themselves when a row opens, one for p
   await expect(row).toBeVisible();
   // Closed: only the status and a one-line summary show.
   await expect(row.locator('.ai-row-status')).toHaveText('Off');
-  await expect(row.locator('.ai-row-summary')).toContainText('With a picture:');
+  await expect(row.locator('.ai-row-summary')).toContainText('Model:');
   await expect(page.locator('#ai-ollama-body')).toBeHidden();
   await page.locator('#ai-ollama-enabled').check();
   await expect(row.locator('.ai-row-status')).toHaveText('Ready');
@@ -187,6 +190,9 @@ test('Settings > AI: the model lists fill themselves when a row opens, one for p
   }
   await page.locator('#ai-ollama-models').selectOption('llava:latest');
   await expect(page.locator('#ai-ollama-model')).toHaveValue('llava:latest');
+  await expect(page.locator('#ai-ollama-text-wrap')).toBeHidden();
+  await page.locator('#ai-ollama-split').check();
+  await expect(page.locator('#ai-ollama-text-wrap')).toBeVisible();
   await page.locator('#ai-ollama-text-models').selectOption('gemma3:4b');
   await expect(page.locator('#ai-ollama-text-model')).toHaveValue('gemma3:4b');
   await expect(row.locator('.ai-row-summary')).toHaveText('With a picture: llava:latest. With no picture: gemma3:4b.');
@@ -231,6 +237,7 @@ test('Settings > AI: Gemini models are grouped by how much free use they usually
   await expect(page.locator('#ai-gemini-models-result a')).toHaveAttribute('href', 'https://ai.google.dev/gemini-api/docs/rate-limits');
   await picker.selectOption('gemini-2.5-pro');
   await expect(page.locator('#ai-gemini-model')).toHaveValue('gemini-2.5-pro');
+  await page.locator('#ai-gemini-split').check();
   await page.locator('#ai-gemini-text-models').selectOption('gemma-text-only');
   await expect(page.locator('#ai-gemini-text-model')).toHaveValue('gemma-text-only');
   expectNoBrowserErrors(page);
