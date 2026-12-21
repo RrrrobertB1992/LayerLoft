@@ -7129,6 +7129,7 @@ async function runAiTests() {
       return { status: 401, json: { error: { message: `Invalid API Key ${body && body.model} gsk_SECRET_GROQ_KEY_123` } } };
     }
     if (url === '/openrouter/chat/completions') {
+      if (model === 'empty/model:free') return { status: 200, json: { choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '', reasoning: 'thinking…' } }] } };
       // A model that cannot read pictures refuses the list form of "content".
       if (model === 'text-only/model:free' && Array.isArray(body.messages[0].content)) return { status: 400, json: { error: { message: 'messages[0].content must be a string' } } };
       return openAiAnswer({ tags: ['openrouter tag', 'second'], category: 'Home' });
@@ -7253,6 +7254,12 @@ async function runAiTests() {
       const or = mock.requests.find(q => q.url === '/openrouter/chat/completions');
       assert(or.headers.authorization === 'Bearer sk-or-SECRET' && or.body.model === 'x/y:free', 'OpenRouter should get its key and the free model');
       assert(or.body.messages[0].content.some(c => c.type === 'image_url' && c.image_url.url.startsWith('data:image/png;base64,')), 'OpenRouter should get the picture');
+    });
+
+    await check('AI: an empty answer says why it was empty', async () => {
+      let err = null;
+      try { await ai.suggestWith([{ id: 'openrouter', enabled: true, model: 'empty/model:free', apiKey: 'sk-or-x' }], request, { endpoints }); } catch (e) { err = e; }
+      assert(err && err.message.includes('the answer had no tags (it was empty; stopped: length, it only wrote its reasoning)'), `Expected the reason for the empty answer: ${err && err.message}`);
     });
 
     await check('AI: a model that is not installed, a non-free OpenRouter model, a missing key and a slow answer each give a clear reason', async () => {

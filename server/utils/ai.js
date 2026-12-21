@@ -313,7 +313,9 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
   if (!r.ok) return { status: r.status, text: r.text };
   const j = JSON.parse(r.text);
   const choice = j && j.choices && j.choices[0];
-  return { answer: choice && choice.message ? choice.message.content : '' };
+  const msg = choice && choice.message;
+  const why = [choice && choice.finish_reason ? `stopped: ${choice.finish_reason}` : '', msg && msg.refusal ? `refused: ${String(msg.refusal).slice(0, 80)}` : '', msg && !msg.content && (msg.reasoning || msg.reasoning_content) ? 'it only wrote its reasoning' : ''].filter(Boolean).join(', ');
+  return { answer: msg ? msg.content : '', why };
 }
 
 // ─── The models a provider offers ───────────────────────────────────────────
@@ -442,7 +444,7 @@ async function tryProvider(cfgIn, request, opts = {}) {
     const parsed = parseAnswer(result.answer);
     if (!parsed.tags.length) {
       const began = String(result.answer || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-      return { ok: false, reason: redact(`the answer had no tags${began ? ` (it began: "${began}")` : ' (it was empty)'}`, secrets) };
+      return { ok: false, reason: redact(`the answer had no tags${began ? ` (it began: "${began}")` : ` (it was empty${result.why ? `; ${result.why}` : ''})`}`, secrets) };
     }
     return { ok: true, tags: parsed.tags, category: parsed.category, description: parsed.description, name: parsed.name };
   } catch (err) {
