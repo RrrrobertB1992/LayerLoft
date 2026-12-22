@@ -81,7 +81,7 @@ function publicSettings(s = readSettings()) {
     prompt_limit: ai.MAX_PROMPT_PART,
     order: s.providers.map(p => p.id),
     providers: s.providers.map(p => {
-      const out = { id: p.id, label: p.label, enabled: p.enabled, model: p.model, text_model: p.textModel || '', needs_key: ai.providerInfo(p.id).needsKey, default_model: ai.providerInfo(p.id).defaultModel };
+      const out = { id: p.id, label: p.label, enabled: p.enabled, model: p.model, text_model: p.textModel || '', needs_key: ai.providerInfo(p.id).needsKey, paid: Boolean(ai.providerInfo(p.id).paid), default_model: ai.providerInfo(p.id).defaultModel };
       if (p.id === 'ollama') out.url = p.url;
       if (out.needs_key) {
         out.has_key = Boolean(p.apiKey);

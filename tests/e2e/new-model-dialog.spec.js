@@ -176,7 +176,7 @@ test('New Model: Suggest with AI says when a provider tried first failed', async
 test('New Model: with two providers ready, each has its own button and asks only that provider', async ({ page }) => {
   await page.goto('/#/dashboard');
   expect((await api(page, 'PUT', '/api/ai/settings', {
-    order: ['groq', 'ollama', 'gemini', 'openrouter'],
+    order: ['groq', 'ollama', 'gemini', 'openrouter', 'claude'],
     providers: { ollama: { enabled: true, url: mockUrl, model: 'llava' }, groq: { enabled: true, api_key: 'gsk_e2e_FAKE_KEY_not_real_0000wxyz' } }
   })).status).toBe(200);
   try {

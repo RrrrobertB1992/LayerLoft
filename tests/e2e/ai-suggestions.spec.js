@@ -167,7 +167,7 @@ test('With two providers ready, each has its own button on a model page and in t
   await page.goto('/#/dashboard');
   // Groq is on with a made-up key and is never asked: only the buttons for Ollama are used.
   const on = await api(page, 'PUT', '/api/ai/settings', {
-    order: ['groq', 'ollama', 'gemini', 'openrouter'],
+    order: ['groq', 'ollama', 'gemini', 'openrouter', 'claude'],
     providers: { ollama: { enabled: true, url: mockUrl, model: 'llava' }, groq: { enabled: true, api_key: 'gsk_e2e_FAKE_KEY_not_real_0000wxyz' } }
   });
   expect(on.status).toBe(200);
