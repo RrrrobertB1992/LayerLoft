@@ -33,7 +33,7 @@ function cleanName(value, max) {
 router.get('/status', authenticate, (req, res) => {
   try {
     const s = aiSuggestions.readSettings();
-    res.json({ available: aiSuggestions.isAvailable(s), suggest_new_uploads: s.suggestNewUploads });
+    res.json({ available: aiSuggestions.isAvailable(s), suggest_new_uploads: s.suggestNewUploads, providers: aiSuggestions.readyProviders(s) });
   } catch (e) {
     res.status(500).json({ error: 'Failed to read the AI settings' });
   }
@@ -116,7 +116,7 @@ router.post('/suggest-draft', authenticate, requirePermission('upload'), heavyLi
     const name = String(body.name || '').slice(0, 200);
     const description = String(body.description || '').slice(0, 5000);
     if (!req.file && !name.trim() && !fileNames.length) return res.status(400).json({ error: 'Add a file or type a name first, so the AI has something to look at' });
-    res.json(await aiSuggestions.suggestDraft({ name, description, fileNames: fileNames.map(String), picture: req.file || null }));
+    res.json(await aiSuggestions.suggestDraft({ name, description, fileNames: fileNames.map(String), picture: req.file || null, provider: String(body.provider || '') || null }));
   } catch (e) {
     if (e.status && e.status < 600) return res.status(e.status).json({ error: e.message, failures: e.failures || [] });
     logger.error('AI', `Suggestions for a new model failed: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
@@ -140,7 +140,7 @@ router.post('/models/:id/suggestions', authenticate, async (req, res) => {
   try {
     const model = editableModel(req, res);
     if (!model) return;
-    res.json(await aiSuggestions.suggestForModel(model.id));
+    res.json(await aiSuggestions.suggestForModel(model.id, { provider: (req.body || {}).provider || null }));
   } catch (e) {
     if (e.status && e.status < 600) return res.status(e.status).json({ error: e.message, failures: e.failures || [] });
     logger.error('AI', `Tag suggestions failed: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);

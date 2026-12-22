@@ -297,6 +297,11 @@ async function modelsFor(patch = {}, { opts = {} } = {}) {
   return r.ok ? r : { ...r, reason: ai.redact(r.reason, [...savedKeys(saved), cfg.apiKey]) };
 }
 
+/** The providers that are turned on and have what they need (a key), for the buttons: [{ id, label }]. */
+function readyProviders(s = readSettings()) {
+  return s.providers.filter(p => p.enabled && (!ai.providerInfo(p.id).needsKey || p.apiKey)).map(p => ({ id: p.id, label: p.label }));
+}
+
 function isAvailable(s = readSettings()) {
   return s.providers.some(p => p.enabled);
 }
@@ -380,6 +385,7 @@ function suggestionView(modelId, s = readSettings()) {
   const row = storedRow(modelId);
   const view = {
     available: isAvailable(s),
+    providers: readyProviders(s),
     suggest_new_uploads: s.suggestNewUploads,
     status: row ? row.status : null,
     running: running.has(Number(modelId)),
@@ -416,11 +422,24 @@ function saveRow(modelId, { status, tags = [], category = null, description = nu
  * model page. Nothing is given to the model. Throws an AiError (with every
  * provider's reason) when none could answer.
  */
-async function suggestForModel(modelId, { auto = false, opts = {} } = {}) {
+/**
+ * The providers to ask: all that are turned on, in order, or only the one named (a button
+ * for one provider). A name that is not a provider is a 400; one that is turned off, a 409.
+ */
+function providersToAsk(s, only) {
+  if (only === undefined || only === null || only === '') return s.providers;
+  if (!ai.PROVIDER_IDS.includes(only)) throw badRequest(`Unknown AI provider: ${only}`);
+  const p = s.providers.find(x => x.id === only && x.enabled);
+  if (!p) { const e = new Error(`${ai.providerInfo(only).label} is not turned on`); e.status = 409; throw e; }
+  return [p];
+}
+
+async function suggestForModel(modelId, { auto = false, provider = null, opts = {} } = {}) {
   const id = Number(modelId);
   if (running.has(id)) return running.get(id);
   const job = (async () => {
     const s = readSettings();
+    const toAsk = providersToAsk(s, provider);
     const model = get('SELECT * FROM models WHERE id = ?', [id]);
     if (!model) { const e = new Error('Model not found'); e.status = 404; throw e; }
     const ctx = libraryContext(model);
@@ -434,7 +453,7 @@ async function suggestForModel(modelId, { auto = false, opts = {} } = {}) {
       image
     };
     try {
-      const r = await ai.suggestWith(s.providers, request, opts);
+      const r = await ai.suggestWith(toAsk, request, opts);
       const matched = ai.matchExisting({ tags: r.tags, category: r.category }, ctx);
       saveRow(id, { status: 'ready', tags: matched.tags.map(t => t.name), category: matched.category ? matched.category.name : null, description: wantDescription ? r.description : null, provider: r.label });
       if (r.failures.length) logger.info('AI', `Model ${id}: ${r.label} suggested tags after: ${ai.redact(ai.failureMessage(r.failures), savedKeys(s))}`);
@@ -467,8 +486,9 @@ const DRAFT_PICTURE_TYPES = {
  * Nothing is stored. A description is asked for only when none was typed. Returns
  * { name, description, tags: [{name, existing}], category, provider, used_picture }.
  */
-async function suggestDraft({ name = '', description = '', fileNames = [], picture = null, opts = {} } = {}) {
+async function suggestDraft({ name = '', description = '', fileNames = [], picture = null, provider = null, opts = {} } = {}) {
   const s = readSettings();
+  const toAsk = providersToAsk(s, provider);
   let image = null;
   if (picture && picture.buffer && picture.buffer.length) {
     const check = DRAFT_PICTURE_TYPES[picture.mimetype];
@@ -487,7 +507,7 @@ async function suggestDraft({ name = '', description = '', fileNames = [], pictu
     image
   };
   try {
-    const r = await ai.suggestWith(s.providers, request, opts);
+    const r = await ai.suggestWith(toAsk, request, opts);
     const matched = ai.matchExisting({ tags: r.tags, category: r.category }, ctx);
     return {
       name: r.name || null,
@@ -576,6 +596,7 @@ module.exports = {
   saveSettings,
   testSettings,
   previewPrompt,
+  readyProviders,
   modelsFor,
   keyHint,
   isAvailable,

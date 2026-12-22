@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.0 (December 21, 2026): A button for each AI provider
+
+- **Ask one AI provider on its own ([#208](https://github.com/RrrrobertB1992/LayerLoft/pull/208)):** when two or more providers are ready (turned on, with a key where one is needed), every place that makes AI suggestions has a button for each of them next to the usual one, which still tries them in order. This is on a model's page (**Suggest**), in **Suggest with AI** in the New Model window, and in the window for selected models (**Ask again with a single provider**). A provider that fails is not replaced by another one when it is asked on its own; the message says why.
+
 ### 4.11.0 (December 21, 2026): AI prompt settings
 
 - **Change what the AI is asked ([#207](https://github.com/RrrrobertB1992/LayerLoft/pull/207)):** **Settings > AI > What the AI is asked** has a box each for the tags, category, description and name wording, plus an "Anything else" box for your own instructions (a language, say). Each box starts with the built-in text and has a **Reset to default** button, and **Show the full question** shows exactly what would be sent. The answer format and your own tags and categories are always added by LayerLoft, so they cannot be broken. A box left at its default keeps getting the improved wording of new versions. Texts are limited to 1500 characters each.

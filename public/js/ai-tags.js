@@ -10,7 +10,7 @@ Object.assign(API, {
   getAiSettings() { return this.request('/api/ai/settings'); },
   saveAiSettings(data) { return this.request('/api/ai/settings', { method: 'PUT', body: JSON.stringify(data) }); },
   getAiSuggestions(modelId) { return this.request(`/api/ai/models/${modelId}/suggestions`); },
-  suggestTags(modelId) { return this.request(`/api/ai/models/${modelId}/suggestions`, { method: 'POST' }); },
+  suggestTags(modelId, provider) { return this.request(`/api/ai/models/${modelId}/suggestions`, { method: 'POST', ...(provider ? { body: JSON.stringify({ provider }) } : {}) }); },
   acceptAiSuggestion(modelId, data) { return this.request(`/api/ai/models/${modelId}/suggestions/accept`, { method: 'POST', body: JSON.stringify(data) }); },
   ignoreAiSuggestion(modelId, data) { return this.request(`/api/ai/models/${modelId}/suggestions/ignore`, { method: 'POST', body: JSON.stringify(data) }); },
   clearAiSuggestions(modelId) { return this.request(`/api/ai/models/${modelId}/suggestions`, { method: 'DELETE' }); },
@@ -90,6 +90,20 @@ Object.assign(UI, {
     return html;
   },
 
+  /**
+   * One button per provider that is ready, to ask only that one (the Suggest button tries them
+   * in order). Shown only when there are two or more. call is the code of a click, with
+   * PROVIDER in place of the provider's id, for example "App.suggestTags(5, 'PROVIDER')".
+   */
+  aiProviderButtons(call, disabled = false) {
+    const list = (App.aiStatus && App.aiStatus.providers) || [];
+    if (list.length < 2) return '';
+    return `<span class="ai-provider-buttons" style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap">
+        <span style="font-size:.72rem;color:var(--text-muted)">or ask only</span>
+        ${list.map(p => `<button type="button" class="btn btn-ghost btn-xs ai-ask-btn" data-provider="${this.esc(p.id)}" onclick="${this.esc(call.replace('PROVIDER', p.id))}" ${disabled ? 'disabled' : ''} title="Ask only ${this.esc(p.label)}">${this.esc(p.label)}</button>`).join('')}
+      </span>`;
+  },
+
   /** The model page's AI panel. */
   aiSuggestPanel(modelId, view) {
     const busy = view && (view.running || view.busy);
@@ -97,7 +111,10 @@ Object.assign(UI, {
       <div class="glass-panel" id="ai-suggest-panel" style="margin-bottom:24px">
         <div class="panel-header">
           <div class="panel-title">${this.aiIcon()}AI Suggestions</div>
-          <button type="button" class="btn btn-secondary btn-sm" id="ai-suggest-btn" onclick="App.suggestTags(${Number(modelId)})" ${busy ? 'disabled' : ''}>Suggest</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${this.aiProviderButtons(`App.suggestTags(${Number(modelId)}, 'PROVIDER')`, Boolean(busy))}
+            <button type="button" class="btn btn-secondary btn-sm" id="ai-suggest-btn" onclick="App.suggestTags(${Number(modelId)})" ${busy ? 'disabled' : ''}>Suggest</button>
+          </div>
         </div>
         <div class="panel-body" id="ai-suggest-body">${this.aiSuggestionsBody(modelId, view, 'page')}</div>
       </div>`;
@@ -106,7 +123,8 @@ Object.assign(UI, {
   /** The window for several selected models: one row per model. */
   aiBulkModal(models) {
     return `
-      <div id="ai-bulk-list" style="display:flex;flex-direction:column;gap:14px;max-height:60vh;overflow-y:auto">
+      ${this.aiProviderButtons("App.runBulkAiSuggest('PROVIDER')") ? `<div id="ai-bulk-providers" style="margin-bottom:10px;font-size:.8rem;color:var(--text-secondary)">Ask again with a single provider: ${this.aiProviderButtons("App.runBulkAiSuggest('PROVIDER')").replace('or ask only', '')}</div>` : ''}
+      <div id="ai-bulk-list" style=""display:flex;flex-direction:column;gap:14px;max-height:60vh;overflow-y:auto">
         ${models.map(m => `
           <div class="ai-bulk-row" id="ai-bulk-row-${Number(m.id)}" data-model-id="${Number(m.id)}" style="padding:10px 12px;border:1px solid var(--border);border-radius:8px">
             <div style="font-weight:600;margin-bottom:8px"><a href="#/models/${Number(m.id)}" onclick="App.closeModal()" style="color:var(--text-primary);text-decoration:none">${this.esc(m.name)}</a></div>
@@ -366,11 +384,13 @@ Object.assign(App, {
     const show = Boolean(status && status.available);
     box.style.display = show ? '' : 'none';
     if (!show) return;
+    const asks = document.getElementById('ai-draft-providers');
+    if (asks && !asks.querySelector('.ai-ask-btn') !== !((status.providers || []).length > 1)) asks.innerHTML = UI.aiProviderButtons("App.suggestDraft('PROVIDER')");
     const files = this.pendingFiles || [];
     const metas = files.map(f => this.pendingMeta.get(f)).filter(Boolean);
     const loading = metas.some(m => m.state === 'loading');
     const btn = document.getElementById('ai-draft-btn');
-    if (btn && !btn.dataset.busy) btn.disabled = loading;
+    if (btn && !btn.dataset.busy) { btn.disabled = loading; box.querySelectorAll('.ai-ask-btn').forEach(b => { b.disabled = loading; }); }
     const note = document.getElementById('ai-draft-status');
     if (!note || note.dataset.keep) return;
     const pic = this.draftPicture();
@@ -389,7 +409,7 @@ Object.assign(App, {
     this.updateDraftBox();
   },
 
-  async suggestDraft() {
+  async suggestDraft(provider) {
     const form = document.getElementById('model-form');
     const btn = document.getElementById('ai-draft-btn');
     const note = document.getElementById('ai-draft-status');
@@ -403,7 +423,9 @@ Object.assign(App, {
     fd.append('name', name);
     fd.append('description', description);
     fd.append('file_names', JSON.stringify(fileNames));
+    if (provider) fd.append('provider', provider);
     btn.disabled = true;
+    document.querySelectorAll('#ai-draft-box .ai-ask-btn').forEach(b => { b.disabled = true; });
     btn.dataset.busy = '1';
     note.dataset.keep = '1';
     note.style.color = 'var(--text-muted)';
@@ -419,6 +441,7 @@ Object.assign(App, {
     } finally {
       delete btn.dataset.busy;
       btn.disabled = false;
+      document.querySelectorAll('#ai-draft-box .ai-ask-btn').forEach(b => { b.disabled = false; });
     }
   },
 
@@ -549,7 +572,7 @@ Object.assign(App, {
     const again = document.getElementById('ai-suggest-slot');
     if (!again || Number(again.dataset.modelId) !== Number(modelId)) return;
     if (view && this.currentUser) {
-      this.aiStatus = { available: Boolean(view.available), suggest_new_uploads: Boolean(view.suggest_new_uploads) };
+      this.aiStatus = { available: Boolean(view.available), suggest_new_uploads: Boolean(view.suggest_new_uploads), providers: view.providers || [] };
       this.aiStatusUserId = this.currentUser.id;
     }
     if (!view || !view.available) { again.innerHTML = ''; return; }
@@ -565,16 +588,17 @@ Object.assign(App, {
 
   aiBusyModelId: null,
 
-  async suggestTags(modelId) {
+  async suggestTags(modelId, provider) {
     const body = document.getElementById('ai-suggest-body');
     const btn = document.getElementById('ai-suggest-btn');
     if (btn) btn.disabled = true;
+    document.querySelectorAll('#ai-suggest-panel .ai-ask-btn').forEach(b => { b.disabled = true; });
     if (body) body.innerHTML = UI.aiSuggestionsBody(modelId, { busy: true });
     this.aiBusyModelId = Number(modelId);
     clearTimeout(this.aiPollTimer);
     let view;
     try {
-      view = await API.suggestTags(modelId);
+      view = await API.suggestTags(modelId, provider);
       const count = (view.tags || []).length + (view.category ? 1 : 0) + (view.description ? 1 : 0);
       this.toast(count ? `${UI.countOf(count, 'suggestion')} ready` : 'No new suggestions');
     } catch (e) {
@@ -660,12 +684,31 @@ Object.assign(App, {
       return { id, name: nameEl ? nameEl.textContent.trim() : `Model #${id}` };
     });
     this.openModal(`Suggest Tags for ${models.length} Model${models.length === 1 ? '' : 's'}`, UI.aiBulkModal(models), 'modal-lg');
+    this.bulkAiModels = models;
+    await this.runBulkAiSuggest(null);
+  },
+
+  /** Asks for every model in the window, one after another: the providers in order, or only the one named. */
+  async runBulkAiSuggest(provider) {
+    const models = this.bulkAiModels || [];
+    const buttons = () => document.querySelectorAll('#ai-bulk-providers .ai-ask-btn');
+    if (this.bulkAiRunning) return;
+    this.bulkAiRunning = true;
+    buttons().forEach(b => { b.disabled = true; });
+    try { await this.runBulkAiRows(models, provider); } finally {
+      this.bulkAiRunning = false;
+      buttons().forEach(b => { b.disabled = false; });
+    }
+  },
+
+  async runBulkAiRows(models, provider) {
     for (const m of models) {
       const row = document.querySelector(`#ai-bulk-row-${m.id} .ai-bulk-body`);
       if (!row) return; // the window was closed
+      row.innerHTML = UI.aiSuggestionsBody(m.id, { busy: true }, 'bulk');
       let view;
       try {
-        view = await API.suggestTags(m.id);
+        view = await API.suggestTags(m.id, provider);
       } catch (e) {
         view = { tags: [], category: null, error: e.message || 'Could not get tag suggestions' };
       }

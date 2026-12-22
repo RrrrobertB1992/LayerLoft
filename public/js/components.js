@@ -1288,6 +1288,7 @@ const UI = {
           <div id="ai-draft-box" style="display:none;margin-top:10px">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <button type="button" class="btn btn-secondary btn-sm" id="ai-draft-btn" onclick="App.suggestDraft()">${this.aiIcon(14)}Suggest with AI</button>
+              <span id="ai-draft-providers">${this.aiProviderButtons("App.suggestDraft('PROVIDER')")}</span>
               <span id="ai-draft-status" style="font-size:.78rem;color:var(--text-muted)"></span>
             </div>
           </div>
