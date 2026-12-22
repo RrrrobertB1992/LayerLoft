@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.4 (December 22, 2026): Remove the one-time release workflow
+
+- **The temporary backfill workflow is removed ([#213](https://github.com/RrrrobertB1992/LayerLoft/pull/213)):** it did its job, publishing the missing releases from 4.2.14 up to 4.11.0 (earlier ones, 3.0.2 to 4.1.1, were left out because GitHub refused to publish them). The Release workflow, which makes a release when a minor or major version lands, stays. Nothing in LayerLoft itself changes.
+
 ### 4.12.3 (December 22, 2026): A one-time workflow publishes the missing releases
 
 - **The missing GitHub releases are published once ([#212](https://github.com/RrrrobertB1992/LayerLoft/pull/212)):** a temporary workflow makes the release for the last version of each minor series that has none yet (4.11.0, 4.10.3, 4.8.4, 4.6.18, 4.5.5, 4.4.9, 4.2.14, 4.1.1, 4.0.1, 3.11.1, 3.10.3, 3.2.0 and 3.0.2), each tagged where its CHANGELOG entry was added and with the notes of its whole series. It runs by itself when merged, leaves existing releases alone, and is deleted afterwards. Nothing in LayerLoft itself changes.
