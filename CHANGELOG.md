@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.2 (December 22, 2026): Releases are published automatically
+
+- **GitHub releases are made for you ([#211](https://github.com/RrrrobertB1992/LayerLoft/pull/211)):** when a minor or major version lands on `main` (say 4.13.0), a workflow publishes a release for the last version before it (4.12.1). Its notes are the CHANGELOG entries of that whole minor series (4.12.0 and 4.12.1), with a link to the full changelog, and it also starts the Docker image for that tag. A patch version makes no release. A release that already exists is left alone, and the workflow can be run by hand with a version to make an older release (no Docker image is built for those). Nothing in LayerLoft itself changes.
+
 ### 4.12.1 (December 22, 2026): Claude as a paid AI provider
 
 - **Claude, a paid provider, and a Free and a Paid group ([#210](https://github.com/RrrrobertB1992/LayerLoft/pull/210)):** Settings > AI now has a **Free** group (Ollama, Gemini, Groq, OpenRouter) and a **Paid** group with **Claude**, which uses an Anthropic API key (a Claude.ai plan does not include the API) and is charged to that account per suggestion. It is off until turned on, its row says it is paid and links to the Anthropic Console and pricing, and a message says when the account has no credit left. Free providers are always tried before paid ones, so a paid one is only used when they fail or when you ask it with its own button; providers are dragged or moved within their own group. Other providers are listed in issue [#209](https://github.com/RrrrobertB1992/LayerLoft/issues/209).

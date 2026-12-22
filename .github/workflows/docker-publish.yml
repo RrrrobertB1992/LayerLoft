@@ -4,6 +4,9 @@ on:
   push:
     branches: [ "beta" ]
     tags: [ "v*" ]
+  # Started by the Release workflow for the tag it just made: a tag pushed with the
+  # workflow's own token does not start other workflows by itself.
+  workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
