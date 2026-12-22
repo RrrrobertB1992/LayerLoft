@@ -1,0 +1,88 @@
+name: Release
+
+# When a minor or major version lands on main (4.13.0, 5.0.0), publish a release for the
+# last version before it (4.12.1): it closes the series of the minor version that is over.
+# The notes are that series' CHANGELOG.md entries and a link to the full changelog.
+# Run by hand with a version to make a release for an older one (it is tagged where that
+# version was made, and no Docker image is built for it).
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - package.json
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to make a release for, for example 4.11.0'
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  release:
+    name: Publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Work out which version to release
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          version=""
+          sha=""
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if ! printf '%s' "$INPUT_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::The version must look like 4.11.0"; exit 1
+            fi
+            version="$INPUT_VERSION"
+            # The commit that first had this version in package.json.
+            sha=$(git log --format=%H -S"\"version\": \"$version\"" --reverse -- package.json | head -n 1)
+            if [ -z "$sha" ]; then echo "::error::No commit has version $version"; exit 1; fi
+          elif ! printf '%s' "$BEFORE" | grep -Eq '^0+$'; then
+            before_version=$(git show "$BEFORE:package.json" | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+            after_version=$(node -p "require('./package.json').version")
+            version=$(node scripts/release.js plan "$before_version" "$after_version")
+            sha="$BEFORE"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ -z "$version" ]; then echo "No release to make for this push."; else echo "Release $version at $sha"; fi
+
+      - name: Publish the release
+        if: steps.plan.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          SHA: ${{ steps.plan.outputs.sha }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists, so nothing is changed."
+            exit 0
+          fi
+          node scripts/release.js notes "$VERSION" "$REPO" > "$RUNNER_TEMP/notes.md"
+          latest=""
+          if [ "$EVENT" = "workflow_dispatch" ]; then latest="--latest=false"; fi
+          gh release create "v$VERSION" --target "$SHA" --title "LayerLoft $VERSION" --notes-file "$RUNNER_TEMP/notes.md" $latest
+          # A Docker image for the new tag, for a release made by a push (the tag's own
+          # workflow file must be able to be started by hand, which older ones cannot).
+          if [ "$EVENT" = "push" ]; then
+            gh workflow run docker-publish.yml --ref "v$VERSION" || echo "::warning::The Docker image for v$VERSION was not started. Run the Docker Build and Publish workflow on that tag by hand."
+          fi

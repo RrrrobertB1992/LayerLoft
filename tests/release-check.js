@@ -975,6 +975,30 @@ async function runStaticAndUiChecks() {
     App.publicConfig = savedConfig;
   });
 
+  await check('Releases: a minor or major version publishes the last version before it, with the notes of its whole series and a link to the full changelog', () => {
+    const { planRelease, releaseNotes } = require(path.join(ROOT_DIR, 'scripts', 'release.js'));
+    assert(planRelease('4.12.1', '4.13.0') === '4.12.1' && planRelease('4.12.5', '5.0.0') === '4.12.5', 'A minor or major version releases the version before it');
+    assert(planRelease('4.12.1', '4.12.2') === null && planRelease('4.12.0', '4.12.1') === null, 'A patch version releases nothing');
+    assert(planRelease('4.13.0', '4.13.0') === null && planRelease('4.13.0', '4.12.9') === null && planRelease('', '4.13.0') === null && planRelease('x', '4.13.0') === null, 'No change, a lower version or a missing one releases nothing');
+    const log = [
+      '# Changelog', '', '## LayerLoft', '',
+      '### 4.12.1 (December 22, 2026): Third', '', '- Patch ([#3](x)).', '',
+      '### 4.12.0 (December 21, 2026): Second', '', '- Minor ([#2](x)).', '',
+      '### 4.11.0 (December 20, 2026): First', '', '- Older ([#1](x)).', '',
+      '## GyroidVault', '', '### 4.12.1 (old): not ours', '', '- nope'
+    ].join('\n');
+    const notes = releaseNotes(log, '4.12.1', 'owner/repo');
+    assert(notes.indexOf('4.12.1') < notes.indexOf('4.12.0') && notes.includes('Patch') && notes.includes('Minor'), 'The notes hold the whole series, newest first');
+    assert(!notes.includes('Older') && !notes.includes('not ours'), 'Older series and other sections are left out');
+    assert(notes.includes('https://github.com/owner/repo/blob/main/CHANGELOG.md'), 'The notes link to the full changelog');
+    assert(!releaseNotes(log, '4.12.0', 'o/r').includes('Patch'), 'A release for an earlier version leaves out later ones');
+    let err = null;
+    try { releaseNotes(log, '4.9.0', 'o/r'); } catch (e) { err = e; }
+    assert(err && /no entry for 4.9.0/.test(err.message), 'A version with no entry is an error');
+    const current = require(path.join(ROOT_DIR, 'package.json')).version;
+    assert(releaseNotes(fs.readFileSync(path.join(ROOT_DIR, 'CHANGELOG.md'), 'utf8'), current).includes(`### ${current} (`), 'The real changelog gives notes for the current version');
+  });
+
   await check('Version numbers: npm run version:bump works out the next version from the base branch and updates the changelog', () => {
     const v = require(path.join(ROOT_DIR, 'scripts', 'version.js'));
     assert(v.bumpVersion('2.5.0', 'major') === '3.0.0', 'major bump');

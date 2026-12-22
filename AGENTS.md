@@ -73,6 +73,8 @@ A PR that does several kinds of change takes the highest one: one new feature pl
 
 A version that has been released, meaning merged into `main`, never changes. Any later fix, even to the PR that introduced it, gets a new version. LayerLoft doesn't use pre-release versions (`-alpha.1`) or build metadata (`+build.5`); if it ever does, follow SemVer's rules for them (items 9 to 11 of the spec).
 
+**GitHub releases are made by `.github/workflows/release.yml`, not by hand.** When a minor or major version lands on `main` (4.13.0), it publishes a release for the last version before it (4.12.1), with the CHANGELOG entries of that whole minor series and a link to the full changelog. A patch version makes no release. The owner can still publish one by hand (the workflow leaves an existing release alone), and can run the workflow with a version to make an older one. Keep every CHANGELOG heading in the form `### X.Y.Z (Month D, YYYY): Title`, because the notes are cut from them (`scripts/release.js`).
+
 How to raise it:
 
 1. Run `npm run version:bump -- <patch|minor|major> "Short title"`. It reads the version on `origin/main` (fetch first), raises it, and updates `package.json`, `package-lock.json` and the top of the LayerLoft section in `CHANGELOG.md`. For a PR based on another PR's branch, add `--from origin/<that-branch>`.
