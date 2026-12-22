@@ -219,6 +219,10 @@ function keyRefusedReason(status, bodyText) {
   } catch (e) { message = ''; }
   message = String(message).replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!message && status === 403) return 'the service turned the request away (HTTP 403, not a message about the key)';
+  // Groq answers a VPN or a blocked address with a 403 that talks about the network.
+  if (status === 403 && /network|vpn|proxy|blocked|country|region|location/i.test(message)) {
+    return `the service blocked this network (HTTP 403: ${message}), which is not about your key. Try without a VPN or proxy, or from another network`;
+  }
   return `the API key was refused (HTTP ${status}${message ? `: ${message}` : ''})`;
 }
 
@@ -304,7 +308,8 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
     const content = [];
     if (image) content.push({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.base64 } });
     content.push({ type: 'text', text: prompt });
-    const r = await postJson(`${endpoints.claude}/messages`, CLAUDE_HEADERS(cfg.apiKey), { model: cfg.model, max_tokens: 900, temperature: 0.2, messages: [{ role: 'user', content }] }, signal);
+    // No temperature: the current Claude models refuse it ("temperature is deprecated for this model").
+    const r = await postJson(`${endpoints.claude}/messages`, CLAUDE_HEADERS(cfg.apiKey), { model: cfg.model, max_tokens: 900, messages: [{ role: 'user', content }] }, signal);
     if (!r.ok) return { status: r.status, text: r.text };
     const j = JSON.parse(r.text);
     const text = Array.isArray(j && j.content) ? j.content.filter(c => c && c.type === 'text').map(c => c.text || '').join('') : '';
