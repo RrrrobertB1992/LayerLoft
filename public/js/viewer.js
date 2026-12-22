@@ -216,6 +216,21 @@ const Viewer = {
 
   // Only the colors of a .mtl are used: picture maps (map_Kd, bump, ...) point to
   // image files by name, which a ZIP or the store can't serve by that name.
+  /**
+   * Gives a mesh normals it can be lit with. A file's own normals are kept, but some exporters
+   * write an STL with every normal zero (or none at all) and the mesh then draws black or flat.
+   */
+  ensureNormals(geometry) {
+    const n = geometry.attributes && geometry.attributes.normal;
+    let usable = Boolean(n && n.count > 0);
+    if (usable) {
+      usable = false;
+      for (let i = 0; i < n.array.length; i++) { if (n.array[i] !== 0) { usable = true; break; } }
+    }
+    if (!usable) geometry.computeVertexNormals();
+    return !usable;
+  },
+
   stripMtlTextures(text) {
     return String(text).split(/\r?\n/).filter(l => !/^\s*(map_\S*|bump|disp|decal|refl|norm)(\s|$)/i.test(l)).join('\n');
   },
@@ -1762,7 +1777,7 @@ const Viewer = {
           scene.add(object);
         } else {
           const geometry = object;
-          if (!geometry.attributes.normal || geometry.attributes.normal.count === 0) geometry.computeVertexNormals();
+          Viewer.ensureNormals(geometry);
           geometry.center();
           
           const material = new THREE.MeshPhongMaterial({ color: 0x00ccee, specular: 0x333333, shininess: 35 });

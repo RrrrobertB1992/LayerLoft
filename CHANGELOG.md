@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.7 (December 22, 2026): STL files with zero normals are lit in the grid
+
+- **STL files with zero normals no longer draw black in the model grid ([#216](https://github.com/RrrrobertB1992/LayerLoft/pull/216)):** some exporters write every normal of an STL as 0 0 0. The model grid pictures (and the pictures in the New Model dialog) kept those, so the model came out black or flat. The normals are now worked out from the triangles when the file's are all zero; normals that are in the file are kept. The model page already did this.
+
 ### 4.12.6 (December 22, 2026): The AI description no longer lists colours
 
 - **AI descriptions leave out colours ([#215](https://github.com/RrrrobertB1992/LayerLoft/pull/215)):** the built-in wording asked for colours among the details, so the second sentence was often only the colours of the model (a facehugger egg was "dark brown with a red inside"), which the picture already shows and which some models do not have. The second sentence is now about what makes the model recognisable (shape, parts, clothing, markings, pose, expression, or what it is from), and colours and materials are left out. A description box you have edited under Settings > AI keeps your wording; press **Reset to default** to get the new one.
