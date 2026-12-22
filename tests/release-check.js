@@ -7154,6 +7154,7 @@ async function runAiTests() {
       return { status: 401, json: { error: { message: `Invalid API Key ${body && body.model} gsk_SECRET_GROQ_KEY_123` } } };
     }
     if (url === '/claude/messages') {
+      if (body && 'temperature' in body) return { status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: '`temperature` is deprecated for this model.' } } };
       if (headers['x-api-key'] === 'sk-ant-NO_CREDIT_KEY') return { status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } } };
       if (headers['x-api-key'] !== 'sk-ant-GOOD_KEY_1234') return { status: 401, json: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } };
       return claudeAnswer({ tags: ['claude tag', 'second'], category: 'Props' });
@@ -7223,6 +7224,15 @@ async function runAiTests() {
         const t = await ai.tryProvider({ id: 'groq', model: 'm', apiKey: 'gsk_x1234' }, { prompt: 'hi' }, { endpoints: { ...endpoints, groq: `http://127.0.0.1:${bot.address().port}` } });
         assert(!t.ok && /turned the request away/.test(t.reason), `The test should say the same: ${JSON.stringify(t)}`);
         assert(seen.length === 2 && seen.every(ua => /^LayerLoft\/\d+\.\d+\.\d+ /.test(ua || '')), `Every request should name LayerLoft: ${JSON.stringify(seen)}`);
+        // A JSON 403 about the network (a VPN, say) is not a wrong key either; a 401 still is.
+        for (const [status, message, re] of [[403, 'Access denied. Please check your network settings.', /blocked this network \(HTTP 403: Access denied\. Please check your network settings\.\).*not about your key.*VPN/], [403, 'Permission denied for this key', /the API key was refused \(HTTP 403: Permission denied for this key\)/], [401, 'Invalid API Key', /the API key was refused \(HTTP 401/]]) {
+          const net = require('http').createServer((req, res) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message } })); });
+          await new Promise(r => net.listen(0, '127.0.0.1', r));
+          try {
+            const n = await ai.listModels({ id: 'groq', apiKey: 'gsk_x1234' }, { endpoints: { ...endpoints, groq: `http://127.0.0.1:${net.address().port}` } });
+            assert(!n.ok && re.test(n.reason), `Unexpected reason for ${status} "${message}": ${JSON.stringify(n)}`);
+          } finally { net.close(); }
+        }
       } finally { bot.close(); }
     });
 
@@ -7303,6 +7313,7 @@ async function runAiTests() {
       assert(r.provider === 'claude' && r.tags.join('|') === 'claude tag|second' && r.category === 'Props', `Expected Claude's answer, got ${JSON.stringify(r)}`);
       const sent = mock.requests.find(q => q.url === '/claude/messages');
       assert(sent.headers['x-api-key'] === 'sk-ant-GOOD_KEY_1234' && sent.headers['anthropic-version'] === '2023-06-01' && !sent.headers.authorization, 'Claude gets its key and the API version in its own headers');
+      assert(!('temperature' in sent.body) && !('top_p' in sent.body), 'The current Claude models refuse a temperature, so none is sent');
       assert(sent.body.model === 'claude-haiku-5-5' && sent.body.messages[0].content[0].type === 'image' && sent.body.messages[0].content[0].source.media_type === 'image/png' && sent.body.messages[0].content[1].type === 'text', 'Claude gets the picture first, then the question');
       for (const [key, re] of [['sk-ant-BAD_KEY', /the API key was refused \(HTTP 401: invalid x-api-key\)/], ['sk-ant-NO_CREDIT_KEY', /no credit left/]]) {
         let err = null;

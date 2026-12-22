@@ -4,6 +4,11 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.5 (December 22, 2026): Claude works with the current models, and a blocked network is not called a wrong key
+
+- **Claude no longer fails with "temperature is deprecated" ([#214](https://github.com/RrrrobertB1992/LayerLoft/pull/214)):** the current Claude models refuse a temperature setting, so LayerLoft no longer sends one to Claude (the other providers are unchanged). This made every Claude request fail with HTTP 400.
+- **A blocked network is no longer called a wrong key ([#214](https://github.com/RrrrobertB1992/LayerLoft/pull/214)):** when a provider answers 403 with a message about the network (Groq does this for a VPN, for example), the message now says the service blocked the network, that it is not about your key, and to try without a VPN or from another network. A 401, or a 403 that is about the key, still says the key was refused.
+
 ### 4.12.4 (December 22, 2026): Remove the one-time release workflow
 
 - **The temporary backfill workflow is removed ([#213](https://github.com/RrrrobertB1992/LayerLoft/pull/213)):** it did its job, publishing the missing releases from 4.2.14 up to 4.11.0 (earlier ones, 3.0.2 to 4.1.1, were left out because GitHub refused to publish them). The Release workflow, which makes a release when a minor or major version lands, stays. Nothing in LayerLoft itself changes.
