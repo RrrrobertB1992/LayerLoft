@@ -7123,7 +7123,7 @@ async function runAiTests() {
     // Descriptions (issue: AI descriptions): asked for only when wanted, and cleaned like tags.
     assert(!ai.buildPrompt({ name: 'A', hasPicture: true }).includes('"description"'), 'A model that has a description is not asked for one');
     const askDesc = ai.buildPrompt({ name: 'A', hasPicture: true, wantDescription: true });
-    assert(askDesc.includes('"description"') && askDesc.includes('do not invent') && askDesc.includes('distinctive visible details') && askDesc.includes('not generic'), 'The prompt should ask for a specific description, rule out generic filler, and say not to invent facts');
+    assert(askDesc.includes('"description"') && askDesc.includes('do not invent') && askDesc.includes('what makes it recognisable') && askDesc.includes('Do not mention colours') && !askDesc.includes('(colours,') && askDesc.includes('not generic'), 'The prompt should ask for a specific description, rule out generic filler, and say not to invent facts');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"A **grey** cat, curled up.\\n\\nGood for shelves."}').description === 'A grey cat, curled up. Good for shelves.', 'Markdown and line breaks are taken out of a description');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"<script>x</script>"}').description === null, 'A description with markup is left out');
     assert(ai.parseAnswer('{"tags":["cat"]}').description === null, 'No description in the answer');

@@ -80,7 +80,7 @@ const MAX_PROMPT_PART = 1500;
 const PROMPT_DEFAULTS = {
   tags: `Suggest 3 to ${MAX_TAGS} short tags (one to three words each). Start with the subject, kept general ("cat", not "calico cat"; "dragon", "phone stand"), then what kind of print it is or what it is for ("figurine", "desk organizer", "cosplay"). Skip vague tags such as "toy", "model", "3d print" or "multicolor" unless nothing fits better.`,
   category: 'Also pick one category.',
-  description: 'Also write two plain sentences: what the model is, then its most distinctive visible details (colours, clothing, markings, pose, expression, parts). Be specific to this model, not generic ("a great display piece"), and say nothing about uses unless the name or description does. Describe only what the picture, name and description show: do not invent a size, material, print settings or designer. No markdown, title or list.',
+  description: 'Also write two plain sentences: what the model is, then what makes it recognisable (its shape, parts, clothing, markings, pose, expression, or what it is from). Do not mention colours or materials: the picture shows them and many models have none. Be specific to this model, not generic ("a great display piece"), and say nothing about uses unless the name or description does. Describe only what the picture, name and description show: do not invent a size, material, print settings or designer. No markdown, title or list.',
   name: 'Also suggest a short name (two to five words, like a model on a 3D printing site). Keep the current name only if it is already specific; the file names may hint at it.',
   extra: ''
 };
