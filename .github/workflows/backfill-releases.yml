@@ -1,0 +1,58 @@
+name: Backfill releases (temporary)
+
+# One-time: publishes the releases that are missing for the last version of each minor
+# series up to 4.11 (4.11.0, 4.10.3, 4.8.4 and so on), each tagged at the commit where its
+# CHANGELOG.md entry was added, marked not-latest, and with no Docker image. It runs by
+# itself when this file is merged, and can be run by hand. A release that exists is left
+# alone, so running it again is safe. Delete this file once the releases are there.
+# (3.1.1 to 3.9.0 have no commit of their own: they were written into CHANGELOG.md in one
+# later commit, so they are left out.)
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - .github/workflows/backfill-releases.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backfill:
+    name: Publish the missing releases
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Publish the releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          failed=0
+          for version in 3.0.2 3.2.0 3.10.3 3.11.1 4.0.1 4.1.1 4.2.14 4.4.9 4.5.5 4.6.18 4.8.4 4.10.3 4.11.0; do
+            if gh release view "v$version" >/dev/null 2>&1; then
+              echo "v$version: already released, skipped."
+              continue
+            fi
+            sha=$(git log --format=%H -S"### $version (" --reverse -- CHANGELOG.md | head -n 1)
+            if [ -z "$sha" ]; then echo "::error::v$version: no commit found"; failed=1; continue; fi
+            if ! node scripts/release.js notes "$version" "$REPO" > "$RUNNER_TEMP/notes-$version.md"; then
+              echo "::error::v$version: the notes could not be made"; failed=1; continue
+            fi
+            if gh release create "v$version" --target "$sha" --title "LayerLoft $version" --notes-file "$RUNNER_TEMP/notes-$version.md" --latest=false; then
+              echo "v$version: published at ${sha:0:7}."
+            else
+              echo "::error::v$version: could not be published"; failed=1
+            fi
+          done
+          exit $failed
