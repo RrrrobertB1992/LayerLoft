@@ -12,6 +12,7 @@
 
 LayerLoft now keeps every model in its own store and sorts it for you, instead of scanning a library folder the way GyroidVault did.
 
+- 💳 **Claude as a paid AI provider:** **Settings > AI** now has a **Free** and a **Paid** group, and Claude is the first paid provider (charged to your Anthropic account, off until you add a key).
 - 🔘 **A button for each AI provider:** with two or more providers ready, **Suggest**, **Suggest with AI** and the window for selected models also have a button for each provider, to ask just that one (for example the faster one, or the one that recognises more).
 - 🎛️ **Change what the AI is asked:** **Settings > AI > What the AI is asked** lets an admin reword how tags, category, description and name are requested, add their own instructions, reset any box to its default, and preview the full question.
 - 🖼️ **A better New Model dialog:** the files come first, each with a small picture, and **Suggest with AI** looks at one picture and fills in the description, tags and category, and offers a name. Nothing is saved until you press Create.
@@ -354,7 +355,7 @@ The built-in rules are a generic starting point for common 3D-print categories (
 
 ### AI tag suggestions
 
-LayerLoft can ask an AI that looks at pictures for tags and a category for a model. It is off until an admin turns a provider on, and only free providers are offered: **Ollama** on your own computer (nothing leaves it), or the free tiers of **Google Gemini**, **Groq** and **OpenRouter** (OpenRouter's free models only, whose names end in `:free`). The server makes the calls, so API keys never reach the browser.
+LayerLoft can ask an AI that looks at pictures for tags and a category for a model. It is off until an admin turns a provider on, and the providers are in two groups in **Settings > AI**. **Free** (no payment method): **Ollama** on your own computer (nothing leaves it), or the free tiers of **Google Gemini**, **Groq** and **OpenRouter** (OpenRouter's free models only, whose names end in `:free`). **Paid**: **Claude**, charged to your Anthropic account for every suggestion. The server makes the calls, so API keys never reach the browser.
 
 - **Suggest tags** on a model's page sends the model's picture, name and description to the first provider that is turned on. If it fails (not running, no answer, daily limit reached, bad key), the next one is tried. When none works, one message says why each failed.
 - With two or more providers ready, a button for each one sits next to **Suggest** (and **Suggest with AI**, and in the window for selected models) to ask only that provider. If it fails, nothing else is tried.
@@ -366,11 +367,12 @@ LayerLoft can ask an AI that looks at pictures for tags and a category for a mod
 
 - **Settings > AI > What the AI is asked** shows the wording used for tags, category, description and name in boxes an admin can edit (each has **Reset to default**), plus an **Anything else** box for extra instructions such as a language. **Show the full question** previews what is sent. The answer format and your tag and category lists are always added by LayerLoft. Whatever is written there is sent to the provider with every question.
 
-Setting up a provider (all free, none needs a payment method):
+Setting up a provider (the free ones need no payment method):
 
 - **Ollama**: install it from [ollama.com](https://ollama.com) on the computer that runs LayerLoft (or one it can reach), then get a model that can look at pictures, for example `ollama pull llava` or `ollama pull qwen2.5vl`. The address is usually `http://localhost:11434`.
 - **Google Gemini**: get a free API key in [Google AI Studio](https://aistudio.google.com/apikey). Use a key from a project without billing: a key from a Google Cloud project with billing turned on can be charged.
 - **Groq**: get a free API key at [console.groq.com](https://console.groq.com/keys).
+- **Claude (paid)**: create an API key in the [Anthropic Console](https://console.anthropic.com/settings/keys) and add credit; each suggestion is charged to that account (see [Anthropic's pricing](https://www.anthropic.com/pricing), and set a spending limit there). A Claude.ai plan such as Pro does not include the API. It is off until you turn it on and add a key, and free providers are always tried before paid ones, so it is only used when they fail, or when you ask it with its own button.
 - **OpenRouter**: get a free API key at [openrouter.ai](https://openrouter.ai/settings/keys). Only free models, whose names end in `:free`, can be used.
 
 ### Folders view

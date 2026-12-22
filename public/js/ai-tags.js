@@ -153,13 +153,26 @@ Object.assign(UI, {
         <div id="ai-training-note" style="padding:10px 14px;border:1px solid var(--border);border-left:3px solid var(--accent-cyan);border-radius:8px;font-size:.85rem;color:var(--text-secondary);line-height:1.5">
           <strong style="color:var(--text-primary)">What is sent, and where.</strong> To suggest tags, LayerLoft sends a model's picture, name and description to the AI provider.
           Free online providers (Gemini, Groq, OpenRouter) may use what is sent to them to train their AI models.
+          Paid providers (Claude) have their own terms for what they keep: check them on the provider's site.
           Ollama runs on your own computer and keeps everything on it. Nothing is sent anywhere until you turn a provider on.
         </div>
         <div>
           <div style="font-weight:600;margin-bottom:4px">Providers</div>
-          <div style="font-size:.85rem;color:var(--text-secondary);margin-bottom:10px">Providers that are turned on are tried from the top down: when one fails, the next one is asked. Drag a provider by its handle, or use the arrows, to change the order. Every provider here is free; none needs a payment method.</div>
-          <div id="ai-provider-list" style="display:flex;flex-direction:column;gap:10px">
-            ${(settings.providers || []).map((p, i) => this.aiProviderRow(p, i)).join('')}
+          <div style="font-size:.85rem;color:var(--text-secondary);margin-bottom:10px">Providers that are turned on are tried from the top down: when one fails, the next one is asked. Drag a provider by its handle, or use the arrows, to change the order. Free providers are tried before paid ones, and you can drag within each group.</div>
+          <div id="ai-provider-list" style="display:flex;flex-direction:column;gap:16px">
+            ${(() => {
+              const all = settings.providers || [];
+              const groups = [
+                ['free', 'Free', 'No payment method needed. Online ones have daily limits.', all.filter(p => !p.paid)],
+                ['paid', 'Paid', 'Charged to your account with the provider, for every suggestion. Off until you turn one on and add a key.', all.filter(p => p.paid)]
+              ].filter(g => g[3].length);
+              let n = 0;
+              return groups.map(([key, title, note, list]) => `
+                <div class="ai-provider-group" data-group="${key}">
+                  <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px"><strong>${title}</strong><span style="font-size:.78rem;color:var(--text-muted)">${note}</span></div>
+                  <div class="ai-provider-group-rows" style="display:flex;flex-direction:column;gap:10px">${list.map(p => this.aiProviderRow(p, n++)).join('')}</div>
+                </div>`).join('');
+            })()}
           </div>
         </div>
         ${this.aiPromptSection(settings)}
@@ -222,6 +235,8 @@ Object.assign(UI, {
     switch (id) {
       case 'ollama':
         return `Runs on your own computer, so nothing leaves it. Install it from ${link('https://ollama.com', 'ollama.com')}, then get a model that can look at pictures, for example <code>ollama pull llava</code> or <code>ollama pull qwen2.5vl</code>.`;
+      case 'claude':
+        return `<strong>Paid.</strong> Every suggestion is charged to your Anthropic account, a small amount each, so set a spending limit there. A Claude.ai plan (Pro, Max) does not include the API. Create an API key in the ${link('https://console.anthropic.com/settings/keys', 'Anthropic Console')} and add credit; the prices are on ${link('https://www.anthropic.com/pricing', 'Anthropic\'s pricing page')}.`;
       case 'gemini':
         return `Get a free API key in ${link('https://aistudio.google.com/apikey', 'Google AI Studio')}. Use a key from a project without billing: a key from a Google Cloud project with billing turned on can be charged.`;
       case 'groq':
@@ -283,7 +298,7 @@ Object.assign(UI, {
           <span class="ai-drag-handle" draggable="true" title="Drag to change the order" aria-hidden="true" style="cursor:grab;user-select:none;color:var(--text-muted);font-size:1.1rem;line-height:1;padding:2px 4px">⋮⋮</span>
           <span class="ai-provider-pos" style="font-size:.75rem;color:var(--text-muted);min-width:1.2em">${index + 1}.</span>
           <strong class="ai-provider-name">${label}</strong>
-          <span class="ai-provider-note" style="font-size:.75rem;color:var(--text-muted)">${p.needs_key ? 'online, free tier' : 'on this computer'}</span>
+          <span class="ai-provider-note" style="font-size:.75rem;color:var(--text-muted)">${p.paid ? 'online, paid' : p.needs_key ? 'online, free tier' : 'on this computer'}</span>
           <span class="ai-row-status" id="ai-${id}-status" data-state="${stateKey}" style="font-size:.72rem;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:${stateKey === 'ok' ? 'var(--success)' : stateKey === 'warn' ? 'var(--accent-pink)' : 'var(--text-muted)'}">${stateText}</span>
           <span class="ai-provider-controls">
           <button type="button" class="btn btn-ghost btn-xs ai-move-up" aria-label="Move ${label} up" title="Move up" onclick="App.moveAiProvider('${id}', -1)">↑</button>
@@ -755,10 +770,10 @@ Object.assign(App, {
       if (!dragged) return;
       e.preventDefault();
       const over = e.target.closest && e.target.closest('.ai-provider-row');
-      if (!over || over === dragged) return;
+      if (!over || over === dragged || over.parentNode !== dragged.parentNode) return;
       const box = over.getBoundingClientRect();
       const after = e.clientY > box.top + box.height / 2;
-      list.insertBefore(dragged, after ? over.nextSibling : over);
+      over.parentNode.insertBefore(dragged, after ? over.nextSibling : over);
     });
     list.addEventListener('drop', e => { if (dragged) e.preventDefault(); });
   },
@@ -774,8 +789,9 @@ Object.assign(App, {
     const list = document.getElementById('ai-provider-list');
     const row = list && list.querySelector(`.ai-provider-row[data-provider="${id}"]`);
     if (!row) return;
-    if (step < 0 && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
-    else if (step > 0 && row.nextElementSibling) list.insertBefore(row.nextElementSibling, row);
+    // A provider moves within its own group (free or paid).
+    if (step < 0 && row.previousElementSibling) row.parentNode.insertBefore(row, row.previousElementSibling);
+    else if (step > 0 && row.nextElementSibling) row.parentNode.insertBefore(row.nextElementSibling, row);
     this.numberAiProviders();
   },
 

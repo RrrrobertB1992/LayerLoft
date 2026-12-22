@@ -22,7 +22,9 @@ const PROVIDERS = [
   { id: 'ollama', label: 'Ollama', needsKey: false, defaultModel: 'llava', timeoutMs: 120000 },
   { id: 'gemini', label: 'Gemini', needsKey: true, defaultModel: 'gemini-2.5-flash', timeoutMs: 45000 },
   { id: 'groq', label: 'Groq', needsKey: true, defaultModel: 'meta-llama/llama-4-scout-17b-16e-instruct', timeoutMs: 45000 },
-  { id: 'openrouter', label: 'OpenRouter', needsKey: true, defaultModel: 'google/gemma-3-27b-it:free', timeoutMs: 45000 }
+  { id: 'openrouter', label: 'OpenRouter', needsKey: true, defaultModel: 'google/gemma-3-27b-it:free', timeoutMs: 45000 },
+  // Paid: charged to the account that owns the key. Listed after the free ones.
+  { id: 'claude', label: 'Claude', needsKey: true, paid: true, defaultModel: 'claude-haiku-5-5', timeoutMs: 45000 }
 ];
 const PROVIDER_IDS = PROVIDERS.map(p => p.id);
 const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
@@ -31,8 +33,12 @@ const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 const ENDPOINTS = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta',
   groq: 'https://api.groq.com/openai/v1',
-  openrouter: 'https://openrouter.ai/api/v1'
+  openrouter: 'https://openrouter.ai/api/v1',
+  claude: 'https://api.anthropic.com/v1'
 };
+
+// Anthropic asks every request to name the version of its API.
+const CLAUDE_HEADERS = key => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' });
 
 const MAX_TAGS = 8;
 const MAX_TAG_LENGTH = 40;
@@ -240,7 +246,8 @@ function httpReason(provider, status, bodyText, cfg) {
       ? `daily limit or rate limit reached${said} (OpenRouter's free models share one small daily allowance, about 50 requests without credit on the account, and a free model can also be busy; try another free model or wait)`
       : `daily limit or rate limit reached${said}`;
   }
-  if (status === 402) return 'this model needs paid credits; use a free model';
+  if (provider === 'claude' && status === 400 && /credit balance/i.test(message)) return 'the Anthropic account has no credit left (add credit in the Anthropic Console)';
+  if (status === 402) return provider === 'openrouter' ? 'this model needs paid credits; use a free model' : 'the account has no credit left';
   if (status === 404) return `the model "${cfg.model}" was not found`;
   if (status >= 500) return `the service had a problem (HTTP ${status}${said})${provider === 'openrouter' ? '. A free model is often busy or down; try another' : ''}`;
   return `the request was refused (HTTP ${status}${message ? `: ${message}` : ''})`;
@@ -292,6 +299,16 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
     if (j && j.promptFeedback && j.promptFeedback.blockReason) throw new AiError(`the answer was blocked (${j.promptFeedback.blockReason})`, { reason: true });
     const cand = j && j.candidates && j.candidates[0];
     return { answer: cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts.map(p => p.text || '').join('') : '' };
+  }
+  if (cfg.id === 'claude') {
+    const content = [];
+    if (image) content.push({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.base64 } });
+    content.push({ type: 'text', text: prompt });
+    const r = await postJson(`${endpoints.claude}/messages`, CLAUDE_HEADERS(cfg.apiKey), { model: cfg.model, max_tokens: 900, temperature: 0.2, messages: [{ role: 'user', content }] }, signal);
+    if (!r.ok) return { status: r.status, text: r.text };
+    const j = JSON.parse(r.text);
+    const text = Array.isArray(j && j.content) ? j.content.filter(c => c && c.type === 'text').map(c => c.text || '').join('') : '';
+    return { answer: text, why: j && j.stop_reason && !text ? `stopped: ${j.stop_reason}` : '' };
   }
   // Groq and OpenRouter take OpenAI's chat format. With a picture the content is a list of
   // parts; without one it is the plain text, which every model takes. A model that cannot
@@ -392,6 +409,9 @@ async function listModels(cfg, opts = {}) {
           .map(m => describeGeminiModel(m))
           .filter(Boolean);
       }
+    } else if (cfg.id === 'claude') {
+      r = await getJson(`${endpoints.claude}/models?limit=1000`, CLAUDE_HEADERS(cfg.apiKey), signal);
+      if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.id).map(m => ({ id: m.id, ...(m.display_name ? { label: String(m.display_name) } : {}) }));
     } else if (cfg.id === 'groq') {
       r = await getJson(`${endpoints.groq}/models`, { Authorization: `Bearer ${cfg.apiKey}` }, signal);
       if (r.ok) models = (JSON.parse(r.text).data || []).filter(m => m && m.active !== false).map(m => ({ id: m.id, ...(/llama-4|vision|scout|maverick/i.test(m.id) ? { vision: true } : /gpt-oss|llama-3|llama3|mixtral|allam/i.test(m.id) ? { vision: false } : {}) }));

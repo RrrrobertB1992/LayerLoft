@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.1 (December 22, 2026): Claude as a paid AI provider
+
+- **Claude, a paid provider, and a Free and a Paid group ([#210](https://github.com/RrrrobertB1992/LayerLoft/pull/210)):** Settings > AI now has a **Free** group (Ollama, Gemini, Groq, OpenRouter) and a **Paid** group with **Claude**, which uses an Anthropic API key (a Claude.ai plan does not include the API) and is charged to that account per suggestion. It is off until turned on, its row says it is paid and links to the Anthropic Console and pricing, and a message says when the account has no credit left. Free providers are always tried before paid ones, so a paid one is only used when they fail or when you ask it with its own button; providers are dragged or moved within their own group. Other providers are listed in issue [#209](https://github.com/RrrrobertB1992/LayerLoft/issues/209).
+
 ### 4.12.0 (December 21, 2026): A button for each AI provider
 
 - **Ask one AI provider on its own ([#208](https://github.com/RrrrobertB1992/LayerLoft/pull/208)):** when two or more providers are ready (turned on, with a key where one is needed), every place that makes AI suggestions has a button for each of them next to the usual one, which still tries them in order. This is on a model's page (**Suggest**), in **Suggest with AI** in the New Model window, and in the window for selected models (**Ask again with a single provider**). A provider that fails is not replaced by another one when it is asked on its own; the message says why.

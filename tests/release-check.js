@@ -7067,6 +7067,7 @@ async function closedPort() {
 
 const ollamaAnswer = obj => ({ status: 200, json: { model: 'llava', message: { role: 'assistant', content: JSON.stringify(obj) }, done: true } });
 const openAiAnswer = obj => ({ status: 200, json: { choices: [{ message: { role: 'assistant', content: '```json\n' + JSON.stringify(obj) + '\n```' } }] } });
+const claudeAnswer = obj => ({ status: 200, json: { content: [{ type: 'text', text: JSON.stringify(obj) }], stop_reason: 'end_turn' } });
 const geminiAnswer = obj => ({ status: 200, json: { candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] } }] } });
 
 async function runAiTests() {
@@ -7128,6 +7129,12 @@ async function runAiTests() {
     if (url === '/groq/chat/completions') {
       return { status: 401, json: { error: { message: `Invalid API Key ${body && body.model} gsk_SECRET_GROQ_KEY_123` } } };
     }
+    if (url === '/claude/messages') {
+      if (headers['x-api-key'] === 'sk-ant-NO_CREDIT_KEY') return { status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } } };
+      if (headers['x-api-key'] !== 'sk-ant-GOOD_KEY_1234') return { status: 401, json: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } };
+      return claudeAnswer({ tags: ['claude tag', 'second'], category: 'Props' });
+    }
+    if (url.startsWith('/claude/models')) return headers['x-api-key'] === 'sk-ant-GOOD_KEY_1234' ? { status: 200, json: { data: [{ id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5', type: 'model' }] } } : { status: 401, json: { error: { message: 'invalid x-api-key' } } };
     if (url === '/openrouter/chat/completions') {
       if (model === 'empty/model:free') return { status: 200, json: { choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '', reasoning: 'thinking…' } }] } };
       // A model that cannot read pictures refuses the list form of "content".
@@ -7153,7 +7160,7 @@ async function runAiTests() {
       { id: 'openai/gpt-4o', architecture: { input_modalities: ['text', 'image'] } }] } };
     return null;
   });
-  const endpoints = { gemini: `${mock.url}/gemini`, groq: `${mock.url}/groq`, openrouter: `${mock.url}/openrouter` };
+  const endpoints = { gemini: `${mock.url}/gemini`, groq: `${mock.url}/groq`, openrouter: `${mock.url}/openrouter`, claude: `${mock.url}/claude` };
   const request = { prompt: 'Suggest tags', image: { mime: 'image/png', base64: TINY_PNG.toString('base64') } };
 
   try {
@@ -7265,6 +7272,23 @@ async function runAiTests() {
       assert(err && err.message.includes('the answer had no tags (it was empty; stopped: length, it only wrote its reasoning)'), `Expected the reason for the empty answer: ${err && err.message}`);
     });
 
+    await check('AI: Claude is a paid provider, asked in Anthropic\'s own format, and its reasons are plain', async () => {
+      assert(ai.providerInfo('claude').paid === true && ai.PROVIDERS.filter(p => p.paid).map(p => p.id).join() === 'claude', 'Claude is the paid provider');
+      mock.requests.length = 0;
+      const r = await ai.suggestWith([{ id: 'claude', enabled: true, model: 'claude-haiku-5-5', apiKey: 'sk-ant-GOOD_KEY_1234' }], request, { endpoints });
+      assert(r.provider === 'claude' && r.tags.join('|') === 'claude tag|second' && r.category === 'Props', `Expected Claude's answer, got ${JSON.stringify(r)}`);
+      const sent = mock.requests.find(q => q.url === '/claude/messages');
+      assert(sent.headers['x-api-key'] === 'sk-ant-GOOD_KEY_1234' && sent.headers['anthropic-version'] === '2023-06-01' && !sent.headers.authorization, 'Claude gets its key and the API version in its own headers');
+      assert(sent.body.model === 'claude-haiku-5-5' && sent.body.messages[0].content[0].type === 'image' && sent.body.messages[0].content[0].source.media_type === 'image/png' && sent.body.messages[0].content[1].type === 'text', 'Claude gets the picture first, then the question');
+      for (const [key, re] of [['sk-ant-BAD_KEY', /the API key was refused \(HTTP 401: invalid x-api-key\)/], ['sk-ant-NO_CREDIT_KEY', /no credit left/]]) {
+        let err = null;
+        try { await ai.suggestWith([{ id: 'claude', enabled: true, model: 'claude-haiku-5-5', apiKey: key }], request, { endpoints }); } catch (e) { err = e; }
+        assert(err && re.test(err.message) && !err.message.includes(key), `Unexpected Claude reason for ${key}: ${err && err.message}`);
+      }
+      const list = await ai.listModels({ id: 'claude', apiKey: 'sk-ant-GOOD_KEY_1234' }, { endpoints });
+      assert(list.ok && list.models.length === 1 && list.models[0].id === 'claude-haiku-5-5' && list.models[0].label === 'Claude Haiku 5.5', `Claude's models: ${JSON.stringify(list)}`);
+    });
+
     await check('AI: a model that is not installed, a non-free OpenRouter model, a missing key and a slow answer each give a clear reason', async () => {
       mock.requests.length = 0;
       let err = null;
@@ -7336,7 +7360,8 @@ async function runAiTests() {
       let s = await api('/api/ai/settings');
       assert(s.status === 200 && s.data.available === false && s.data.suggest_new_uploads === false, `Unexpected defaults ${JSON.stringify(s.data)}`);
       assert(s.data.providers.every(p => !p.enabled), 'No provider should be on by default (Ollama included)');
-      assert(s.data.order.join(',') === 'ollama,gemini,groq,openrouter', `Unexpected default order ${s.data.order}`);
+      assert(s.data.providers.find(p => p.id === 'claude').paid === true && s.data.providers.filter(p => p.paid).length === 1 && s.data.providers.find(p => p.id === 'claude').enabled === false, 'Claude is marked paid and is off by default');
+      assert(s.data.order.join(',') === 'ollama,gemini,groq,openrouter,claude', `Unexpected default order ${s.data.order}`);
       const put = await api('/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: SECRET } } } });
       assert(put.status === 200 && !JSON.stringify(put.data).includes(SECRET), 'Saving a key should not send it back');
       s = await api('/api/ai/settings');
@@ -7499,7 +7524,7 @@ async function runAiTests() {
     });
 
     await check('AI: one provider can be asked on its own, for a model and for a new model', async () => {
-      await api('/api/ai/settings', { method: 'PUT', body: { order: ['groq', 'ollama', 'gemini', 'openrouter'], providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' }, groq: { enabled: true, api_key: 'gsk_ONLY_ONE_TEST_KEY_0000' } } } });
+      await api('/api/ai/settings', { method: 'PUT', body: { order: ['groq', 'ollama', 'gemini', 'openrouter', 'claude'], providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' }, groq: { enabled: true, api_key: 'gsk_ONLY_ONE_TEST_KEY_0000' } } } });
       const st = await api('/api/ai/status');
       assert(st.data.providers.map(p => p.id).join(',') === 'groq,ollama', `Ready providers, in order: ${JSON.stringify(st.data.providers)}`);
       const id = await makeModel('AI One Provider', [['part.stl', makeStl('ai-one')]]);
@@ -7521,7 +7546,7 @@ async function runAiTests() {
 
     await check('AI: when every provider fails, one message says why each failed, and no key is in it or in the logs', async () => {
       const dead = await closedPort();
-      await api('/api/ai/settings', { method: 'PUT', body: { order: ['ollama', 'gemini', 'groq', 'openrouter'], providers: { ollama: { url: `http://127.0.0.1:${dead}` }, groq: { enabled: true, api_key: SECRET } } } });
+      await api('/api/ai/settings', { method: 'PUT', body: { order: ['ollama', 'gemini', 'groq', 'openrouter', 'claude'], providers: { ollama: { url: `http://127.0.0.1:${dead}` }, groq: { enabled: true, api_key: SECRET } } } });
       // Groq would be called over the internet: this checks the message before any call, with no key.
       await api('/api/ai/settings', { method: 'PUT', body: { providers: { groq: { remove_key: true } } } });
       const id = await makeModel('AI Fail');
@@ -7630,7 +7655,7 @@ async function runAiTests() {
       assert(r.status === 200 && r.data.ok === false && r.data.failures.length === 1 && r.data.failures[0].reason === `not running at 127.0.0.1:${dead}`, `Expected Ollama to fail: ${JSON.stringify(r.data)}`);
 
       // Every provider in the form's order; Groq has no key, so nothing goes over the internet.
-      r = await api('/api/ai/test', { method: 'POST', body: { order: ['groq', 'ollama', 'gemini', 'openrouter'], providers: { groq: { enabled: true }, ollama: { enabled: true, url: `http://127.0.0.1:${dead}` }, gemini: { enabled: false }, openrouter: { enabled: false } } } });
+      r = await api('/api/ai/test', { method: 'POST', body: { order: ['groq', 'ollama', 'gemini', 'openrouter', 'claude'], providers: { groq: { enabled: true }, ollama: { enabled: true, url: `http://127.0.0.1:${dead}` }, gemini: { enabled: false }, openrouter: { enabled: false } } } });
       assert(r.data.ok === false && r.data.message === `No AI provider could suggest tags. Groq: no API key. Ollama: not running at 127.0.0.1:${dead}.`, `Unexpected combined message: ${r.data.message}`);
       r = await api('/api/ai/test', { method: 'POST', body: { order: ['groq', 'ollama'], providers: { groq: { enabled: true }, ollama: { enabled: true, url: ollama.url } } } });
       assert(r.data.ok === true && r.data.label === 'Ollama' && r.data.message === 'Groq: no API key.', `Ollama should answer after Groq fails: ${JSON.stringify(r.data)}`);

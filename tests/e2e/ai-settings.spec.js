@@ -73,17 +73,22 @@ test('Settings > AI: a key is saved and shown masked, providers are reordered, a
   await page.goto('/#/settings?tab=ai');
   try {
     const list = page.locator('#ai-provider-list');
-    await expect(list.locator('.ai-provider-row')).toHaveCount(4);
-    expect(await rowOrder(page)).toEqual(['ollama', 'gemini', 'groq', 'openrouter']);
+    await expect(list.locator('.ai-provider-row')).toHaveCount(5);
+    // Free and Paid are separate groups; Claude is the paid one, and a free provider cannot be dragged into it.
+    await expect(list.locator('.ai-provider-group[data-group="free"] .ai-provider-row')).toHaveCount(4);
+    await expect(list.locator('.ai-provider-group[data-group="paid"] .ai-provider-row')).toHaveText(/Claude/);
+    await expect(list.locator('.ai-provider-group[data-group="paid"]')).toContainText('Charged to your account');
+    await expect(list.locator('.ai-provider-row[data-provider="claude"] .ai-provider-note')).toHaveText('online, paid');
+    expect(await rowOrder(page)).toEqual(['ollama', 'gemini', 'groq', 'openrouter', 'claude']);
     await expect(page.locator('#ai-training-note')).toContainText('may use what is sent to them to train');
     await expect(page.locator('#ai-training-note')).toContainText('Ollama runs on your own computer');
 
     // Groq dragged to the top, then OpenRouter moved up past Gemini with its arrow.
     await list.locator('.ai-provider-row[data-provider="groq"] .ai-drag-handle')
       .dragTo(list.locator('.ai-provider-row[data-provider="ollama"]'), { targetPosition: { x: 40, y: 4 } });
-    expect(await rowOrder(page)).toEqual(['groq', 'ollama', 'gemini', 'openrouter']);
+    expect(await rowOrder(page)).toEqual(['groq', 'ollama', 'gemini', 'openrouter', 'claude']);
     await list.locator('.ai-provider-row[data-provider="openrouter"] .ai-move-up').click();
-    expect(await rowOrder(page)).toEqual(['groq', 'ollama', 'openrouter', 'gemini']);
+    expect(await rowOrder(page)).toEqual(['groq', 'ollama', 'openrouter', 'gemini', 'claude']);
     await expect(list.locator('.ai-provider-row[data-provider="openrouter"] .ai-provider-pos')).toHaveText('3.');
 
     // A key for Groq (left off, so it is never called), and Ollama pointed at the stand-in.
@@ -99,10 +104,10 @@ test('Settings > AI: a key is saved and shown masked, providers are reordered, a
     await expect(page.locator('#ai-groq-key-state')).toContainText('••••••••wxyz');
     await expect(page.locator('#ai-groq-key')).toHaveValue('');
     expect(await page.content()).not.toContain(FAKE_KEY);
-    expect(await rowOrder(page)).toEqual(['groq', 'ollama', 'openrouter', 'gemini']);
+    expect(await rowOrder(page)).toEqual(['groq', 'ollama', 'openrouter', 'gemini', 'claude']);
     await expect(page.locator('#ai-provider-summary')).toContainText('Ollama');
     const saved = await api(page, 'GET', '/api/ai/settings');
-    expect(saved.body.order).toEqual(['groq', 'ollama', 'openrouter', 'gemini']);
+    expect(saved.body.order).toEqual(['groq', 'ollama', 'openrouter', 'gemini', 'claude']);
     expect(JSON.stringify(saved.body)).not.toContain(FAKE_KEY);
     const groq = saved.body.providers.find(p => p.id === 'groq');
     expect(groq.has_key).toBe(true);
@@ -157,7 +162,7 @@ test('Settings > AI: a key is saved and shown masked, providers are reordered, a
     expectNoBrowserErrors(page);
   } finally {
     await api(page, 'PUT', '/api/ai/settings', {
-      order: ['ollama', 'gemini', 'groq', 'openrouter'],
+      order: ['ollama', 'gemini', 'groq', 'openrouter', 'claude'],
       providers: {
         ollama: { enabled: false, url: '' },
         gemini: { enabled: false },
