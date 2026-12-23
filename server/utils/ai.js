@@ -113,11 +113,19 @@ function buildPrompt({ name = '', description = '', existingTags = [], existingC
   ].filter(Boolean).join('\n');
 }
 
-/** A suggested description: plain text on one paragraph, no markup, cut at a sentence when it is too long. */
+/**
+ * A suggested description: plain text on one paragraph, no HTML, no markdown marks, cut at a
+ * sentence when it is too long. Symbols are fine (3 < 5 cm, M3 #4, snake_case, 50% & more):
+ * only something that looks like an HTML tag leaves the whole description out.
+ */
 function cleanDescription(value) {
   if (typeof value !== 'string') return null;
-  if (/[<>]/.test(value)) return null;
-  let text = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/[*_`#]+/g, '').replace(/\s+/g, ' ').trim();
+  if (/<\/?[a-zA-Z!][^<>]*>/.test(value)) return null;
+  let text = value.replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/[*`]+/g, '')                                    // bold, italic and code marks
+    .replace(/(^|\s)_+([^_\s][^_]*?)_+(?=\s|$|[.,;:!?])/g, '$1$2') // _emphasis_ (snake_case stays)
+    .replace(/^#{1,6}\s+/, '')                                // a heading mark at the start
+    .replace(/\s+/g, ' ').trim();
   if (text.length > MAX_DESCRIPTION_LENGTH) {
     const cut = text.slice(0, MAX_DESCRIPTION_LENGTH);
     const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
@@ -492,7 +500,10 @@ function failureMessage(failures) {
  * AiError listing why each one failed, or saying that none is turned on.
  */
 async function suggestWith(providers, request, opts = {}) {
-  const enabled = providers.filter(p => p && p.enabled);
+  // Free providers are always tried before paid ones, whatever the saved order says, so a paid
+  // provider is only asked on its own (its button) or once every free one has failed.
+  const isPaid = p => Boolean((providerInfo(p.id) || {}).paid);
+  const enabled = providers.filter(p => p && p.enabled).sort((a, b) => isPaid(a) - isPaid(b));
   if (!enabled.length) {
     throw new AiError('No AI provider is turned on. An admin can turn one on in Settings > AI.', { code: 'none', failures: [] });
   }

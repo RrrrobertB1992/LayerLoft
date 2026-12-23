@@ -40,6 +40,17 @@ function providerOrder() {
   return order;
 }
 
+// How many suggestions one person may ask for in RATE_WINDOW_MINUTES. The same for everyone for
+// now; it is kept apart from the provider settings so it can become a setting of each user.
+const RATE_WINDOW_MINUTES = 10;
+const DEFAULT_RATE_LIMIT = 100;
+const MAX_RATE_LIMIT = 10000;
+
+function rateLimit() {
+  const n = Number(setting('ai_rate_limit'));
+  return Number.isInteger(n) && n >= 1 && n <= MAX_RATE_LIMIT ? n : DEFAULT_RATE_LIMIT;
+}
+
 /** Every AI setting, API keys included. Server-side only: never send this to a browser. */
 function readSettings() {
   const providers = providerOrder().map(id => {
@@ -75,6 +86,10 @@ function keyHint(key) {
 function publicSettings(s = readSettings()) {
   return {
     suggest_new_uploads: s.suggestNewUploads,
+    rate_limit: rateLimit(),
+    rate_limit_default: DEFAULT_RATE_LIMIT,
+    rate_limit_max: MAX_RATE_LIMIT,
+    rate_window_minutes: RATE_WINDOW_MINUTES,
     available: s.providers.some(p => p.enabled),
     // For each part of the question: the admin's own text ('' while the built-in one is used) and the built-in one.
     prompts: Object.fromEntries(ai.PROMPT_PARTS.map(part => [part, { value: (s.prompts || {})[part] || '', default: ai.PROMPT_DEFAULTS[part] }])),
@@ -204,6 +219,15 @@ function saveSettings(patch = {}) {
   const writes = [];
   if (patch.suggest_new_uploads !== undefined) {
     writes.push(['ai_suggest_new_uploads', patch.suggest_new_uploads === true || patch.suggest_new_uploads === 'true' ? 'true' : 'false']);
+  }
+  if (patch.rate_limit !== undefined) {
+    const raw = patch.rate_limit === null ? '' : String(patch.rate_limit).trim();
+    if (raw === '') writes.push(['ai_rate_limit', null]);
+    else {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_RATE_LIMIT) throw badRequest(`The limit must be a whole number from 1 to ${MAX_RATE_LIMIT}.`);
+      writes.push(['ai_rate_limit', n === DEFAULT_RATE_LIMIT ? null : String(n)]);
+    }
   }
   if (patch.order !== undefined) writes.push(['ai_provider_order', JSON.stringify(checkOrder(patch.order))]);
   if (patch.prompts !== undefined) {
@@ -418,11 +442,6 @@ function saveRow(modelId, { status, tags = [], category = null, description = nu
 }
 
 /**
- * Asks the AI for a model's tags and category now, and keeps the answer for the
- * model page. Nothing is given to the model. Throws an AiError (with every
- * provider's reason) when none could answer.
- */
-/**
  * The providers to ask: all that are turned on, in order, or only the one named (a button
  * for one provider). A name that is not a provider is a 400; one that is turned off, a 409.
  */
@@ -434,6 +453,11 @@ function providersToAsk(s, only) {
   return [p];
 }
 
+/**
+ * Asks the AI for a model's tags and category now, and keeps the answer for the
+ * model page. Nothing is given to the model. Throws an AiError (with every
+ * provider's reason) when none could answer.
+ */
 async function suggestForModel(modelId, { auto = false, provider = null, opts = {} } = {}) {
   const id = Number(modelId);
   if (running.has(id)) return running.get(id);
@@ -591,6 +615,8 @@ function suggestWhenReady(modelId) {
 }
 
 module.exports = {
+  rateLimit,
+  RATE_WINDOW_MINUTES,
   readSettings,
   publicSettings,
   saveSettings,

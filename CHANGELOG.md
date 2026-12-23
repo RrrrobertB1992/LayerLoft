@@ -4,6 +4,20 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.9 (December 23, 2026): AI descriptions keep common symbols, and free providers always go first
+
+- **AI descriptions keep common symbols ([#218](https://github.com/RrrrobertB1992/LayerLoft/pull/218)):** a description with a `<` or `>` in it (for example "fits a spool under 5 cm, 3 < 5") was dropped completely. Only a description that holds HTML (a tag such as `<b>` or `<img ...>`) is dropped now. Symbols such as `<`, `>`, `#`, `%`, `&` and `_` inside words stay; markdown marks (`**bold**`, `` `code` ``, `_emphasis_` and a `#` heading mark) are still taken out.
+- **Free providers always go first ([#218](https://github.com/RrrrobertB1992/LayerLoft/pull/218)):** Settings > AI already kept free and paid providers in separate groups, but the server used the saved order as it was. A paid provider (Claude) is now only asked after every free one that is turned on has failed, or on its own from its own button, whatever order was saved.
+- A comment in the code that sat above the wrong function was moved.
+
+### 4.12.8 (December 23, 2026): STL files with zero normals are lit in the grid
+
+- **STL files with zero normals no longer draw black in the model grid ([#216](https://github.com/RrrrobertB1992/LayerLoft/pull/216)):** some exporters write every normal of an STL as 0 0 0. The model grid pictures (and the pictures in the New Model dialog) kept those, so the model came out black or flat. The normals are now worked out from the triangles when the file's are all zero; normals that are in the file are kept. The model page already did this.
+
+### 4.12.7 (December 23, 2026): Limit how many AI suggestions each person can ask for
+
+- **A limit on AI suggestions ([#217](https://github.com/RrrrobertB1992/LayerLoft/pull/217)):** each person can ask for 100 suggestions in 10 minutes (one model's Suggest button, a bulk run, or the New Model dialog), so a stuck loop cannot spend a paid provider's credit. An admin can change the number in Settings > AI, on the Claude row (**4. Limit**, 1 to 10000, empty for 100). The count is kept for each signed-in user. When it is used up the page says to try again in a few minutes. This replaces the old 60-in-15-minutes limit of the New Model dialog.
+
 ### 4.12.6 (December 22, 2026): The AI description no longer lists colours
 
 - **AI descriptions leave out colours ([#215](https://github.com/RrrrobertB1992/LayerLoft/pull/215)):** the built-in wording asked for colours among the details, so the second sentence was often only the colours of the model (a facehugger egg was "dark brown with a red inside"), which the picture already shows and which some models do not have. The second sentence is now about what makes the model recognisable (shape, parts, clothing, markings, pose, expression, or what it is from), and colours and materials are left out. A description box you have edited under Settings > AI keeps your wording; press **Reset to default** to get the new one.
