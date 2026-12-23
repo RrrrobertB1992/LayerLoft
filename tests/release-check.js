@@ -7471,6 +7471,35 @@ async function runAiTests() {
       assert(ok.data.providers.find(p => p.id === 'gemini').has_key === false, 'The Gemini key should be removed');
     });
 
+    await check('AI: suggestions are limited for each person (100 in 10 minutes unless an admin changes it), and the limit is checked and saved', async () => {
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' } } } });
+      let s = await api('/api/ai/settings');
+      assert(s.data.rate_limit === 100 && s.data.rate_window_minutes === 10 && s.data.rate_limit_default === 100, `Expected a limit of 100 in 10 minutes: ${JSON.stringify(s.data)}`);
+      for (const bad of [0, -1, 1.5, 'many', 10001]) {
+        const r = await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: bad } });
+        assert(r.status === 400 && /whole number from 1 to 10000/.test(r.data.error), `A limit of ${JSON.stringify(bad)} should be refused: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const id = await makeModel('AI Limit', [['part.stl', makeStl('ai-limit')]]);
+      assert((await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: 2 } })).data.rate_limit === 2, 'The limit should be saved');
+      const ask = () => api(`/api/ai/models/${id}/suggestions`, { method: 'POST', body: {} });
+      assert((await ask()).status === 200 && (await ask()).status === 200, 'The first two asks are within the limit');
+      const third = await ask();
+      assert(third.status === 429 && /raise the limit in Settings > AI/.test(third.data.error), `The third ask should be turned away: ${third.status} ${JSON.stringify(third.data)}`);
+      // The count is the person's own: another user is not held back.
+      const form = new FormData();
+      form.append('name', 'Draft limit'); form.append('file_names', '[]');
+      const other = await asUploader('/api/ai/suggest-draft', { method: 'POST', body: form });
+      assert(other.status === 200, `Another user should not share the count: ${other.status} ${JSON.stringify(other.data)}`);
+      // Raised, the next ask goes through; empty goes back to 100.
+      await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: 50 } });
+      assert((await ask()).status === 200, 'A raised limit lets the next ask through');
+      assert((await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: '' } })).data.rate_limit === 100, 'An empty limit goes back to 100');
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: false } } } });
+      ollama.requests.length = 0; // the next test counts what is sent
+      const ui = fs.readFileSync(path.join(ROOT_DIR, 'public/js/ai-tags.js'), 'utf8');
+      assert(/class="form-input ai-rate-limit"/.test(ui) && /rate_limit: rate\.value/.test(ui) && /p\.paid \? this\.aiRateLimitControl/.test(ui), 'Expected the limit box on a paid provider row, sent with the form');
+    });
+
     await check('AI: Suggest tags asks the AI only once a provider is on, and saves nothing on the model until a chip is accepted', async () => {
       await api('/api/tags', { method: 'POST', body: { name: 'gridfinity' } });
       await api('/api/categories', { method: 'POST', body: { name: 'Organizers', color: '#123456' } });

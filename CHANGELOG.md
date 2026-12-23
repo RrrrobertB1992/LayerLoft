@@ -4,9 +4,13 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
-### 4.12.7 (December 22, 2026): STL files with zero normals are lit in the grid
+### 4.12.8 (December 23, 2026): STL files with zero normals are lit in the grid
 
 - **STL files with zero normals no longer draw black in the model grid ([#216](https://github.com/RrrrobertB1992/LayerLoft/pull/216)):** some exporters write every normal of an STL as 0 0 0. The model grid pictures (and the pictures in the New Model dialog) kept those, so the model came out black or flat. The normals are now worked out from the triangles when the file's are all zero; normals that are in the file are kept. The model page already did this.
+
+### 4.12.7 (December 23, 2026): Limit how many AI suggestions each person can ask for
+
+- **A limit on AI suggestions ([#217](https://github.com/RrrrobertB1992/LayerLoft/pull/217)):** each person can ask for 100 suggestions in 10 minutes (one model's Suggest button, a bulk run, or the New Model dialog), so a stuck loop cannot spend a paid provider's credit. An admin can change the number in Settings > AI, on the Claude row (**4. Limit**, 1 to 10000, empty for 100). The count is kept for each signed-in user. When it is used up the page says to try again in a few minutes. This replaces the old 60-in-15-minutes limit of the New Model dialog.
 
 ### 4.12.6 (December 22, 2026): The AI description no longer lists colours
 
