@@ -622,6 +622,7 @@ async function runStaticAndUiChecks() {
     assert(html.includes('Intro<h2>Post-Processing</h2><div class="md-figure"><img src="https://x.example/a.png" alt="" loading="lazy"></div>After text<br>second line<hr>'), `Breaks around a heading or picture were kept: ${html}`);
     assert(/<hr><pre><code>code<\/code><\/pre>End/.test(html), `Breaks around a rule or code block were kept: ${html}`);
     assert(!/<br><(h2|hr|pre|div class="md-figure")/.test(html) && !/<\/(h2|pre)><br>/.test(html) && !/<hr><br>/.test(html), `A line break is left next to a block: ${html}`);
+    assert(fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8').includes('.markdown-body > :first-child { margin-top: 0; }'), 'A heading that starts the text should not add space above itself');
     // A picture inside a sentence stays inline, and plain text keeps its blank lines.
     const inline = UI.renderMarkdown('See ![x](https://x.example/b.png) here\n\nSecond paragraph');
     assert(inline.includes('See <img') && !inline.includes('md-figure') && inline.includes('here<br><br>Second paragraph'), `Inline picture or paragraph breaks changed: ${inline}`);
