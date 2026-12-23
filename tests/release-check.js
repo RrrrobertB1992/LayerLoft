@@ -1352,6 +1352,30 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('STL: a file whose normals are all zero is still lit (the grid and the New Model pictures draw it)', () => {
+    const sandbox = { console: { log() {}, warn() {}, error() {} } };
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/STLLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8')}\nthis.__Viewer = Viewer;`, sandbox);
+    const { THREE, __Viewer: V } = sandbox;
+    // A binary STL of one triangle that, like some exporters', writes the normal as 0 0 0.
+    const stl = (normal) => {
+      const b = Buffer.alloc(84 + 50);
+      b.writeUInt32LE(1, 80);
+      let o = 84;
+      for (const v of [...normal, 0, 0, 0, 10, 0, 0, 0, 10, 0]) { b.writeFloatLE(v, o); o += 4; }
+      return b;
+    };
+    const load = buf => new THREE.STLLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+    const flat = load(stl([0, 0, 0]));
+    assert(flat.attributes.normal.array.every(x => x === 0), 'Expected the loader to keep the zero normals of the file (the problem this test is about)');
+    assert(typeof V.ensureNormals === 'function', 'Expected Viewer.ensureNormals');
+    assert(V.ensureNormals(flat) === true && flat.attributes.normal.array.some(x => x !== 0), 'Expected zero normals to be worked out from the triangles');
+    assert(Math.abs(flat.attributes.normal.array[2] - 1) < 1e-6, `Expected the triangle to face +Z, got ${Array.from(flat.attributes.normal.array.slice(0, 3))}`);
+    const good = load(stl([0, 0, 1]));
+    assert(V.ensureNormals(good) === false && good.attributes.normal.array[2] === 1, 'Normals that are in the file are kept as they are');
+  });
+
   await check('OBJ: the viewer and grid previews load OBJ files with the vendored three.js OBJLoader (upright Y-up, vertex colors kept, a missing .mtl does not stop it)', () => {
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
     assert(indexHtml.includes('<script src="/js/vendor/OBJLoader.js"></script>'), 'Expected index.html to load the vendored OBJLoader.js');
