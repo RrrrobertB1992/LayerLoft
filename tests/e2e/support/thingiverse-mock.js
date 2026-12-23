@@ -61,6 +61,7 @@ function startThingiverseMock({ port = 0, token = TOKEN, bigBytes = 0 } = {}) {
     description: 'A clip for cables.',
     description_html: '<p>A clip for <b>cables</b> &amp; wires.</p><script>alert("x")</script><ul><li>Fits 5 mm</li></ul><p>See the <a href="https://example.com/guide">guide</a>.</p><img src="https://example.com/track.png">',
     instructions_html: '<p>Print with 0.2 mm layers.</p>',
+    details_parts: [{ type: 'summary', name: 'Summary', data: ['x'] }, { type: 'tips', name: 'Post-Printing', data: [{ body: '<p>Sand the <b>edges</b>.</p>' }, 'https://example.com/after.png'] }],
     default_image: { id: 2 },
     is_private: false,
     is_published: true,

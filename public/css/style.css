@@ -1727,6 +1727,9 @@ input[type="checkbox"]:checked + .toggle-switch::after {
   padding: 0;
   border: none;
 }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body .md-figure { margin: 10px 0; }
+.markdown-body .md-figure img { margin: 0; }
 .markdown-body img {
   max-width: 100%;
   height: auto;

@@ -617,6 +617,17 @@ async function runStaticAndUiChecks() {
     assert(!/href="javascript/i.test(html) && html.includes('&lt;b&gt;x&lt;/b&gt;'), `Unsafe link or HTML got through: ${html}`);
   });
 
+  await check('Descriptions and print tips: no extra gap is left around headings, lone pictures, rules and code blocks, while text keeps its line breaks', () => {
+    const html = UI.renderMarkdown('Intro\n\n## Post-Processing\n\n![](https://x.example/a.png)\n\nAfter text\nsecond line\n\n---\n\n```\ncode\n```\n\nEnd');
+    assert(html.includes('Intro<h2>Post-Processing</h2><div class="md-figure"><img src="https://x.example/a.png" alt="" loading="lazy"></div>After text<br>second line<hr>'), `Breaks around a heading or picture were kept: ${html}`);
+    assert(/<hr><pre><code>code<\/code><\/pre>End/.test(html), `Breaks around a rule or code block were kept: ${html}`);
+    assert(!/<br><(h2|hr|pre|div class="md-figure")/.test(html) && !/<\/(h2|pre)><br>/.test(html) && !/<hr><br>/.test(html), `A line break is left next to a block: ${html}`);
+    assert(fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8').includes('.markdown-body > :first-child { margin-top: 0; }'), 'A heading that starts the text should not add space above itself');
+    // A picture inside a sentence stays inline, and plain text keeps its blank lines.
+    const inline = UI.renderMarkdown('See ![x](https://x.example/b.png) here\n\nSecond paragraph');
+    assert(inline.includes('See <img') && !inline.includes('md-figure') && inline.includes('here<br><br>Second paragraph'), `Inline picture or paragraph breaks changed: ${inline}`);
+  });
+
   await check('Every UI.* template that app.js and components.js call exists on UI', () => {
     const missing = new Set();
     const re = /\bUI\.([a-zA-Z0-9_]+)\s*\(/g;
@@ -5550,6 +5561,15 @@ async function runModelSiteTests() {
     assert(tips([{ type: 'summary', name: 'Summary', data: 'x' }, { type: 'tips', name: 'Print Settings', data: ['y'] }, null, 'junk']) === 'Print slowly.', 'Other parts are not added');
     assert(modelSites.mapThing('5', { name: 'V', details_parts: [{ name: 'Post-Printing', data: ['<script>alert(1)</script>'] }] }).printTips === '', 'Nothing is added when the part holds only scripts');
     assert(modelSites.mapThing('5', { name: 'V', details_parts: [{ name: 'post printing', data: [{ body: '<img src=x onerror=alert(1)>' }] }] }).printTips === '', 'A picture with an unsafe address adds nothing');
+    // A part that holds only a picture: a bare address, an object with sizes, or an <img>.
+    const pic = 'https://cdn.thingiverse.com/assets/x/post.jpg';
+    for (const data of [[pic], [{ url: pic }], [{ image: { sizes: [{ type: 'display', size: 'large', url: pic }] } }], '<p><img src="' + pic + '" alt="after"></p>', [{ sizes: [{ type: 'display', size: 'medium', url: pic }] }]]) {
+      const t = tips([{ type: 'tips', name: 'Post-Printing', data }]);
+      assert(t === `Print slowly.\n\n## Post-Processing\n\n![${typeof data === 'string' ? 'after' : ''}](${pic})`, `A picture-only part should be kept: ${JSON.stringify(data)} -> ${JSON.stringify(t)}`);
+    }
+    assert(tips([{ name: 'Post-Printing', data: [{ url: 'javascript:alert(1)' }, 'data:image/png;base64,AAAA', { image: { sizes: [{ type: 'display', size: 'large', url: 'javascript:x' }] } }] }]) === 'Print slowly.', 'Unsafe picture addresses add nothing');
+    const shapes = modelSites.postPartShapes({ details_parts: [{ type: 'tips', name: 'Post-Printing', data: [{ image_id: 7, secret_text: 'do not log me' }] }, { name: 'Summary', data: 'x' }] });
+    assert(shapes.length === 1 && shapes[0].includes('image_id: number') && !JSON.stringify(shapes).includes('do not log me'), `The shape has names and kinds, never content: ${JSON.stringify(shapes)}`);
     assert(modelSites.mapThing('5', { name: 'V' }).printTips === '' && modelSites.mapThing('5', { name: 'V', details_parts: 'odd' }).printTips === '', 'No parts, or odd ones, add nothing');
   });
 
@@ -5738,7 +5758,7 @@ async function runModelSiteTests() {
       assert(d.name === 'Cable Clip' && d.creator === 'maker_jo' && d.license === 'Creative Commons - Attribution' && d.source_url === 'https://www.thingiverse.com/thing:4242',
         `Details: ${JSON.stringify({ name: d.name, creator: d.creator, license: d.license, source: d.source_url })}`);
       assert(d.description.startsWith('A clip for **cables** & wires.') && d.description.includes('- Fits 5 mm') && d.description.includes('[guide](https://example.com/guide)') && !/<|script|alert|onerror/.test(d.description), `Description: ${JSON.stringify(d.description)}`);
-      assert(d.print_tips === 'Print with 0.2 mm layers.', `Print tips: ${d.print_tips}`);
+      assert(d.print_tips === 'Print with 0.2 mm layers.\n\n## Post-Processing\n\nSand the **edges**.\n\n![](https://example.com/after.png)', `Print tips: ${d.print_tips}`);
       const tagNames = (d.tags || []).map(t => t.name);
       assert(tagNames.includes('cable') && tagNames.includes('organizer'), `Tags: ${JSON.stringify(tagNames)}`);
       const names = (d.files || []).map(f => f.original_name).sort();

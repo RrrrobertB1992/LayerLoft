@@ -1231,7 +1231,7 @@ const UI = {
           ${model.print_tips ? `
           <div class="glass-panel" style="margin-top:16px">
             <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5.76.76 1.23 1.52 1.41 2.5"/></svg>Print Tips</div></div>
-            <div class="panel-body"><div class="detail-tips">${this.escapeHtml(model.print_tips)}</div></div>
+            <div class="panel-body"><div class="detail-tips">${this.renderMarkdown(model.print_tips)}</div></div>
           </div>` : ''}
         </div>
       </div>`;
@@ -4325,9 +4325,17 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
     escaped = escaped.replace(/^\s*[-*+]\s+(.*)$/gim, '<li style="margin-left:20px">$1</li>');
     escaped = escaped.replace(/^\s*\d+\.\s+(.*)$/gim, '<li style="margin-left:20px">$1</li>');
 
+    // A picture alone on its line is a block of its own.
+    escaped = escaped.replace(/^[ \t]*(<img [^>\n]*>)[ \t]*$/gim, '<div class="md-figure">$1</div>');
+
     // Newlines to BR
     escaped = escaped.replace(/\n/gim, '<br>');
     escaped = escaped.replace(/\u0000(\d+)\u0000/g, (m, i) => codeParts[Number(i)]);
+
+    // Headings, rules, code blocks and lone pictures space themselves: the line breaks next to
+    // them (a blank line before or after) would only add a gap.
+    escaped = escaped.replace(/(?:<br>)+(?=<(?:h[1-4]|hr|pre|div class="md-figure")[ >])/g, '');
+    escaped = escaped.replace(/(<\/h[1-4]>|<hr>|<\/pre>|<\/div>)(?:<br>)+/g, '$1');
 
     return `<div class="markdown-body">${escaped}</div>`;
   },
