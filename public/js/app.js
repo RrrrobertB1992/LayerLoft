@@ -3794,7 +3794,10 @@ const App = {
       const files = model.files || [];
       const cadFiles = files.filter(f => UI.isModelType(f.file_type));
       // With no preview file chosen, an OBJ is only shown when the model has nothing else to show.
-      const previewCadFile = (model.preview_file_id && cadFiles.find(f => f.id === model.preview_file_id)) ||
+      // A 3MF is shown before any other file: it is the project saved from a slicer, with the parts
+      // placed and colored. (The preview file set for the grid picture still decides that picture.)
+      const previewCadFile = cadFiles.find(f => f.file_type === '3mf') ||
+        (model.preview_file_id && cadFiles.find(f => f.id === model.preview_file_id)) ||
         cadFiles.find(f => f.file_type !== 'obj') || cadFiles[0];
 
       // Kept so a file's own Preview button can show it with its colors and up axis.
