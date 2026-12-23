@@ -1352,6 +1352,30 @@ async function runStaticAndUiChecks() {
     }
   });
 
+  await check('STL: a file whose normals are all zero is still lit (the grid and the New Model pictures draw it)', () => {
+    const sandbox = { console: { log() {}, warn() {}, error() {} } };
+    vm.createContext(sandbox);
+    for (const f of ['public/js/vendor/three.min.js', 'public/js/vendor/STLLoader.js']) vm.runInContext(fs.readFileSync(path.join(ROOT_DIR, f), 'utf8'), sandbox);
+    vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/viewer.js'), 'utf8')}\nthis.__Viewer = Viewer;`, sandbox);
+    const { THREE, __Viewer: V } = sandbox;
+    // A binary STL of one triangle that, like some exporters', writes the normal as 0 0 0.
+    const stl = (normal) => {
+      const b = Buffer.alloc(84 + 50);
+      b.writeUInt32LE(1, 80);
+      let o = 84;
+      for (const v of [...normal, 0, 0, 0, 10, 0, 0, 0, 10, 0]) { b.writeFloatLE(v, o); o += 4; }
+      return b;
+    };
+    const load = buf => new THREE.STLLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+    const flat = load(stl([0, 0, 0]));
+    assert(flat.attributes.normal.array.every(x => x === 0), 'Expected the loader to keep the zero normals of the file (the problem this test is about)');
+    assert(typeof V.ensureNormals === 'function', 'Expected Viewer.ensureNormals');
+    assert(V.ensureNormals(flat) === true && flat.attributes.normal.array.some(x => x !== 0), 'Expected zero normals to be worked out from the triangles');
+    assert(Math.abs(flat.attributes.normal.array[2] - 1) < 1e-6, `Expected the triangle to face +Z, got ${Array.from(flat.attributes.normal.array.slice(0, 3))}`);
+    const good = load(stl([0, 0, 1]));
+    assert(V.ensureNormals(good) === false && good.attributes.normal.array[2] === 1, 'Normals that are in the file are kept as they are');
+  });
+
   await check('OBJ: the viewer and grid previews load OBJ files with the vendored three.js OBJLoader (upright Y-up, vertex colors kept, a missing .mtl does not stop it)', () => {
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
     assert(indexHtml.includes('<script src="/js/vendor/OBJLoader.js"></script>'), 'Expected index.html to load the vendored OBJLoader.js');
@@ -7466,6 +7490,35 @@ async function runAiTests() {
       const ok = await api('/api/ai/settings', { method: 'PUT', body: { providers: { openrouter: { model: 'meta-llama/llama-4-maverick:free' }, gemini: { remove_key: true } } } });
       assert(ok.status === 200 && ok.data.providers.find(p => p.id === 'openrouter').model === 'meta-llama/llama-4-maverick:free', 'A :free model should be saved');
       assert(ok.data.providers.find(p => p.id === 'gemini').has_key === false, 'The Gemini key should be removed');
+    });
+
+    await check('AI: suggestions are limited for each person (100 in 10 minutes unless an admin changes it), and the limit is checked and saved', async () => {
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' } } } });
+      let s = await api('/api/ai/settings');
+      assert(s.data.rate_limit === 100 && s.data.rate_window_minutes === 10 && s.data.rate_limit_default === 100, `Expected a limit of 100 in 10 minutes: ${JSON.stringify(s.data)}`);
+      for (const bad of [0, -1, 1.5, 'many', 10001]) {
+        const r = await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: bad } });
+        assert(r.status === 400 && /whole number from 1 to 10000/.test(r.data.error), `A limit of ${JSON.stringify(bad)} should be refused: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const id = await makeModel('AI Limit', [['part.stl', makeStl('ai-limit')]]);
+      assert((await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: 2 } })).data.rate_limit === 2, 'The limit should be saved');
+      const ask = () => api(`/api/ai/models/${id}/suggestions`, { method: 'POST', body: {} });
+      assert((await ask()).status === 200 && (await ask()).status === 200, 'The first two asks are within the limit');
+      const third = await ask();
+      assert(third.status === 429 && /raise the limit in Settings > AI/.test(third.data.error), `The third ask should be turned away: ${third.status} ${JSON.stringify(third.data)}`);
+      // The count is the person's own: another user is not held back.
+      const form = new FormData();
+      form.append('name', 'Draft limit'); form.append('file_names', '[]');
+      const other = await asUploader('/api/ai/suggest-draft', { method: 'POST', body: form });
+      assert(other.status === 200, `Another user should not share the count: ${other.status} ${JSON.stringify(other.data)}`);
+      // Raised, the next ask goes through; empty goes back to 100.
+      await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: 50 } });
+      assert((await ask()).status === 200, 'A raised limit lets the next ask through');
+      assert((await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: '' } })).data.rate_limit === 100, 'An empty limit goes back to 100');
+      await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: false } } } });
+      ollama.requests.length = 0; // the next test counts what is sent
+      const ui = fs.readFileSync(path.join(ROOT_DIR, 'public/js/ai-tags.js'), 'utf8');
+      assert(/class="form-input ai-rate-limit"/.test(ui) && /rate_limit: rate\.value/.test(ui) && /p\.paid \? this\.aiRateLimitControl/.test(ui), 'Expected the limit box on a paid provider row, sent with the form');
     });
 
     await check('AI: Suggest tags asks the AI only once a provider is on, and saves nothing on the model until a chip is accepted', async () => {

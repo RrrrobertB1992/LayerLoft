@@ -12,7 +12,7 @@ const router = express.Router();
 const { get, run } = require('../database');
 const { authenticate, requirePermission, canEditModel } = require('../middleware/auth');
 const aiSuggestions = require('../utils/aiSuggestions');
-const { heavyLimiter } = require('../middleware/rateLimit');
+const { aiLimiter } = require('../middleware/rateLimit');
 const logger = require('../utils/logger');
 
 /** Loads the model of :id and checks that the user may change it. */
@@ -102,7 +102,7 @@ router.post('/prompt-preview', authenticate, requirePermission('manageSettings')
 // Takes the small picture the browser made of the files, the name and description typed so
 // far and the file names. Nothing is stored and the files themselves never come here.
 const draftUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 10 } });
-router.post('/suggest-draft', authenticate, requirePermission('upload'), heavyLimiter, (req, res, next) => {
+router.post('/suggest-draft', authenticate, requirePermission('upload'), aiLimiter, (req, res, next) => {
   draftUpload.single('image')(req, res, err => {
     if (!err) return next();
     res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'The picture is too big (3 MB at most)' : 'The picture could not be read' });
@@ -136,7 +136,7 @@ router.get('/models/:id/suggestions', authenticate, (req, res) => {
 });
 
 // Asks the AI now and waits for its answer.
-router.post('/models/:id/suggestions', authenticate, async (req, res) => {
+router.post('/models/:id/suggestions', authenticate, aiLimiter, async (req, res) => {
   try {
     const model = editableModel(req, res);
     if (!model) return;
