@@ -7126,6 +7126,10 @@ async function runAiTests() {
     assert(askDesc.includes('"description"') && askDesc.includes('do not invent') && askDesc.includes('what makes it recognisable') && askDesc.includes('Do not mention colours') && !askDesc.includes('(colours,') && askDesc.includes('not generic'), 'The prompt should ask for a specific description, rule out generic filler, and say not to invent facts');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"A **grey** cat, curled up.\\n\\nGood for shelves."}').description === 'A grey cat, curled up. Good for shelves.', 'Markdown and line breaks are taken out of a description');
     assert(ai.parseAnswer('{"tags":["cat"],"description":"<script>x</script>"}').description === null, 'A description with markup is left out');
+    const desc = text => ai.parseAnswer(JSON.stringify({ tags: ['cat'], description: text })).description;
+    assert(desc('Fits a spool under 5 cm and over 3 cm: 3 < 5 > 2, M3 #4 at 50% & more, snake_case.') === 'Fits a spool under 5 cm and over 3 cm: 3 < 5 > 2, M3 #4 at 50% & more, snake_case.', `Common symbols should stay in a description: ${desc('Fits a spool under 5 cm and over 3 cm: 3 < 5 > 2, M3 #4 at 50% & more, snake_case.')}`);
+    assert(desc('# Heading\nAn _egg_ with `code` and **bold**.') === 'Heading An egg with code and bold.', `Markdown marks should still go: ${desc('# Heading\nAn _egg_ with `code` and **bold**.')}`);
+    assert(desc('A cat <b>bold</b>') === null && desc('A cat <img src=x onerror=1>') === null && desc('x <!-- y -->') === null, 'HTML in a description still leaves it out');
     assert(ai.parseAnswer('{"tags":["cat"]}').description === null, 'No description in the answer');
     const cutOff = ai.parseAnswer('Here you go: {"tags": ["egg", "alien"], "category": "Props", "description": "An egg that is open at');
     assert(cutOff.tags.join(',') === 'egg,alien' && cutOff.category === 'Props', `An answer cut off after its tags should still give them: ${JSON.stringify(cutOff)}`);
@@ -7298,6 +7302,23 @@ async function runAiTests() {
       const or = mock.requests.find(q => q.url === '/openrouter/chat/completions');
       assert(or.headers.authorization === 'Bearer sk-or-SECRET' && or.body.model === 'x/y:free', 'OpenRouter should get its key and the free model');
       assert(or.body.messages[0].content.some(c => c.type === 'image_url' && c.image_url.url.startsWith('data:image/png;base64,')), 'OpenRouter should get the picture');
+    });
+
+    await check('AI: free providers are tried before a paid one whatever the saved order is, and a paid one asked on its own is still asked', async () => {
+      mock.requests.length = 0;
+      const providers = [
+        { id: 'claude', enabled: true, model: 'claude-haiku-5-5', apiKey: 'sk-ant-GOOD_KEY_1234' },
+        { id: 'openrouter', enabled: true, model: 'x/y:free', apiKey: 'sk-or-SECRET' }
+      ];
+      const r = await ai.suggestWith(providers, request, { endpoints });
+      assert(r.provider === 'openrouter' && !mock.requests.some(q => q.url.startsWith('/claude/')), `The free provider should answer and Claude should not be asked: ${r.provider} ${JSON.stringify(mock.requests.map(q => q.url))}`);
+      mock.requests.length = 0;
+      const alone = await ai.suggestWith([providers[0]], request, { endpoints });
+      assert(alone.provider === 'claude' && mock.requests.length === 1, `Claude on its own should be asked: ${alone.provider}`);
+      // A failed free one still falls through to the paid one.
+      const down = [providers[0], { id: 'ollama', enabled: true, model: 'llava', url: `http://127.0.0.1:${deadPort}` }];
+      const fell = await ai.suggestWith(down, request, { endpoints });
+      assert(fell.provider === 'claude' && fell.failures.length === 1 && fell.failures[0].provider === 'ollama', `Ollama is tried first, then Claude: ${JSON.stringify(fell.failures)}`);
     });
 
     await check('AI: an empty answer says why it was empty', async () => {

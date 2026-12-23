@@ -4,6 +4,12 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.7 (December 23, 2026): AI descriptions keep common symbols, and free providers always go first
+
+- **AI descriptions keep common symbols ([#218](https://github.com/RrrrobertB1992/LayerLoft/pull/218)):** a description with a `<` or `>` in it (for example "fits a spool under 5 cm, 3 < 5") was dropped completely. Only a description that holds HTML (a tag such as `<b>` or `<img ...>`) is dropped now. Symbols such as `<`, `>`, `#`, `%`, `&` and `_` inside words stay; markdown marks (`**bold**`, `` `code` ``, `_emphasis_` and a `#` heading mark) are still taken out.
+- **Free providers always go first ([#218](https://github.com/RrrrobertB1992/LayerLoft/pull/218)):** Settings > AI already kept free and paid providers in separate groups, but the server used the saved order as it was. A paid provider (Claude) is now only asked after every free one that is turned on has failed, or on its own from its own button, whatever order was saved.
+- A comment in the code that sat above the wrong function was moved.
+
 ### 4.12.6 (December 22, 2026): The AI description no longer lists colours
 
 - **AI descriptions leave out colours ([#215](https://github.com/RrrrobertB1992/LayerLoft/pull/215)):** the built-in wording asked for colours among the details, so the second sentence was often only the colours of the model (a facehugger egg was "dark brown with a red inside"), which the picture already shows and which some models do not have. The second sentence is now about what makes the model recognisable (shape, parts, clothing, markings, pose, expression, or what it is from), and colours and materials are left out. A description box you have edited under Settings > AI keeps your wording; press **Reset to default** to get the new one.
