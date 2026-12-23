@@ -5550,6 +5550,15 @@ async function runModelSiteTests() {
     assert(tips([{ type: 'summary', name: 'Summary', data: 'x' }, { type: 'tips', name: 'Print Settings', data: ['y'] }, null, 'junk']) === 'Print slowly.', 'Other parts are not added');
     assert(modelSites.mapThing('5', { name: 'V', details_parts: [{ name: 'Post-Printing', data: ['<script>alert(1)</script>'] }] }).printTips === '', 'Nothing is added when the part holds only scripts');
     assert(modelSites.mapThing('5', { name: 'V', details_parts: [{ name: 'post printing', data: [{ body: '<img src=x onerror=alert(1)>' }] }] }).printTips === '', 'A picture with an unsafe address adds nothing');
+    // A part that holds only a picture: a bare address, an object with sizes, or an <img>.
+    const pic = 'https://cdn.thingiverse.com/assets/x/post.jpg';
+    for (const data of [[pic], [{ url: pic }], [{ image: { sizes: [{ type: 'display', size: 'large', url: pic }] } }], '<p><img src="' + pic + '" alt="after"></p>', [{ sizes: [{ type: 'display', size: 'medium', url: pic }] }]]) {
+      const t = tips([{ type: 'tips', name: 'Post-Printing', data }]);
+      assert(t === `Print slowly.\n\n## Post-Processing\n\n![${typeof data === 'string' ? 'after' : ''}](${pic})`, `A picture-only part should be kept: ${JSON.stringify(data)} -> ${JSON.stringify(t)}`);
+    }
+    assert(tips([{ name: 'Post-Printing', data: [{ url: 'javascript:alert(1)' }, 'data:image/png;base64,AAAA', { image: { sizes: [{ type: 'display', size: 'large', url: 'javascript:x' }] } }] }]) === 'Print slowly.', 'Unsafe picture addresses add nothing');
+    const shapes = modelSites.postPartShapes({ details_parts: [{ type: 'tips', name: 'Post-Printing', data: [{ image_id: 7, secret_text: 'do not log me' }] }, { name: 'Summary', data: 'x' }] });
+    assert(shapes.length === 1 && shapes[0].includes('image_id: number') && !JSON.stringify(shapes).includes('do not log me'), `The shape has names and kinds, never content: ${JSON.stringify(shapes)}`);
     assert(modelSites.mapThing('5', { name: 'V' }).printTips === '' && modelSites.mapThing('5', { name: 'V', details_parts: 'odd' }).printTips === '', 'No parts, or odd ones, add nothing');
   });
 

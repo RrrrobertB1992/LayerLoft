@@ -409,21 +409,43 @@ function imageUrl(image) {
  * details_parts), as Markdown, or ''. The part is found by its name; its text may be one HTML
  * string or a list or object holding strings, so every text inside it is used.
  */
+const POST_PART = /post[\s_-]*(print|process)/i;
+const PICTURE_ADDRESS = /^https?:\/\/\S+\.(png|jpe?g|gif|webp)(\?\S*)?$/i;
+
 function postProcessingOf(thing) {
   const texts = [];
+  // A picture (an address, or an object with sizes like the thing's own pictures) becomes an <img>
+  // for htmlToMarkdown, which keeps only http(s) addresses.
+  const picture = url => { if (httpUrl(url)) texts.push(`<img src="${String(url).replace(/"/g, '%22')}">`); };
   const gather = (v, depth = 0) => {
-    if (depth > 4 || texts.length > 50) return;
-    if (typeof v === 'string') { if (v.trim()) texts.push(v); return; }
+    if (depth > 5 || texts.length > 50) return;
+    if (typeof v === 'string') { if (PICTURE_ADDRESS.test(v.trim())) picture(v.trim()); else if (v.trim() && !/^(?!https?:)[a-z][a-z0-9+.-]*:\S*$/i.test(v.trim())) texts.push(v); return; }
     if (Array.isArray(v)) { for (const x of v) gather(x, depth + 1); return; }
     if (v && typeof v === 'object') {
-      for (const k of ['title', 'body', 'text', 'content', 'description', 'html', 'value', 'data']) if (k in v) gather(v[k], depth + 1);
+      const own = imageUrl(v);
+      if (own) { picture(own); return; }
+      for (const k of ['title', 'body', 'text', 'content', 'description', 'html', 'value', 'data', 'image', 'images', 'url', 'src', 'image_url', 'full_url', 'large', 'display_url']) if (k in v) gather(v[k], depth + 1);
     }
   };
   for (const part of asArray(thing && thing.details_parts)) {
     if (!part || typeof part !== 'object') continue;
-    if (/post[\s_-]*(print|process)/i.test(`${part.name || ''} ${part.type || ''}`)) gather(part.data !== undefined ? part.data : part, 0);
+    if (POST_PART.test(`${part.name || ''} ${part.type || ''}`)) gather(part.data !== undefined ? part.data : part, 0);
   }
   return htmlToMarkdown(texts.join('\n\n'));
+}
+
+/**
+ * What a Post-Printing part is made of, with no content: names and kinds only ("data: array(1) of
+ * object{image_id: number}"). Logged when a part gave nothing, so its real form can be learned.
+ */
+function postPartShapes(thing) {
+  const shape = (v, depth = 0) => {
+    if (v === null) return 'null';
+    if (Array.isArray(v)) return `array(${v.length})${v.length && depth < 4 ? ` of ${shape(v[0], depth + 1)}` : ''}`;
+    if (typeof v === 'object') return depth < 4 ? `object{${Object.keys(v).slice(0, 12).map(k => `${String(k).slice(0, 30)}: ${shape(v[k], depth + 1)}`).join(', ')}}` : 'object';
+    return typeof v;
+  };
+  return asArray(thing && thing.details_parts).filter(p => p && typeof p === 'object' && POST_PART.test(`${p.name || ''} ${p.type || ''}`)).map(p => shape(p));
 }
 
 /**
@@ -718,6 +740,11 @@ async function importFromLink({ link, userId, categoryId = null }) {
     client.getTags(parsed.id).catch(() => [])
   ]);
   const info = mapThing(parsed.id, thing, { files, images, tags });
+  const postShapes = postPartShapes(thing);
+  if (postShapes.length && !/## Post-Processing/.test(info.printTips)) {
+    // The part exists but gave nothing: its make-up (no content) goes to the log to learn from.
+    require('./logger').info('Model sites', `Thingiverse thing ${parsed.id}: a Post-Printing part gave no text or picture. Its make-up: ${postShapes.join(' | ')}`);
+  }
 
   // Only the file types an upload takes. The others are listed back as skipped.
   const skipped = [];
@@ -886,6 +913,7 @@ module.exports = {
   parseModelLink,
   htmlToText,
   htmlToMarkdown,
+  postPartShapes,
   decodeEntities,
   thingiverseApiBase,
   thingiverseClient,

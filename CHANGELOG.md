@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.11 (December 23, 2026): Thingiverse Post-Printing parts that hold only pictures are kept
+
+- **A Post-Printing part that holds only a picture is kept ([#220](https://github.com/RrrrobertB1992/LayerLoft/pull/220)):** a Thingiverse thing whose Post-Printing section is only a picture added nothing to Print Tips. A picture in that part (an address, a picture object like the thing's own pictures, or an `<img>`) now shows under the **Post-Processing** heading. If a Post-Printing part still gives nothing, the server log (Model sites) now says what shape it had (field names and kinds only, never the content), so the real form can be learned.
+
 ### 4.12.10 (December 23, 2026): Thingiverse descriptions keep their formatting, and Post-Printing is added
 
 - **A Thingiverse description keeps its formatting ([#219](https://github.com/RrrrobertB1992/LayerLoft/pull/219)):** adding a model from a Thingiverse link used to turn its description and instructions into plain text. They are now turned into the Markdown LayerLoft shows, so headings, bold, italic, strikethrough, lists, numbered lists, links, pictures, code blocks and rules look as they do on Thingiverse. Nothing of the original HTML is kept: scripts, styles, frames, forms, event attributes and inline CSS are removed, and a link or picture only keeps an http(s) address (a link may also be a mailto). Colours, font sizes, alignment and tables have no Markdown form: a table becomes one line of text for each row. Models you already added keep their plain text.
