@@ -138,6 +138,83 @@ function htmlToText(input, maxLength = 20000) {
   return s;
 }
 
+/** An address that is safe to keep in a Markdown link or picture: http(s) (or mailto for a link), nothing that breaks the Markdown. */
+function markdownUrl(value, { mail = false } = {}) {
+  const url = decodeEntities(String(value || '')).trim().replace(/[\u0000-\u001f\u007f]+/g, '').replace(/\s+/g, '%20').slice(0, 2000);
+  if (!(mail ? /^(https?:\/\/|mailto:)/i : /^https?:\/\//i).test(url)) return '';
+  return url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\*/g, '%2A').replace(/`/g, '%60').replace(/~/g, '%7E').replace(/\[/g, '%5B').replace(/\]/g, '%5D').replace(/</g, '%3C').replace(/>/g, '%3E').replace(/"/g, '%22');
+}
+
+/**
+ * HTML as the Markdown LayerLoft shows (headings, bold, italic, strikethrough, lists, links,
+ * pictures, code, rules), so a description keeps its look. Nothing of the HTML is kept:
+ * scripts, styles, frames, comments, event attributes, inline CSS and every tag that has no
+ * Markdown form are removed, and a link or picture is kept only with an http(s) address (a
+ * mailto for a link). LayerLoft also escapes the text when it shows it.
+ */
+function htmlToMarkdown(input, maxLength = 20000) {
+  if (typeof input !== 'string' || !input) return '';
+  let s = input.slice(0, 500000);
+  s = s.replace(/<!--[\s\S]*?-->/g, '');
+  s = s.replace(/<\s*(script|style|iframe|object|embed|noscript|template|svg|form|textarea|select|button|head)\b[\s\S]*?<\s*\/\s*\1\s*>/gi, ' ');
+  // Code first, kept apart so nothing below changes what is inside it.
+  const kept = [];
+  const keep = text => `\u0000${kept.push(text) - 1}\u0000`;
+  const plain = html => decodeEntities(html.replace(/<[^>]*>/g, '')).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
+  s = s.replace(/<\s*pre\b[^>]*>([\s\S]*?)<\s*\/\s*pre\s*>/gi, (m, code) => `\n\n${keep('```\n' + plain(code.replace(/<\s*br\s*\/?\s*>/gi, '\n')).replace(/```/g, "'''").replace(/\r\n?/g, '\n').trim() + '\n```')}\n\n`);
+  s = s.replace(/<\s*code\b[^>]*>([\s\S]*?)<\s*\/\s*code\s*>/gi, (m, code) => { const t = plain(code).replace(/`/g, "'").replace(/\s+/g, ' ').trim(); return t ? keep('`' + t + '`') : ''; });
+  // Links and pictures.
+  s = s.replace(/<\s*img\b([^>]*)>/gi, (m, attrs) => {
+    const src = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    const alt = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    const url = src ? markdownUrl(src[1] !== undefined ? src[1] : src[2]) : '';
+    if (!url) return '';
+    const text = decodeEntities(alt ? (alt[1] !== undefined ? alt[1] : alt[2]) : '').replace(/[\[\]()*`~\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150);
+    return `\n\n![${text}](${url})\n\n`;
+  });
+  s = s.replace(/<\s*a\b([^>]*)>([\s\S]*?)<\s*\/\s*a\s*>/gi, (m, attrs, inner) => {
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    const url = href ? markdownUrl(href[1] !== undefined ? href[1] : href[2], { mail: true }) : '';
+    const text = inner.replace(/<\s*br\s*\/?\s*>/gi, ' ');
+    // A picture inside a link stays a picture (its own line); the text of other links is plain.
+    const pictures = text.match(/!\[[^\]]*\]\([^)]*\)/g);
+    const label = decodeEntities(text.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/<[^>]*>/g, '')).replace(/[\[\]*`~]+/g, '').replace(/\s+/g, ' ').trim();
+    const link = !url ? label : (pictures && !label ? '' : `[${label || url}](${url})`);
+    return pictures ? `\n\n${pictures.join('\n\n')}\n\n${link}` : link;
+  });
+  // Emphasis (the text inside is trimmed, so no mark sits next to a space).
+  const mark = (re, open, close) => { s = s.replace(re, (m, a, b) => { const t = (b === undefined ? a : b).trim(); return t ? `${open}${t}${close}` : ''; }); };
+  mark(/<\s*(strong|b)\b[^>]*>([\s\S]*?)<\s*\/\s*\1\s*>/gi, '**', '**');
+  mark(/<\s*(em|i)\b[^>]*>([\s\S]*?)<\s*\/\s*\1\s*>/gi, '*', '*');
+  mark(/<\s*(del|s|strike)\b[^>]*>([\s\S]*?)<\s*\/\s*\1\s*>/gi, '~~', '~~');
+  // Headings (LayerLoft shows four levels).
+  s = s.replace(/<\s*h([1-6])\b[^>]*>([\s\S]*?)<\s*\/\s*h\1\s*>/gi, (m, n, inner) => {
+    const t = inner.replace(/<\s*br\s*\/?\s*>/gi, ' ').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    return t ? `\n\n${'#'.repeat(Math.min(Number(n), 4))} ${t}\n\n` : '';
+  });
+  // Lists: numbers for an ordered list, dashes for the rest. Nested lists are flattened.
+  s = s.replace(/<\s*ol\b[^>]*>([\s\S]*?)<\s*\/\s*ol\s*>/gi, (m, inner) => { let n = 0; return '\n\n' + inner.replace(/<\s*li\b[^>]*>/gi, () => `\n${++n}. `) + '\n\n'; });
+  s = s.replace(/<\s*li\b[^>]*>/gi, '\n- ');
+  s = s.replace(/<\s*hr\b[^>]*>/gi, '\n\n---\n\n');
+  s = s.replace(/<\s*br\s*\/?\s*>/gi, '\n');
+  s = s.replace(/<\s*(td|th)\b[^>]*>/gi, '').replace(/<\s*\/\s*(td|th)\s*>/gi, ' | ');
+  s = s.replace(/<\s*\/?\s*(p|div|ul|ol|tr|table|thead|tbody|blockquote|section|article|figure|figcaption|h[1-6]|dl|dt|dd)\b[^>]*>/gi, '\n\n');
+  s = s.replace(/<\s*\/?\s*[a-z!][^>]*>/gi, '');
+  s = decodeEntities(s);
+  s = s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, c => (c === '\u0000' ? c : ''));
+  s = s.split('\n').map(line => line.replace(/[ \t\u00a0]+/g, ' ').trim().replace(/ ?\|$/, '')).join('\n');
+  s = s.replace(/\u0000(\d+)\u0000/g, (m, i) => kept[Number(i)] || '');
+  s = s.replace(/\n{3,}/g, '\n\n').trim();
+  if (s.length > maxLength) {
+    const cut = s.slice(0, maxLength);
+    const at = cut.lastIndexOf('\n');
+    s = (at > maxLength / 2 ? cut.slice(0, at) : cut).trimEnd() + '\n…';
+    // A code block cut in half is closed again.
+    if ((s.match(/```/g) || []).length % 2) s = s.replace(/\n…$/, '\n```\n…');
+  }
+  return s;
+}
+
 /** One line of plain text, at most max characters, or ''. */
 function oneLine(value, max = 200) {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
@@ -384,8 +461,8 @@ function mapThing(thingId, thing, { files = [], images = [], tags = [] } = {}) {
   return {
     thingId: String(thingId),
     name: oneLine(thing.name, 200) || `Thingiverse thing ${thingId}`,
-    description: htmlToText(descriptionRaw),
-    printTips: htmlToText(instructionsRaw),
+    description: htmlToMarkdown(descriptionRaw),
+    printTips: htmlToMarkdown(instructionsRaw),
     creator,
     license: oneLine(thing.license, 200),
     sourceUrl: `https://www.thingiverse.com/thing:${thingId}`,
@@ -786,6 +863,7 @@ module.exports = {
   ModelSiteError,
   parseModelLink,
   htmlToText,
+  htmlToMarkdown,
   decodeEntities,
   thingiverseApiBase,
   thingiverseClient,

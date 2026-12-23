@@ -5504,7 +5504,21 @@ async function runModelSiteTests() {
     assert(form.includes('Show token') && !empty.includes('Show token'), 'The Show token button belongs beside a saved token only');
   });
 
-  await check('Add from link: Thingiverse\'s answer is mapped to name, plain-text description, creator, license, tags, pictures (main one first) and files, and odd fields are left out', () => {
+  await check('Add from link: a Thingiverse description keeps its formatting as Markdown, and nothing in it can run', () => {
+    const md = modelSites.htmlToMarkdown;
+    const nice = md('<h2>Print it</h2><p>Use <strong>0.2 mm</strong> layers, <em>no</em> <del>raft</del>.</p><ul><li>One</li><li>Two</li></ul><ol><li>First</li><li>Second</li></ol><p><a href="https://example.com/a?x=1&amp;y=(2)">link</a> and <a href="mailto:a@b.co">mail</a></p><img src="https://cdn.example.com/p.jpg" alt="The [part]"><pre>M3 x 10\n  *keep* <b>this</b></pre><p>Run <code>G28</code></p><hr><table><tr><td>a</td><td>b</td></tr></table>');
+    assert(nice === '## Print it\n\nUse **0.2 mm** layers, *no* ~~raft~~.\n\n- One\n- Two\n\n1. First\n2. Second\n\n[link](https://example.com/a?x=1&y=%282%29) and [mail](mailto:a@b.co)\n\n![The part](https://cdn.example.com/p.jpg)\n\n```\nM3 x 10\n  *keep* this\n```\n\nRun `G28`\n\n---\n\na | b', `Markdown: ${JSON.stringify(nice)}`);
+    const bad = md('<script>alert(1)</script><p onclick="x()" style="background:url(javascript:x)">hi</p><iframe src="https://evil.example"></iframe><object data=x></object><a href="javascript:alert(1)">js</a><a href="  JaVaScRiPt:alert(1)">js2</a><a href="data:text/html,<script>alert(1)</script>">d</a><a href="//evil.example/x">proto</a><a href="vbscript:x">vb</a><img src="javascript:alert(1)" alt="x"><img src="data:image/svg+xml,<svg onload=alert(1)>"><img src="x" onerror="alert(1)"><svg onload="alert(1)"><circle/></svg><form action="https://evil.example"><input name="p"><button>go</button></form><b onmouseover="x()">bold</b><a href="https://ok.example/a)b](javascript:alert(1)">trick</a><!-- <script>alert(1)</script> --><scr<script>ipt>alert(1)</script>');
+    assert(!/<\s*\/?\s*(script|iframe|object|svg|form|input|button|img|style)\b|onerror|onclick|onload|onmouseover|alert\(1\)\)|\]\(\s*(javascript|data|vbscript|\/\/)/i.test(bad), `Something that could run was kept: ${JSON.stringify(bad)}`);
+    assert(!/\]\([^)]*\)[^\s]*javascript:/i.test(bad), `A link was broken open: ${JSON.stringify(bad)}`);
+    assert(bad.includes('hi') && bad.includes('js') && !/\]\(https:\/\/ok\.example\/a\)/.test(bad), `The text should stay and a ")" in an address be encoded: ${JSON.stringify(bad)}`);
+    for (const link of bad.match(/\]\(([^)]*)\)/g) || []) assert(/^\]\((https?:\/\/|mailto:)[^\s]*\)$/i.test(link), `Only http(s) and mailto addresses may be kept: ${link}`);
+    assert(md('') === '' && md(null) === '' && md('<p></p><b> </b>') === '', 'Empty input gives nothing');
+    const long = md(`<p>${'word '.repeat(10000)}</p>`, 1000);
+    assert(long.length <= 1002 && long.endsWith('…'), `A long description is cut: ${long.length}`);
+  });
+
+  await check('Add from link: Thingiverse\'s answer is mapped to name, Markdown description, creator, license, tags, pictures (main one first) and files, and odd fields are left out', () => {
     const thing = {
       name: 'Clip <b>One</b>', creator: { name: 'maker_jo' }, license: 'Creative Commons - Attribution',
       description_html: '<p>Hello &amp; <script>alert(1)</script>welcome</p><ul><li>One</li><li>Two</li></ul><a href="https://example.com/x">here</a><a href="javascript:alert(1)">bad</a><img src="https://example.com/t.png" onerror="alert(1)"><style>p{}</style>&#60;b&#62;',
@@ -5520,7 +5534,7 @@ async function runModelSiteTests() {
     const files = [{ name: '../../etc/clip.stl', size: 100, download_url: 'https://api.thingiverse.com/files/1/download', direct_url: 'https://cdn.thingiverse.com/x/clip.stl' }, { name: 'x.stl', download_url: 'javascript:alert(1)' }, null];
     const m = modelSites.mapThing('77', thing, { files, images, tags });
     assert(m.name === 'Clip One', `name: ${m.name}`);
-    assert(m.description === 'Hello & welcome\n\n- One\n- Two\nhere (https://example.com/x)bad <b>', `description: ${JSON.stringify(m.description)}`);
+    assert(m.description === 'Hello & welcome\n\n- One\n- Two\n\n[here](https://example.com/x)bad\n\n![](https://example.com/t.png)\n\n<b>', `description: ${JSON.stringify(m.description)}`);
     assert(!/<script|alert\(1\)\)|onerror|<img|<style/i.test(m.description) && !m.description.includes('javascript:'), `description kept HTML: ${m.description}`);
     assert(m.printTips === 'Use supports.', `print tips: ${m.printTips}`);
     assert(m.creator === 'maker_jo' && m.license === 'Creative Commons - Attribution', `creator/license: ${m.creator} / ${m.license}`);
@@ -5688,7 +5702,7 @@ async function runModelSiteTests() {
       const d = m.data;
       assert(d.name === 'Cable Clip' && d.creator === 'maker_jo' && d.license === 'Creative Commons - Attribution' && d.source_url === 'https://www.thingiverse.com/thing:4242',
         `Details: ${JSON.stringify({ name: d.name, creator: d.creator, license: d.license, source: d.source_url })}`);
-      assert(d.description.startsWith('A clip for cables & wires.') && !/<|script|alert/.test(d.description), `Description: ${JSON.stringify(d.description)}`);
+      assert(d.description.startsWith('A clip for **cables** & wires.') && d.description.includes('- Fits 5 mm') && d.description.includes('[guide](https://example.com/guide)') && !/<|script|alert|onerror/.test(d.description), `Description: ${JSON.stringify(d.description)}`);
       assert(d.print_tips === 'Print with 0.2 mm layers.', `Print tips: ${d.print_tips}`);
       const tagNames = (d.tags || []).map(t => t.name);
       assert(tagNames.includes('cable') && tagNames.includes('organizer'), `Tags: ${JSON.stringify(tagNames)}`);
