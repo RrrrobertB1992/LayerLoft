@@ -4,6 +4,12 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.9 (December 23, 2026): AI descriptions keep common symbols, and free providers always go first
+
+- **AI descriptions keep common symbols ([#218](https://github.com/RrrrobertB1992/LayerLoft/pull/218)):** a description with a `<` or `>` in it (for example "fits a spool under 5 cm, 3 < 5") was dropped completely. Only a description that holds HTML (a tag such as `<b>` or `<img ...>`) is dropped now. Symbols such as `<`, `>`, `#`, `%`, `&` and `_` inside words stay; markdown marks (`**bold**`, `` `code` ``, `_emphasis_` and a `#` heading mark) are still taken out.
+- **Free providers always go first ([#218](https://github.com/RrrrobertB1992/LayerLoft/pull/218)):** Settings > AI already kept free and paid providers in separate groups, but the server used the saved order as it was. A paid provider (Claude) is now only asked after every free one that is turned on has failed, or on its own from its own button, whatever order was saved.
+- A comment in the code that sat above the wrong function was moved.
+
 ### 4.12.8 (December 23, 2026): STL files with zero normals are lit in the grid
 
 - **STL files with zero normals no longer draw black in the model grid ([#216](https://github.com/RrrrobertB1992/LayerLoft/pull/216)):** some exporters write every normal of an STL as 0 0 0. The model grid pictures (and the pictures in the New Model dialog) kept those, so the model came out black or flat. The normals are now worked out from the triangles when the file's are all zero; normals that are in the file are kept. The model page already did this.

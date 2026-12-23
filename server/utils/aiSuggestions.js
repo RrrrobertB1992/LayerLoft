@@ -442,11 +442,6 @@ function saveRow(modelId, { status, tags = [], category = null, description = nu
 }
 
 /**
- * Asks the AI for a model's tags and category now, and keeps the answer for the
- * model page. Nothing is given to the model. Throws an AiError (with every
- * provider's reason) when none could answer.
- */
-/**
  * The providers to ask: all that are turned on, in order, or only the one named (a button
  * for one provider). A name that is not a provider is a 400; one that is turned off, a 409.
  */
@@ -458,6 +453,11 @@ function providersToAsk(s, only) {
   return [p];
 }
 
+/**
+ * Asks the AI for a model's tags and category now, and keeps the answer for the
+ * model page. Nothing is given to the model. Throws an AiError (with every
+ * provider's reason) when none could answer.
+ */
 async function suggestForModel(modelId, { auto = false, provider = null, opts = {} } = {}) {
   const id = Number(modelId);
   if (running.has(id)) return running.get(id);
