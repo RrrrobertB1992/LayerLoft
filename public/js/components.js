@@ -1231,7 +1231,7 @@ const UI = {
           ${model.print_tips ? `
           <div class="glass-panel" style="margin-top:16px">
             <div class="panel-header"><div class="panel-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:6px"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5.76.76 1.23 1.52 1.41 2.5"/></svg>Print Tips</div></div>
-            <div class="panel-body"><div class="detail-tips">${this.escapeHtml(model.print_tips)}</div></div>
+            <div class="panel-body"><div class="detail-tips">${this.renderMarkdown(model.print_tips)}</div></div>
           </div>` : ''}
         </div>
       </div>`;

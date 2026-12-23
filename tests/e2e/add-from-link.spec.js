@@ -61,6 +61,13 @@ test('Add from link adds a Thingiverse thing with its creator, license, source, 
   await expect(page.locator('.badge-tag', { hasText: 'cable' })).toBeVisible();
   await expect(page.locator('.badge-tag', { hasText: 'organizer' })).toBeVisible();
   await expect(page.locator('.detail-description')).toContainText('A clip for cables & wires.');
+  // The print tips are shown as formatted text: the Post-Processing heading, bold and the picture, not the Markdown marks.
+  const tips = page.locator('.detail-tips');
+  await expect(tips).toContainText('Print with 0.2 mm layers.');
+  await expect(tips.locator('h2', { hasText: 'Post-Processing' })).toBeVisible();
+  await expect(tips.locator('strong', { hasText: 'edges' })).toBeVisible();
+  await expect(tips.locator('img[src="https://example.com/after.png"]')).toHaveCount(1);
+  await expect(tips).not.toContainText('##');
   await expect(page.locator('#tab-content-files .file-name', { hasText: 'cable_clip.stl' })).toBeVisible();
   await expectViewerLoaded(page, modelId);
   expectNoBrowserErrors(page);
