@@ -4325,9 +4325,17 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
     escaped = escaped.replace(/^\s*[-*+]\s+(.*)$/gim, '<li style="margin-left:20px">$1</li>');
     escaped = escaped.replace(/^\s*\d+\.\s+(.*)$/gim, '<li style="margin-left:20px">$1</li>');
 
+    // A picture alone on its line is a block of its own.
+    escaped = escaped.replace(/^[ \t]*(<img [^>\n]*>)[ \t]*$/gim, '<div class="md-figure">$1</div>');
+
     // Newlines to BR
     escaped = escaped.replace(/\n/gim, '<br>');
     escaped = escaped.replace(/\u0000(\d+)\u0000/g, (m, i) => codeParts[Number(i)]);
+
+    // Headings, rules, code blocks and lone pictures space themselves: the line breaks next to
+    // them (a blank line before or after) would only add a gap.
+    escaped = escaped.replace(/(?:<br>)+(?=<(?:h[1-4]|hr|pre|div class="md-figure")[ >])/g, '');
+    escaped = escaped.replace(/(<\/h[1-4]>|<hr>|<\/pre>|<\/div>)(?:<br>)+/g, '$1');
 
     return `<div class="markdown-body">${escaped}</div>`;
   },
