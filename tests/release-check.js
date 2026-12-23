@@ -5747,7 +5747,7 @@ async function runModelSiteTests() {
       assert(d.name === 'Cable Clip' && d.creator === 'maker_jo' && d.license === 'Creative Commons - Attribution' && d.source_url === 'https://www.thingiverse.com/thing:4242',
         `Details: ${JSON.stringify({ name: d.name, creator: d.creator, license: d.license, source: d.source_url })}`);
       assert(d.description.startsWith('A clip for **cables** & wires.') && d.description.includes('- Fits 5 mm') && d.description.includes('[guide](https://example.com/guide)') && !/<|script|alert|onerror/.test(d.description), `Description: ${JSON.stringify(d.description)}`);
-      assert(d.print_tips === 'Print with 0.2 mm layers.', `Print tips: ${d.print_tips}`);
+      assert(d.print_tips === 'Print with 0.2 mm layers.\n\n## Post-Processing\n\nSand the **edges**.\n\n![](https://example.com/after.png)', `Print tips: ${d.print_tips}`);
       const tagNames = (d.tags || []).map(t => t.name);
       assert(tagNames.includes('cable') && tagNames.includes('organizer'), `Tags: ${JSON.stringify(tagNames)}`);
       const names = (d.files || []).map(f => f.original_name).sort();
