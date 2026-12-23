@@ -116,7 +116,21 @@ async function unblockIP(ip) {
   return blockedIPsStore.delete(ip);
 }
 
+// Asking the AI for suggestions: it can cost money (a paid provider), so one person gets a
+// number of asks per 10 minutes, set in Settings > AI (100 unless changed). Counted per
+// signed-in user, so one person's bulk run does not use up another's.
+const aiLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: () => require('../utils/aiSuggestions').rateLimit(),
+  keyGenerator: (req) => (req.user && req.user.id != null ? `user:${req.user.id}` : rateLimit.ipKeyGenerator(req.ip)),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many AI suggestions in a short time. Try again in a few minutes (an admin can raise the limit in Settings > AI).' },
+  validate: { xForwardedForHeader: false }
+});
+
 module.exports = {
+  aiLimiter,
   apiLimiter,
   authLimiter,
   revealLimiter,

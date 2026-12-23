@@ -136,6 +136,7 @@ Object.assign(UI, {
 
   /** Settings > AI. */
   aiSettingsForm(settings) {
+    this.aiSettings = settings;
     const on = (settings.providers || []).filter(p => p.enabled).map(p => p.label);
     return `
       <div id="ai-settings" style="display:flex;flex-direction:column;gap:18px">
@@ -286,6 +287,19 @@ Object.assign(UI, {
       </div>`;
   },
 
+  /** The limit on suggestions, on a paid provider's row because that is where they cost money. */
+  aiRateLimitControl(id) {
+    const s = this.aiSettings || {};
+    return `
+          <div>
+            <div style="font-weight:600;font-size:.85rem;margin-bottom:6px">4. Limit</div>
+            <label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.8rem;color:var(--text-secondary)">
+              <input type="number" class="form-input ai-rate-limit" id="ai-${this.esc(id)}-rate" min="1" max="${s.rate_limit_max || 10000}" step="1" value="${Number(s.rate_limit) || s.rate_limit_default || 100}" style="width:90px;padding:6px 8px;font-size:.85rem" aria-label="Suggestions each person may ask for in ${s.rate_window_minutes || 10} minutes">
+              suggestions each person may ask for in ${s.rate_window_minutes || 10} minutes (counts every provider, so a long bulk run stops before it spends too much)
+            </label>
+          </div>`;
+  },
+
   /** One provider in Settings > AI: a slim row that opens to connect, choose models and test. */
   aiProviderRow(p, index) {
     const id = this.esc(p.id);
@@ -350,6 +364,7 @@ Object.assign(UI, {
               <span class="ai-test-result" id="ai-test-${id}-result" style="font-size:.8rem"></span>
             </div>
           </div>
+          ${p.paid ? this.aiRateLimitControl(p.id) : ''}
         </div>
       </div>`;
   },
@@ -814,7 +829,8 @@ Object.assign(App, {
     }
     const prompts = {};
     document.querySelectorAll('#ai-prompt-settings .ai-prompt-text').forEach(t => { prompts[t.id.replace('ai-prompt-', '')] = t.value; });
-    return { order: rows.map(r => r.dataset.provider), providers, ...(Object.keys(prompts).length ? { prompts } : {}) };
+    const rate = document.querySelector('#ai-provider-list .ai-rate-limit');
+    return { order: rows.map(r => r.dataset.provider), providers, ...(rate ? { rate_limit: rate.value } : {}), ...(Object.keys(prompts).length ? { prompts } : {}) };
   },
 
   resetAiPrompt(part) {

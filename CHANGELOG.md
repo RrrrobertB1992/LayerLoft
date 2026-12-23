@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.7 (December 23, 2026): Limit how many AI suggestions each person can ask for
+
+- **A limit on AI suggestions ([#217](https://github.com/RrrrobertB1992/LayerLoft/pull/217)):** each person can ask for 100 suggestions in 10 minutes (one model's Suggest button, a bulk run, or the New Model dialog), so a stuck loop cannot spend a paid provider's credit. An admin can change the number in Settings > AI, on the Claude row (**4. Limit**, 1 to 10000, empty for 100). The count is kept for each signed-in user. When it is used up the page says to try again in a few minutes. This replaces the old 60-in-15-minutes limit of the New Model dialog.
+
 ### 4.12.6 (December 22, 2026): The AI description no longer lists colours
 
 - **AI descriptions leave out colours ([#215](https://github.com/RrrrobertB1992/LayerLoft/pull/215)):** the built-in wording asked for colours among the details, so the second sentence was often only the colours of the model (a facehugger egg was "dark brown with a red inside"), which the picture already shows and which some models do not have. The second sentence is now about what makes the model recognisable (shape, parts, clothing, markings, pose, expression, or what it is from), and colours and materials are left out. A description box you have edited under Settings > AI keeps your wording; press **Reset to default** to get the new one.
