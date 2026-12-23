@@ -5542,6 +5542,17 @@ async function runModelSiteTests() {
     assert(long.length <= 1002 && long.endsWith('…'), `A long description is cut: ${long.length}`);
   });
 
+  await check('Add from link: a thing\'s Post-Printing part is kept in the print tips under a Post-Processing heading', () => {
+    const base = { name: 'Vase', instructions_html: '<p>Print slowly.</p>' };
+    const tips = parts => modelSites.mapThing('5', { ...base, details_parts: parts }).printTips;
+    assert(tips([{ type: 'tips', name: 'Post-Printing', data: [{ body: '<p>Sand it, then <b>prime</b>.</p>' }] }]) === 'Print slowly.\n\n## Post-Processing\n\nSand it, then **prime**.', `Post-printing as a list of objects: ${JSON.stringify(tips([{ type: 'tips', name: 'Post-Printing', data: [{ body: '<p>Sand it, then <b>prime</b>.</p>' }] }]))}`);
+    assert(tips([{ name: 'Post-Processing', data: '<ul><li>Glue</li></ul>' }]).endsWith('## Post-Processing\n\n- Glue'), 'Post-processing as one HTML string');
+    assert(tips([{ type: 'summary', name: 'Summary', data: 'x' }, { type: 'tips', name: 'Print Settings', data: ['y'] }, null, 'junk']) === 'Print slowly.', 'Other parts are not added');
+    assert(modelSites.mapThing('5', { name: 'V', details_parts: [{ name: 'Post-Printing', data: ['<script>alert(1)</script>'] }] }).printTips === '', 'Nothing is added when the part holds only scripts');
+    assert(modelSites.mapThing('5', { name: 'V', details_parts: [{ name: 'post printing', data: [{ body: '<img src=x onerror=alert(1)>' }] }] }).printTips === '', 'A picture with an unsafe address adds nothing');
+    assert(modelSites.mapThing('5', { name: 'V' }).printTips === '' && modelSites.mapThing('5', { name: 'V', details_parts: 'odd' }).printTips === '', 'No parts, or odd ones, add nothing');
+  });
+
   await check('Add from link: Thingiverse\'s answer is mapped to name, Markdown description, creator, license, tags, pictures (main one first) and files, and odd fields are left out', () => {
     const thing = {
       name: 'Clip <b>One</b>', creator: { name: 'maker_jo' }, license: 'Creative Commons - Attribution',

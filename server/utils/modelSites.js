@@ -405,6 +405,28 @@ function imageUrl(image) {
 }
 
 /**
+ * The "Post-Printing" part of a thing (Thingiverse lists the parts of a thing's page in
+ * details_parts), as Markdown, or ''. The part is found by its name; its text may be one HTML
+ * string or a list or object holding strings, so every text inside it is used.
+ */
+function postProcessingOf(thing) {
+  const texts = [];
+  const gather = (v, depth = 0) => {
+    if (depth > 4 || texts.length > 50) return;
+    if (typeof v === 'string') { if (v.trim()) texts.push(v); return; }
+    if (Array.isArray(v)) { for (const x of v) gather(x, depth + 1); return; }
+    if (v && typeof v === 'object') {
+      for (const k of ['title', 'body', 'text', 'content', 'description', 'html', 'value', 'data']) if (k in v) gather(v[k], depth + 1);
+    }
+  };
+  for (const part of asArray(thing && thing.details_parts)) {
+    if (!part || typeof part !== 'object') continue;
+    if (/post[\s_-]*(print|process)/i.test(`${part.name || ''} ${part.type || ''}`)) gather(part.data !== undefined ? part.data : part, 0);
+  }
+  return htmlToMarkdown(texts.join('\n\n'));
+}
+
+/**
  * Turns Thingiverse's answers into what LayerLoft keeps. Field names are checked one by
  * one, so a missing or odd field is left out instead of breaking the import.
  */
@@ -462,7 +484,7 @@ function mapThing(thingId, thing, { files = [], images = [], tags = [] } = {}) {
     thingId: String(thingId),
     name: oneLine(thing.name, 200) || `Thingiverse thing ${thingId}`,
     description: htmlToMarkdown(descriptionRaw),
-    printTips: htmlToMarkdown(instructionsRaw),
+    printTips: [htmlToMarkdown(instructionsRaw), (() => { const post = postProcessingOf(thing); return post ? `## Post-Processing\n\n${post}` : ''; })()].filter(Boolean).join('\n\n'),
     creator,
     license: oneLine(thing.license, 200),
     sourceUrl: `https://www.thingiverse.com/thing:${thingId}`,
