@@ -37,6 +37,12 @@ GitHub Actions on a pull request that changes `screenshots.shots.js`, or by hand
 from the Actions tab for any branch. The pictures are a download named
 `screenshots` on the run's page, kept for 30 days.
 
+## The new front end
+
+`next.spec.js` checks the new front end at `/next/` (issue #67): its first page,
+the error box that a page shows when its file can't load, and switching themes.
+`npm run test:e2e` builds it first when `client/` has changed.
+
 ## How they are laid out
 
 - `support/server.js` starts LayerLoft with a temporary `DATA_DIR`.

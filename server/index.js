@@ -128,6 +128,9 @@ app.use((req, res, next) => {
     req.path.startsWith('/js/') ||
     req.path.startsWith('/css/') ||
     req.path.startsWith('/img/') ||
+    // The new front end's page and files (issue #67); it asks for a login itself.
+    req.path === '/next' ||
+    req.path.startsWith('/next/') ||
     req.path.startsWith('/favicon') ||
     req.path.startsWith('/icon') ||
     req.path === '/' ||

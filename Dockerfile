@@ -12,6 +12,9 @@ RUN npm ci --production && apk del python3 make g++
 # Copy application
 COPY . .
 
+# Build the new front end (client/ to public/next/, issue #67)
+RUN npm run build
+
 # Create data directory
 RUN mkdir -p /app/data/uploads
 

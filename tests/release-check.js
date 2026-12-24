@@ -268,6 +268,62 @@ process.on('SIGTERM', () => {
   }
 }
 
+// ─── The new front end (client/, issue #67) ─────────────────────────────────
+
+/** Every file under dir whose name ends with one of exts, skipping node_modules. */
+function getFilesByExt(dir, exts) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'node_modules') out.push(...getFilesByExt(full, exts));
+    } else if (exts.some(ext => entry.name.endsWith(ext))) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+async function runClientChecks() {
+  console.log('\n\x1b[1m[New front end] One file per page, no inline styles, and it builds (#67)\x1b[0m');
+  const clientDir = path.join(ROOT_DIR, 'client');
+
+  await check('No inline style attributes in the new pages and parts', () => {
+    const found = [];
+    for (const file of [...getFilesByExt(clientDir, ['.vue']), path.join(clientDir, 'index.html')]) {
+      const text = fs.readFileSync(file, 'utf8');
+      // Only the markup: a .vue file's <template>, or the whole of index.html.
+      const markup = file.endsWith('.vue') ? (text.match(/<template>[\s\S]*<\/template>/) || [''])[0] : text;
+      markup.split('\n').forEach((line, i) => {
+        if (/(^|[\s"'])(?:v-bind)?:?style\s*=/.test(line)) found.push(`${path.relative(ROOT_DIR, file)} (template line ${i + 1}): ${line.trim()}`);
+      });
+    }
+    assert(found.length === 0, `Use a class in the file's <style> block (and v-bind() there for a value that changes) instead of an inline style:\n      ${found.join('\n      ')}`);
+  });
+
+  await check('Every page is its own file, loaded only when it is opened', () => {
+    const router = fs.readFileSync(path.join(clientDir, 'src', 'router.js'), 'utf8');
+    assert(!/^\s*import\s[^;]*['"]\.\/pages\//m.test(router), 'router.js imports a page directly; use component: () => import(\'./pages/Name.vue\') so one page can\'t break the others');
+    const pages = fs.readdirSync(path.join(clientDir, 'src', 'pages')).filter(f => f.endsWith('.vue'));
+    for (const page of pages) {
+      assert(router.includes(`import('./pages/${page}')`), `${page} is in client/src/pages but router.js doesn't load it with import('./pages/${page}')`);
+    }
+  });
+
+  await check('The new front end builds (a mistake like a missing bracket fails here)', () => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-client-build-'));
+    try {
+      execFileSync(process.execPath, [path.join(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--config', path.join(ROOT_DIR, 'vite.config.mjs'), '--outDir', outDir, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT_DIR, stdio: 'pipe' });
+      assert(fs.existsSync(path.join(outDir, 'index.html')), 'The build made no index.html');
+    } catch (e) {
+      throw new Error(`The build failed: ${(e.stderr && e.stderr.toString()) || e.message}`);
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+}
+
 // ─── 1. STATIC SYNTAX & TEMPLATE LITERAL CHECKS ─────────────────────────────
 
 function getJsFiles(dir) {
@@ -8854,6 +8910,7 @@ async function runTrustProxyTests() {
   console.log('\x1b[1;36m═══ LayerLoft Automated Pre-Release Verification Suite ═══\x1b[0m');
   const start = Date.now();
   await runStaticAndUiChecks();
+  await runClientChecks();
   await runTestServerPortTests();
   await runMigrationTests();
   await runHashLibraryTests();

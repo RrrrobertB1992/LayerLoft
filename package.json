@@ -5,7 +5,10 @@
   "main": "server/index.js",
   "scripts": {
     "test": "node tests/release-check.js",
+    "prestart": "node scripts/build-client.js",
     "start": "node server/index.js",
+    "build": "vite build --config vite.config.mjs",
+    "dev:client": "vite --config vite.config.mjs",
     "dev": "node --watch server/index.js",
     "seed:demo": "node scripts/seed-demo-data.js",
     "seed:restore": "node scripts/seed-demo-data.js --restore",
@@ -14,6 +17,7 @@
     "rebuild": "node scripts/rebuild-from-store.js",
     "version:bump": "node scripts/version.js bump",
     "version:check": "node scripts/version.js check",
+    "pretest:e2e": "node scripts/build-client.js",
     "test:e2e": "playwright test",
     "screenshots": "SCREENSHOTS=1 playwright test --project=screenshots"
   },
@@ -38,6 +42,8 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@mdi/js": "^7.4.47",
+    "@vitejs/plugin-vue": "^6.1.2",
     "adm-zip": "^0.6.1",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
@@ -50,7 +56,12 @@
     "multer": "^2.5.0",
     "nodemailer": "^10.6.7",
     "occt-import-js": "^0.0.23",
-    "sql.js": "^1.11.0"
+    "sql.js": "^1.11.0",
+    "vite": "^8.4.6",
+    "vite-plugin-vuetify": "^2.1.3",
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.7",
+    "vuetify": "^4.4.2"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
