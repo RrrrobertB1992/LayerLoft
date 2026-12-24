@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.12 (December 23, 2026): The viewer opens on a model's 3MF first
+
+- **The 3D viewer opens on the 3MF first ([#221](https://github.com/RrrrobertB1992/LayerLoft/pull/221)):** a model with a 3MF (for example a project saved from a slicer with its parts placed and colored) showed one of its STLs first, because the STL had been uploaded before and was the preview file. The model page now opens the viewer on the 3MF whenever the model has one; the other files are still one click away in the viewer's file list or a file's Preview button. The preview file you set still decides the picture in the model grid.
+
 ### 4.12.11 (December 23, 2026): Thingiverse Post-Printing parts that hold only pictures are kept
 
 - **A Post-Printing part that holds only a picture is kept ([#220](https://github.com/RrrrobertB1992/LayerLoft/pull/220)):** a Thingiverse thing whose Post-Printing section is only a picture added nothing to Print Tips. A picture in that part (an address, a picture object like the thing's own pictures, or an `<img>`) now shows under the **Post-Processing** heading. **Print Tips are now shown as formatted text** on the model page (the same Markdown as the description): before, they were shown as plain text, so the Post-Processing heading and the picture appeared as `## Post-Processing` and `![](address)`. Tips you wrote yourself in plain text look the same, except that a line starting with `- ` or `1. `, or text between `*stars*`, now formats. A heading, a picture on its own line, a rule or a code block no longer leaves a big gap around it, in print tips and in descriptions. If a Post-Printing part still gives nothing, the server log (Model sites) now says what shape it had (field names and kinds only, never the content), so the real form can be learned.
