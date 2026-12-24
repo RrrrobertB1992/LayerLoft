@@ -10,7 +10,12 @@ export const pageLoadError = ref(null);
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', name: 'home', component: () => import('./pages/HomePage.vue'), meta: { title: 'Welcome' } },
+    { path: '/', redirect: '/dashboard' },
+    { path: '/dashboard', name: 'dashboard', component: () => import('./pages/DashboardPage.vue'), meta: { title: 'Dashboard' } },
+    { path: '/models', name: 'models', component: () => import('./pages/ModelsPage.vue'), meta: { title: 'Models' } },
+    { path: '/collections', name: 'collections', component: () => import('./pages/CollectionsPage.vue'), meta: { title: 'Collections' } },
+    { path: '/collections/:id', name: 'collection', component: () => import('./pages/CollectionPage.vue'), meta: { title: 'Collection' } },
+    { path: '/settings', name: 'settings', component: () => import('./pages/SettingsPage.vue'), meta: { title: 'Settings' } },
     { path: '/:rest(.*)*', name: 'not-found', component: () => import('./pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }
   ]
 });

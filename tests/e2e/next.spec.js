@@ -11,7 +11,8 @@ async function openNext(page, hash = '#/') {
 test('the new front end opens at /next/ with its first page', async ({ page }) => {
   await openNext(page);
   await expect(page.getByRole('heading', { name: 'The new LayerLoft' })).toBeVisible();
-  await expect(page).toHaveTitle('Welcome · LayerLoft');
+  await expect(page).toHaveURL(/#\/dashboard$/);
+  await expect(page).toHaveTitle('Dashboard · LayerLoft');
   // The link back to today's LayerLoft.
   await expect(page.getByRole('link', { name: "Open today's LayerLoft" })).toHaveAttribute('href', '/');
   expectNoBrowserErrors(page);
