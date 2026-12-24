@@ -49,7 +49,15 @@ module.exports = defineConfig({
       testMatch: /reset\.spec\.js/,
       dependencies: ['restore'],
       use: { ...devices['Desktop Chrome'], storageState: 'tests/e2e/.auth/admin.json' }
-    }
+    },
+    // Screenshots of every page at phone, tablet and computer sizes (issue #64).
+    // Only with `npm run screenshots`, which sets SCREENSHOTS; never with the tests.
+    ...(process.env.SCREENSHOTS ? [{
+      name: 'screenshots',
+      testMatch: /\.shots\.js$/,
+      dependencies: ['setup'],
+      use: { ...devices['Desktop Chrome'], storageState: 'tests/e2e/.auth/admin.json' }
+    }] : [])
   ],
   webServer: {
     command: 'node tests/e2e/support/server.js',

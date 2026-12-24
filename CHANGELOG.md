@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.13 (December 24, 2026): Screenshots of every page at phone, tablet and computer sizes
+
+- **Screenshots of every page ([#222](https://github.com/RrrrobertB1992/LayerLoft/pull/222)):** `npm run screenshots` takes pictures of every main page (Dashboard, Models in grid, list and Folders view, a model page with the 3D viewer, Collections, five Settings tabs, Profile, the New Model window, the phone and tablet menu, and the guest view with the Login window) at phone (360 x 780), tablet (820 x 1180) and computer (1440 x 900) sizes, with a few sample models in an empty test LayerLoft. A new Screenshots workflow does the same in GitHub Actions and keeps the pictures as a download on the run's page. They are the "before" pictures for the redesign (#67), see #64.
+
 ### 4.12.12 (December 23, 2026): The viewer opens on a model's 3MF first
 
 - **The 3D viewer opens on the 3MF first ([#221](https://github.com/RrrrobertB1992/LayerLoft/pull/221)):** a model with a 3MF (for example a project saved from a slicer with its parts placed and colored) showed one of its STLs first, because the STL had been uploaded before and was the preview file. The model page now opens the viewer on the 3MF whenever the model has one; the other files are still one click away in the viewer's file list or a file's Preview button. The preview file you set still decides the picture in the model grid.

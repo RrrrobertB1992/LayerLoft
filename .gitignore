@@ -39,5 +39,7 @@ Reddit_Post_*.md
 
 # Browser tests (npm run test:e2e)
 test-results/
+# Pictures from `npm run screenshots` (issue #64)
+screenshots/current/
 playwright-report/
 tests/e2e/.auth/

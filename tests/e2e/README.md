@@ -24,6 +24,19 @@ Useful options: `npm run test:e2e -- --headed` shows the browser,
 `npm run test:e2e -- library.spec.js` runs one file, and
 `npx playwright show-trace test-results/<test>/trace.zip` replays a failed test.
 
+## Screenshots of every page
+
+`npm run screenshots` takes pictures of every main page at phone (360 x 780),
+tablet (820 x 1180) and computer (1440 x 900) sizes, with a few sample models, as
+the Owner and as a guest (issue #64). It uses the same empty test LayerLoft as the
+tests, and saves the pictures in `screenshots/current/`, one folder per size, which
+Git ignores. It isn't part of `npm run test:e2e`.
+
+The Screenshots workflow (`.github/workflows/screenshots.yml`) does the same in
+GitHub Actions on a pull request that changes `screenshots.shots.js`, or by hand
+from the Actions tab for any branch. The pictures are a download named
+`screenshots` on the run's page, kept for 30 days.
+
 ## How they are laid out
 
 - `support/server.js` starts LayerLoft with a temporary `DATA_DIR`.

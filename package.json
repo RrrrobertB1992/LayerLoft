@@ -1,6 +1,6 @@
 {
   "name": "layerloft",
-  "version": "4.12.12",
+  "version": "4.12.13",
   "description": "LayerLoft — Self-hosted 3D model management for 3D printing",
   "main": "server/index.js",
   "scripts": {
@@ -14,7 +14,8 @@
     "rebuild": "node scripts/rebuild-from-store.js",
     "version:bump": "node scripts/version.js bump",
     "version:check": "node scripts/version.js check",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "screenshots": "SCREENSHOTS=1 playwright test --project=screenshots"
   },
   "keywords": [
     "3d-printing",
