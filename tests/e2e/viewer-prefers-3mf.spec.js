@@ -4,9 +4,9 @@ const { test, expect, preparePage, createModel, expectNoBrowserErrors, expectVie
 
 test('The viewer opens on the 3MF of a model, not on an STL uploaded before it', async ({ page }) => {
   await preparePage(page);
-  const id = await createModel(page, { name: 'Viewer prefers 3MF', files: ['cube.stl', 'cube.3mf'] });
+  const id = await createModel(page, { name: 'Viewer prefers 3MF', files: ['cube.stl', 'cube.3mf'], variant: 'prefers-3mf' });
   await expectViewerLoaded(page, id);
   const select = page.locator(`#stl-viewer-${id}-part-select`);
-  await expect(select.locator('option:checked')).toHaveText(/cube\.3mf/);
+  await expect(select.locator('option:checked')).toHaveText(/\.3mf/);
   expectNoBrowserErrors(page);
 });
