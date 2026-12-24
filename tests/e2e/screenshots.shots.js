@@ -42,6 +42,17 @@ async function open(page, hash) {
 
 let ids = {};
 
+/**
+ * Waits for the model's saved card picture. The 3D viewer saves it a few seconds
+ * after it loads, so this runs while the model page is still open. A model without
+ * one still gets a picture drawn on its card, so a missing one doesn't stop the shots.
+ */
+async function waitForPicture(page, id) {
+  await expect.poll(async () => (await api(page, 'GET', `/api/models/${id}`)).body?.thumbnail || null, { timeout: 20000 })
+    .not.toBeNull()
+    .catch(() => console.log(`[screenshots] model ${id} has no saved picture yet`));
+}
+
 test('add sample models, categories and a collection', async ({ page }) => {
   await page.goto('/#/dashboard');
   const figures = await api(page, 'POST', '/api/categories', { name: 'Figures', color: '#8b5cf6' });
@@ -50,10 +61,13 @@ test('add sample models, categories and a collection', async ({ page }) => {
 
   ids.cube = await createModel(page, { name: 'Calibration Cube', files: ['cube.stl'], variant: 'shot-cube', newTags: ['calibration'], customFields: { Nozzle: '0.4 mm' } });
   await expectViewerLoaded(page, ids.cube);
+  await waitForPicture(page, ids.cube);
   ids.box = await createModel(page, { name: 'Parts Box', files: ['cube.3mf'], variant: 'shot-box', newTags: ['storage'] });
   await expectViewerLoaded(page, ids.box);
+  await waitForPicture(page, ids.box);
   ids.knight = await createModel(page, { name: 'Chess Knight', files: ['cube.obj', 'cube.mtl'], variant: 'shot-knight', newTags: ['chess', 'figure'] });
   await expectViewerLoaded(page, ids.knight);
+  await waitForPicture(page, ids.knight);
   ids.pack = await createModel(page, { name: 'Desk Organizer Pack', files: ['cube-pack.zip'], variant: 'shot-pack' });
 
   const cat = (res) => res.body && (res.body.id || (res.body.category && res.body.category.id));
@@ -66,8 +80,6 @@ test('add sample models, categories and a collection', async ({ page }) => {
   if (ids.collection) {
     await api(page, 'POST', `/api/projects/${ids.collection}/models/bulk`, { model_ids: [ids.cube, ids.box, ids.pack] });
   }
-  // Let the viewer save the card pictures before the shots.
-  await expect.poll(async () => (await api(page, 'GET', `/api/models/${ids.knight}`)).body?.thumbnail || null, { timeout: 30000 }).not.toBeNull();
 });
 
 for (const size of SIZES) {
