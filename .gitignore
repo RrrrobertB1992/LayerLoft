@@ -39,6 +39,8 @@ Reddit_Post_*.md
 
 # Browser tests (npm run test:e2e)
 test-results/
+# The new front end, made by `npm run build` from client/ (issue #67)
+public/next/
 # Pictures from `npm run screenshots` (issue #64)
 screenshots/current/
 playwright-report/

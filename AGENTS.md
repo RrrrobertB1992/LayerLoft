@@ -6,7 +6,14 @@ Rules for any AI agent (or human) working on LayerLoft. Read this before making 
 
 LayerLoft is a self-hosted library and slicing workspace for 3D printer models, customized for its owner. It is a modified fork of [GyroidVault](https://github.com/TeeCodeDev/GyroidVault) (v2.5.0) by TeeCodeDev. It is licensed under AGPL-3.0 and hosted publicly on GitHub.
 
-The tech stack is the one the fork started with: Node.js (20 or newer; CI uses 22), Express, SQLite through `sql.js`, and a plain JavaScript front end in `public/` with vendored libraries (three.js and others). Do not introduce a framework, language or build tool until the owner has approved it. The owner approved a **front-end framework** on December 21, 2026, for the redesign in issue #67. That approval covers only #67, and the choice of framework is still open: compare a few, say why, and wait for the owner's OK on the pick before adding any dependency or build step. For everything else this rule stands.
+The tech stack is the one the fork started with: Node.js (20 or newer; CI uses 22), Express, SQLite through `sql.js`, and a plain JavaScript front end in `public/` with vendored libraries (three.js and others). For the redesign in issue #67 the owner approved a front-end framework on December 21, 2026, and picked **Vue with Vuetify**, built with Vite, on December 24, 2026 (PrimeVue was picked first and dropped the same day, because PrimeVue 5 moved to a commercial license). The new front end is in `client/` and is built into `public/next/`, served at `/next/` until it replaces the old one in 5.0. Do not introduce any other framework, language or build tool until the owner has approved it.
+
+Rules for the new front end (`client/`):
+
+- **One file per page** in `client/src/pages/`, each loaded only when it is opened (`component: () => import('./pages/Name.vue')` in `client/src/router.js`), so a mistake in one page can't break the others. A page that breaks shows an error box in its own place (`components/PageBoundary.vue`). Shared parts go in `client/src/components/`, one file each.
+- **No inline styles.** Each page and part styles itself in its own file's `<style scoped>` block. Use the shared sizes in `client/src/styles/tokens.css` (`var(--ll-space-4)`) and the theme's colors (`rgb(var(--v-theme-surface))`), and CSS `v-bind()` for a value that changes while LayerLoft runs. `npm test` fails on a `style=` or `:style=` attribute.
+- **Themes are data** (`client/src/theme.js`): colors, corner rounding, density and fonts, switched while LayerLoft runs with `applyTheme()`. Never hard-code a color in a page; take it from the theme, so every theme, and later each person's own theme (#223), works everywhere.
+- `npm test` also builds the new front end, so a syntax mistake fails CI. `npm start` and `npm run test:e2e` build it first when it is out of date; `npm run build` always does, and `npm run dev:client` serves it with live reload.
 
 ## Git and pull requests
 
