@@ -1,0 +1,56 @@
+name: Screenshots
+
+# Takes pictures of every main page at phone, tablet and computer sizes
+# (tests/e2e/screenshots.shots.js, issue #64) and keeps them as a download named
+# "screenshots" on the run's page in the Actions tab, for 30 days. It runs on a pull
+# request that changes the screenshot file or this workflow, and by hand from the
+# Actions tab for any branch. Nothing is committed to the repository.
+on:
+  pull_request:
+    paths:
+      - 'tests/e2e/screenshots.shots.js'
+      - '.github/workflows/screenshots.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    name: Take screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the browser
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Take the screenshots
+        run: npm run screenshots
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/current/
+          retention-days: 30
+
+      - name: Keep the traces if it failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-results
+          path: test-results/
+          retention-days: 14
