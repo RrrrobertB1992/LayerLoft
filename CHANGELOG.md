@@ -4,6 +4,8 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 5.0.0 (December 24, 2026): LayerLoft 5.0: the new look
+
 ### 4.12.13 (December 24, 2026): Screenshots of every page at phone, tablet and computer sizes
 
 - **Screenshots of every page ([#222](https://github.com/RrrrobertB1992/LayerLoft/pull/222)):** `npm run screenshots` takes pictures of every main page (Dashboard, Models in grid, list and Folders view, a model page with the 3D viewer, Collections, five Settings tabs, Profile, the New Model window, the phone and tablet menu, and the guest view with the Login window) at phone (360 x 780), tablet (820 x 1180) and computer (1440 x 900) sizes, with a few sample models in an empty test LayerLoft. A new Screenshots workflow does the same in GitHub Actions and keeps the pictures as a download on the run's page. They are the "before" pictures for the redesign (#67), see #64.
