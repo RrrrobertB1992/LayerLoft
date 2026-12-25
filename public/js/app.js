@@ -2205,6 +2205,8 @@ const App = {
     // Fields named local_ are kept in this browser, not on the server.
     const data = {};
     Object.entries(values).forEach(([k, v]) => { if (!k.startsWith('local_')) data[k] = v; });
+    // The grid size is also the site's default for each person who hasn't picked one (#67).
+    if (values.local_grid_density) data.default_grid_density = values.local_grid_density;
     // An empty secret box keeps the saved secret (the server skips it).
     const label = form.dataset.settingsForm || 'Settings';
     form.classList.add('is-saving');
