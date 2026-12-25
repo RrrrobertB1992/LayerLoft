@@ -80,8 +80,8 @@ test('an invited account made a viewer can look at models but not change them', 
   await expect(guest.locator('#browse-content [draggable="true"]')).toHaveCount(0);
   await guest.locator('#view-mode-grid').click();
 
-  // The page knows what each account may do: a viewer may only add its own printers, the admin may do everything.
-  expect(await guest.evaluate(() => App.currentUser.permissions)).toEqual(['addOwnPrinters']);
+  // The page knows what each account may do: a viewer has no permissions, the admin has them all.
+  expect(await guest.evaluate(() => App.currentUser.permissions)).toEqual([]);
   expect(await guest.evaluate(() => UI.can('upload'))).toBe(false);
   expect(await page.evaluate(() => ['upload', 'manageSettings', 'manageUsers', 'deleteAnyModel'].every(p => UI.can(p)))).toBe(true);
 

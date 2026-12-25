@@ -254,8 +254,9 @@ const MIGRATIONS = [
     // Settings that belong to one account (#67, from #168), starting with each
     // person's own printers. The printers saved so far (the 'printers' system
     // setting, which every admin shared) become the Owner's, as the Owner asked:
-    // nobody else can see or use them. Every saved role gets the new permission
-    // to add printers of its own, which all roles have by default. An older
+    // nobody else can see or use them. Every saved role that may change the site's
+    // settings gets the new permission to add printers of its own, which only admins
+    // have by default. An older
     // LayerLoft can't open a database with this table in it.
     version: 12,
     name: 'user-settings-printers',
@@ -283,7 +284,9 @@ const MIGRATIONS = [
         let list = null;
         try { list = JSON.parse(roles); } catch (e) { list = null; }
         if (Array.isArray(list)) {
-          const next = list.map(r => (r && Array.isArray(r.permissions) && !r.permissions.includes('addOwnPrinters')
+          // Only roles that may change the site's settings (the admins) may add printers of
+          // their own at first (the Owner's choice, #67); the Owner can give it to others.
+          const next = list.map(r => (r && Array.isArray(r.permissions) && r.permissions.includes('manageSettings') && !r.permissions.includes('addOwnPrinters')
             ? { ...r, permissions: [...r.permissions, 'addOwnPrinters'] }
             : r));
           db.run("UPDATE system_settings SET value = ? WHERE key = 'roles_list'", [JSON.stringify(next)]);

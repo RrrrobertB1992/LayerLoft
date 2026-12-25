@@ -764,9 +764,9 @@ async function runStaticAndUiChecks() {
     for (const p of roles.PERMISSIONS) assert(p.group && p.label && p.description, `${p.key} needs a group, a label and a description for the page`);
     assert(JSON.stringify(roles.ROLE_PERMISSIONS) === JSON.stringify(UI.ROLE_PERMISSIONS), 'The page\'s role table should match the server\'s');
     assert(JSON.stringify(roles.SETTINGS_PERMISSIONS) === JSON.stringify(UI.SETTINGS_PERMISSIONS), 'The page\'s Settings permissions should match the server\'s');
-    const own = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter', 'addOwnKeys'];
-    // Every role may add printers of its own by default (#67).
-    const want = { owner: keys, admin: keys, uploader: own, user: own, viewer: ['addOwnPrinters'] };
+    const own = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'sendToPrinter', 'addOwnKeys'];
+    // Only admins may add printers of their own by default (#67).
+    const want = { owner: keys, admin: keys, uploader: own, user: own, viewer: [] };
     for (const [role, list] of Object.entries(want)) {
       const got = roles.permissionsForRole(role).slice().sort();
       assert(JSON.stringify(got) === JSON.stringify(list.slice().sort()), `${role} should have ${list.join(', ') || 'nothing'}, got ${got.join(', ') || 'nothing'}`);
@@ -2467,7 +2467,7 @@ async function runMigrationTests() {
     assert(count(db, 'SELECT COUNT(*) FROM ai_suggestions') === 0, 'Deleting a model should delete its suggestions');
   });
 
-  await check('Migrations: migration 12 makes the saved printers the Owner\'s own and lets every saved role add its own printers', () => {
+  await check('Migrations: migration 12 makes the saved printers the Owner\'s own and lets the saved roles that change settings add their own printers', () => {
     const db = buildLegacyDb();
     runMigrations(db, { migrations: MIGRATIONS.filter(m => m.version < 12) });
     db.run("INSERT INTO users (username, password_hash, role) VALUES ('second_user', 'x', 'admin')");
@@ -2477,7 +2477,8 @@ async function runMigrationTests() {
     db.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('printers', ?)", [printers]);
     db.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('roles_list', ?)", [JSON.stringify([
       { id: 'viewer', name: 'Viewer', permissions: [] },
-      { id: 'helper', name: 'Helper', permissions: ['uploadModels', 'addOwnPrinters'] }
+      { id: 'helper', name: 'Helper', permissions: ['uploadModels', 'addOwnPrinters'] },
+      { id: 'site-helper', name: 'Site helper', permissions: ['manageSettings'] }
     ])]);
     const result = runMigrations(db);
     assert(result.applied.includes(12), `Migration 12 should run, ran ${result.applied.join(',')}`);
@@ -2485,7 +2486,8 @@ async function runMigrationTests() {
     const moved = db.exec("SELECT user_id, value FROM user_settings WHERE key = 'printers'")[0].values;
     assert(moved.length === 1 && moved[0][0] === ownerId && moved[0][1] === printers, `The printers should belong to the Owner alone: ${JSON.stringify(moved)}`);
     const roles = JSON.parse(db.exec("SELECT value FROM system_settings WHERE key = 'roles_list'")[0].values[0][0]);
-    assert(JSON.stringify(roles.find(r => r.id === 'viewer').permissions) === '["addOwnPrinters"]', `The viewer role should gain addOwnPrinters: ${JSON.stringify(roles)}`);
+    assert(JSON.stringify(roles.find(r => r.id === 'viewer').permissions) === '[]', `Only roles that change settings gain addOwnPrinters: ${JSON.stringify(roles)}`);
+    assert(JSON.stringify(roles.find(r => r.id === 'site-helper').permissions) === '["manageSettings","addOwnPrinters"]', `A role that changes settings gains addOwnPrinters: ${JSON.stringify(roles)}`);
     assert(JSON.stringify(roles.find(r => r.id === 'helper').permissions) === '["uploadModels","addOwnPrinters"]', `A role that had it should not get it twice: ${JSON.stringify(roles)}`);
     db.run('PRAGMA foreign_keys = ON');
     db.run('DELETE FROM users WHERE id = ?', [ownerId]);
@@ -7390,23 +7392,29 @@ async function runAiTests() {
 
   try {
     await check('AI: the models a provider offers are listed (chat models only, free ones for OpenRouter), and a refused key is reported without being shown', async () => {
-      const ollamaList = await ai.listModels({ id: 'ollama', url: mock.url }, { endpoints });
+      const ollamaList = await ai.listModels({ id: 'ollama', url: mock.url }, { endpoints, allowLocal: true });
+      // Without the Owner's leave, an Ollama on the local network is not asked (#67).
+      const before = mock.requests.length;
+      const refused = await ai.listModels({ id: 'ollama', url: mock.url }, { endpoints });
+      assert(!refused.ok && /only the Owner can use an address on the local network/.test(refused.reason) && mock.requests.length === before, `A local Ollama should be refused without allowLocal: ${JSON.stringify(refused)}`);
+      const notAsked = await ai.tryProvider({ id: 'ollama', model: 'llava', url: mock.url }, request, { endpoints });
+      assert(!notAsked.ok && /local network/.test(notAsked.reason) && mock.requests.length === before, `Nor asked for tags: ${JSON.stringify(notAsked)}`);
       assert(ollamaList.ok && ollamaList.models.map(m => m.id).join() === 'gemma3:4b,llava:latest', `Unexpected Ollama list ${JSON.stringify(ollamaList)}`);
-      const gem = await ai.listModels({ id: 'gemini', apiKey: 'AIzaSECRET_GEMINI_KEY_1' }, { endpoints });
+      const gem = await ai.listModels({ id: 'gemini', apiKey: 'AIzaSECRET_GEMINI_KEY_1' }, { endpoints, allowLocal: true });
       assert(gem.ok && gem.models.map(m => m.id).join() === 'gemini-2.5-flash-lite,gemini-2.5-flash,gemini-3-flash-preview,gemini-2.5-pro,gemma-3-27b-it', `Gemini should list only text models that can answer (no image, speech or embedding ones), lightest first, without the "models/" start: ${JSON.stringify(gem.models.map(m => m.id))}`);
       const byId = id => gem.models.find(m => m.id === id);
       assert(/Flash-Lite/.test(byId('gemini-2.5-flash-lite').group) && /most free use/.test(byId('gemini-2.5-flash-lite').group) && /least free use/.test(byId('gemini-2.5-pro').group), 'Each Gemini model says how much free use its kind usually gives');
       assert(byId('gemini-2.5-pro').label === 'Gemini 2.5 Pro' && /1M tokens in/.test(byId('gemini-2.5-pro').note) && /preview/.test(byId('gemini-3-flash-preview').note), 'Gemini models show their name, size and a preview warning');
       assert(gem.help_url === 'https://ai.google.dev/gemini-api/docs/rate-limits' && /not list free limits/.test(gem.help), 'Gemini says where the free limits are, since the list has none');
-      const or = await ai.listModels({ id: 'openrouter' }, { endpoints });
+      const or = await ai.listModels({ id: 'openrouter' }, { endpoints, allowLocal: true });
       assert(or.ok && or.models.length === 2 && or.models.every(m => m.id.endsWith(':free')), `OpenRouter should list only :free models: ${JSON.stringify(or)}`);
       assert(or.models.find(m => m.id === 'google/gemma-3-27b-it:free').vision === true && or.models.find(m => m.id.startsWith('meta-llama')).vision === false, 'OpenRouter says which models take pictures');
-      const groqOk = await ai.listModels({ id: 'groq', apiKey: 'gsk_GOOD_LIST_KEY' }, { endpoints });
+      const groqOk = await ai.listModels({ id: 'groq', apiKey: 'gsk_GOOD_LIST_KEY' }, { endpoints, allowLocal: true });
       assert(groqOk.ok && groqOk.models.find(m => m.id === 'openai/gpt-oss-20b').vision === false && groqOk.models.find(m => m.id.includes('scout')).vision === true, `Groq should mark gpt-oss as text only and Scout as seeing pictures: ${JSON.stringify(groqOk)}`);
-      const groq = await ai.listModels({ id: 'groq', apiKey: 'gsk_SECRET_GROQ_KEY_123' }, { endpoints });
+      const groq = await ai.listModels({ id: 'groq', apiKey: 'gsk_SECRET_GROQ_KEY_123' }, { endpoints, allowLocal: true });
       assert(!groq.ok && groq.reason === 'the API key was refused (HTTP 401: Invalid API Key [key hidden])' && !JSON.stringify(groq).includes('gsk_SECRET'), `A refused key should be reported plainly: ${JSON.stringify(groq)}`);
-      assert((await ai.listModels({ id: 'gemini' }, { endpoints })).reason === 'no API key', 'A provider that needs a key says so when there is none');
-      const dead = await ai.listModels({ id: 'ollama', url: `http://127.0.0.1:${deadPort}` }, { endpoints });
+      assert((await ai.listModels({ id: 'gemini' }, { endpoints, allowLocal: true })).reason === 'no API key', 'A provider that needs a key says so when there is none');
+      const dead = await ai.listModels({ id: 'ollama', url: `http://127.0.0.1:${deadPort}` }, { endpoints, allowLocal: true });
       assert(!dead.ok && /not running/.test(dead.reason), `A stopped Ollama should say so: ${JSON.stringify(dead)}`);
     });
 
@@ -7438,12 +7446,12 @@ async function runAiTests() {
 
     await check('AI: a text-only model is asked again without the picture instead of failing, and a request with no picture sends plain text', async () => {
       mock.requests.length = 0;
-      const r = await ai.tryProvider({ id: 'openrouter', model: 'text-only/model:free', apiKey: 'sk-or-x' }, request, { endpoints });
+      const r = await ai.tryProvider({ id: 'openrouter', model: 'text-only/model:free', apiKey: 'sk-or-x' }, request, { endpoints, allowLocal: true });
       assert(r.ok && r.tags.includes('openrouter tag'), `A text-only model should still answer: ${JSON.stringify(r)}`);
       const sent = mock.requests.filter(q => q.url === '/openrouter/chat/completions').map(q => q.body.messages[0].content);
       assert(sent.length === 2 && Array.isArray(sent[0]) && typeof sent[1] === 'string', `Expected the list form, then plain text: ${JSON.stringify(sent.map(c => typeof c))}`);
       mock.requests.length = 0;
-      const noPicture = await ai.tryProvider({ id: 'openrouter', model: 'text-only/model:free', apiKey: 'sk-or-x' }, { prompt: 'Suggest tags' }, { endpoints });
+      const noPicture = await ai.tryProvider({ id: 'openrouter', model: 'text-only/model:free', apiKey: 'sk-or-x' }, { prompt: 'Suggest tags' }, { endpoints, allowLocal: true });
       const plain = mock.requests.filter(q => q.url === '/openrouter/chat/completions');
       assert(noPicture.ok && plain.length === 1 && typeof plain[0].body.messages[0].content === 'string', 'Without a picture the content is plain text, sent once');
     });
@@ -7451,9 +7459,9 @@ async function runAiTests() {
     await check('AI: a model with a picture goes to the picture model, one without goes to the text model (when set), so no picture reaches a text model', async () => {
       mock.requests.length = 0;
       const cfg = { id: 'openrouter', model: 'pic/model:free', textModel: 'plain/model:free', apiKey: 'sk-or-x' };
-      assert((await ai.tryProvider(cfg, request, { endpoints })).ok, 'The picture request should work');
-      assert((await ai.tryProvider(cfg, { prompt: 'Suggest tags' }, { endpoints })).ok, 'The text request should work');
-      assert((await ai.tryProvider({ ...cfg, textModel: '' }, { prompt: 'Suggest tags' }, { endpoints })).ok, 'With no text model the picture model is used');
+      assert((await ai.tryProvider(cfg, request, { endpoints, allowLocal: true })).ok, 'The picture request should work');
+      assert((await ai.tryProvider(cfg, { prompt: 'Suggest tags' }, { endpoints, allowLocal: true })).ok, 'The text request should work');
+      assert((await ai.tryProvider({ ...cfg, textModel: '' }, { prompt: 'Suggest tags' }, { endpoints, allowLocal: true })).ok, 'With no text model the picture model is used');
       const calls = mock.requests.filter(q => q.url === '/openrouter/chat/completions').map(q => q.body);
       assert(calls.length === 3, `Expected three calls, got ${calls.length}`);
       assert(calls[0].model === 'pic/model:free' && Array.isArray(calls[0].messages[0].content), 'A model with a picture goes to the picture model, with the picture');
@@ -7479,7 +7487,7 @@ async function runAiTests() {
         { id: 'openrouter', enabled: false, model: 'x/y:free', apiKey: 'sk-or-SECRET' }
       ];
       let err = null;
-      try { await ai.suggestWith(providers, request, { endpoints }); } catch (e) { err = e; }
+      try { await ai.suggestWith(providers, request, { endpoints, allowLocal: true }); } catch (e) { err = e; }
       assert(err && err.code === 'failed', `Expected every provider to fail, got ${err && err.message}`);
       assert(err.message.includes(`Ollama: not running at 127.0.0.1:${deadPort}.`), `Missing the Ollama reason: ${err.message}`);
       assert(err.message.includes('Gemini: daily limit or rate limit reached: Resource has been exhausted'), `Missing the Gemini reason: ${err.message}`);
@@ -7489,7 +7497,7 @@ async function runAiTests() {
 
       providers[3].enabled = true;
       mock.requests.length = 0;
-      const r = await ai.suggestWith(providers, request, { endpoints });
+      const r = await ai.suggestWith(providers, request, { endpoints, allowLocal: true });
       assert(r.provider === 'openrouter' && r.tags.join('|') === 'openrouter tag|second' && r.category === 'Home', `Expected OpenRouter's answer, got ${JSON.stringify(r)}`);
       assert(r.failures.length === 3, `Expected the 3 earlier failures, got ${JSON.stringify(r.failures)}`);
       const gem = mock.requests.find(q => q.url.startsWith('/gemini/'));
@@ -7506,27 +7514,27 @@ async function runAiTests() {
         { id: 'claude', enabled: true, model: 'claude-haiku-5-5', apiKey: 'sk-ant-GOOD_KEY_1234' },
         { id: 'openrouter', enabled: true, model: 'x/y:free', apiKey: 'sk-or-SECRET' }
       ];
-      const r = await ai.suggestWith(providers, request, { endpoints });
+      const r = await ai.suggestWith(providers, request, { endpoints, allowLocal: true });
       assert(r.provider === 'openrouter' && !mock.requests.some(q => q.url.startsWith('/claude/')), `The free provider should answer and Claude should not be asked: ${r.provider} ${JSON.stringify(mock.requests.map(q => q.url))}`);
       mock.requests.length = 0;
-      const alone = await ai.suggestWith([providers[0]], request, { endpoints });
+      const alone = await ai.suggestWith([providers[0]], request, { endpoints, allowLocal: true });
       assert(alone.provider === 'claude' && mock.requests.length === 1, `Claude on its own should be asked: ${alone.provider}`);
       // A failed free one still falls through to the paid one.
       const down = [providers[0], { id: 'ollama', enabled: true, model: 'llava', url: `http://127.0.0.1:${deadPort}` }];
-      const fell = await ai.suggestWith(down, request, { endpoints });
+      const fell = await ai.suggestWith(down, request, { endpoints, allowLocal: true });
       assert(fell.provider === 'claude' && fell.failures.length === 1 && fell.failures[0].provider === 'ollama', `Ollama is tried first, then Claude: ${JSON.stringify(fell.failures)}`);
     });
 
     await check('AI: an empty answer says why it was empty', async () => {
       let err = null;
-      try { await ai.suggestWith([{ id: 'openrouter', enabled: true, model: 'empty/model:free', apiKey: 'sk-or-x' }], request, { endpoints }); } catch (e) { err = e; }
+      try { await ai.suggestWith([{ id: 'openrouter', enabled: true, model: 'empty/model:free', apiKey: 'sk-or-x' }], request, { endpoints, allowLocal: true }); } catch (e) { err = e; }
       assert(err && err.message.includes('the answer had no tags (it was empty; stopped: length, it only wrote its reasoning)'), `Expected the reason for the empty answer: ${err && err.message}`);
     });
 
     await check('AI: Claude is a paid provider, asked in Anthropic\'s own format, and its reasons are plain', async () => {
       assert(ai.providerInfo('claude').paid === true && ai.PROVIDERS.filter(p => p.paid).map(p => p.id).join() === 'claude', 'Claude is the paid provider');
       mock.requests.length = 0;
-      const r = await ai.suggestWith([{ id: 'claude', enabled: true, model: 'claude-haiku-5-5', apiKey: 'sk-ant-GOOD_KEY_1234' }], request, { endpoints });
+      const r = await ai.suggestWith([{ id: 'claude', enabled: true, model: 'claude-haiku-5-5', apiKey: 'sk-ant-GOOD_KEY_1234' }], request, { endpoints, allowLocal: true });
       assert(r.provider === 'claude' && r.tags.join('|') === 'claude tag|second' && r.category === 'Props', `Expected Claude's answer, got ${JSON.stringify(r)}`);
       const sent = mock.requests.find(q => q.url === '/claude/messages');
       assert(sent.headers['x-api-key'] === 'sk-ant-GOOD_KEY_1234' && sent.headers['anthropic-version'] === '2023-06-01' && !sent.headers.authorization, 'Claude gets its key and the API version in its own headers');
@@ -7534,10 +7542,10 @@ async function runAiTests() {
       assert(sent.body.model === 'claude-haiku-5-5' && sent.body.messages[0].content[0].type === 'image' && sent.body.messages[0].content[0].source.media_type === 'image/png' && sent.body.messages[0].content[1].type === 'text', 'Claude gets the picture first, then the question');
       for (const [key, re] of [['sk-ant-BAD_KEY', /the API key was refused \(HTTP 401: invalid x-api-key\)/], ['sk-ant-NO_CREDIT_KEY', /no credit left/]]) {
         let err = null;
-        try { await ai.suggestWith([{ id: 'claude', enabled: true, model: 'claude-haiku-5-5', apiKey: key }], request, { endpoints }); } catch (e) { err = e; }
+        try { await ai.suggestWith([{ id: 'claude', enabled: true, model: 'claude-haiku-5-5', apiKey: key }], request, { endpoints, allowLocal: true }); } catch (e) { err = e; }
         assert(err && re.test(err.message) && !err.message.includes(key), `Unexpected Claude reason for ${key}: ${err && err.message}`);
       }
-      const list = await ai.listModels({ id: 'claude', apiKey: 'sk-ant-GOOD_KEY_1234' }, { endpoints });
+      const list = await ai.listModels({ id: 'claude', apiKey: 'sk-ant-GOOD_KEY_1234' }, { endpoints, allowLocal: true });
       assert(list.ok && list.models.length === 1 && list.models[0].id === 'claude-haiku-5-5' && list.models[0].label === 'Claude Haiku 5.5', `Claude's models: ${JSON.stringify(list)}`);
     });
 
@@ -7550,7 +7558,7 @@ async function runAiTests() {
           { id: 'ollama', label: 'Ollama (slow)', enabled: true, model: 'slow', url: mock.url },
           { id: 'openrouter', enabled: true, model: 'openai/gpt-4o', apiKey: 'sk-or-SECRET' },
           { id: 'groq', enabled: true, model: 'vision', apiKey: '' }
-        ], request, { endpoints, timeouts: { ollama: 300 } });
+        ], request, { endpoints, allowLocal: true, timeouts: { ollama: 300 } });
       } catch (e) { err = e; }
       assert(err, 'Expected an error');
       assert(err.message.includes('Ollama: the model "missing" is not installed (run: ollama pull missing).'), err.message);
@@ -7559,7 +7567,7 @@ async function runAiTests() {
       assert(err.message.includes('Groq: no API key.'), err.message);
       assert(!mock.requests.some(q => q.url.startsWith('/openrouter') || q.url.startsWith('/groq')), 'Nothing should be sent for a non-free model or without a key');
       let none = null;
-      try { await ai.suggestWith([{ id: 'ollama', enabled: false, model: 'llava', url: mock.url }], request, { endpoints }); } catch (e) { none = e; }
+      try { await ai.suggestWith([{ id: 'ollama', enabled: false, model: 'llava', url: mock.url }], request, { endpoints, allowLocal: true }); } catch (e) { none = e; }
       assert(none && none.code === 'none' && /No AI provider of yours is turned on/.test(none.message), `Expected "none turned on", got ${none && none.message}`);
     });
   } finally {
@@ -7683,13 +7691,12 @@ async function runAiTests() {
       assert((await ask()).status === 200 && (await ask()).status === 200, 'The first two asks are within the limit');
       const third = await ask();
       assert(third.status === 429 && /raise the limit in Settings > AI/.test(third.data.error), `The third ask should be turned away: ${third.status} ${JSON.stringify(third.data)}`);
-      // The count is the person's own: another user is not held back. They ask with their own provider.
-      assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' } } } })).status === 200, 'An uploader may set up their own provider');
+      // The count is the person's own: another user is not held back by it. They have no
+      // provider of their own, so they get past the limit to "none of yours is on".
       const form = new FormData();
       form.append('name', 'Draft limit'); form.append('file_names', '[]');
       const other = await asUploader('/api/ai/suggest-draft', { method: 'POST', body: form });
-      assert(other.status === 200, `Another user should not share the count: ${other.status} ${JSON.stringify(other.data)}`);
-      await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: false, url: '' } } } });
+      assert(other.status === 409 && /No AI provider of yours/.test(other.data.error), `Another user should not share the count: ${other.status} ${JSON.stringify(other.data)}`);
       // Raised, the next ask goes through; empty goes back to 100.
       await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: 50 } });
       assert((await ask()).status === 200, 'A raised limit lets the next ask through');
@@ -7778,13 +7785,25 @@ async function runAiTests() {
         const form = new FormData();
         for (const [k, v] of Object.entries(fields)) form.append(k, v);
         if (image) form.append('image', new Blob([image], { type }), 'picture.png');
-        return asUploader('/api/ai/suggest-draft', { method: 'POST', body: form });
+        return (draft.as || asUploader)('/api/ai/suggest-draft', { method: 'POST', body: form });
       };
       try {
         // The admin's Ollama is on; the uploader has none of their own, so they can't use the admin's (#67).
         const notMine = await draft({ name: 'Not mine', file_names: '[]' }, null);
         assert(notMine.status === 409 && /No AI provider of yours/.test(notMine.data.error), `An uploader must not use the admin's providers: ${notMine.status} ${JSON.stringify(notMine.data)}`);
-        assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' } } } })).status === 200, 'The uploader sets up their own Ollama');
+        // Only the Owner may use an Ollama on the local network (#67); the rest point it at a public address.
+        for (const url of [ollama.url, 'http://localhost:11434', 'http://192.168.1.20:11434', 'http://100.69.93.97:11434']) {
+          const local = await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url, model: 'llava' } } } });
+          assert(local.status === 400 && /only the Owner can use an address on the local network/.test(local.data.error), `${url} should be refused for an uploader: ${local.status} ${JSON.stringify(local.data)}`);
+        }
+        // Ollama left at its built-in address (this computer) is refused when it would connect.
+        assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, model: 'llava' } } } })).status === 200, 'Turning Ollama on with no address saves');
+        const calls = ollama.requests.length;
+        const blocked = await draft({ name: 'Local Ollama', file_names: '[]' }, null);
+        assert(blocked.status === 502 && /only the Owner can use an address on the local network \(localhost\)/.test(blocked.data.error) && ollama.requests.length === calls, `The uploader's Ollama on this computer must not be asked: ${blocked.status} ${JSON.stringify(blocked.data)}`);
+        await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: false } } } });
+        // The rest asks as the Owner, whose Ollama is on this computer.
+        draft.as = api;
         const modelsBefore = (await api('/api/models?limit=1000')).data;
         const count = d => (Array.isArray(d) ? d : d.models || []).length;
         const r = await draft({ name: '', description: '', file_names: JSON.stringify(['bin.stl', 'plate.gcode']) });
@@ -7804,7 +7823,7 @@ async function runAiTests() {
         assert(count((await api('/api/models?limit=1000')).data) === count(modelsBefore), 'Nothing is made or stored by asking');
       } finally {
         answer = saved;
-        await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: false, url: '' } } } });
+        await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: false } } } });
       }
     });
 
@@ -8516,7 +8535,7 @@ async function runPermissionTests() {
       }
       // System settings can't write the roles list either.
       await sessionFetch(base, sessions.admin, '/api/settings/system', { method: 'POST', body: { roles_list: JSON.stringify([{ id: 'viewer', name: 'Viewer', permissions: PERMISSION_KEYS_ALL }]) } });
-      assert((await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.join() === 'addOwnPrinters', 'Settings > System must not change a role');
+      assert((await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.join() === '', 'Settings > System must not change a role');
       assert(!('roles_list' in (await api('/api/settings/system')).data), 'The roles list is not one of the system settings');
       const owners = await api('/api/roles');
       assert(owners.data.canEdit === true && owners.data.roles.find(r => r.id === 'admin').userCount === 1, `The Owner's view: ${JSON.stringify(owners.data.roles)}`);
@@ -8576,7 +8595,7 @@ async function runPermissionTests() {
       r = await api('/api/roles/viewer', { method: 'PUT', body: { permissions: ['createCollections'] } });
       assert(r.status === 200 && (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.join() === 'createCollections', 'A Viewer change counts for viewers');
       r = await api('/api/roles/viewer/reset', { method: 'POST' });
-      assert(r.status === 200 && r.data.role.permissions.join() === 'addOwnPrinters' && (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.join() === 'addOwnPrinters', 'Put back as it came: viewers may only add their own printers again (#67)');
+      assert(r.status === 200 && r.data.role.permissions.join() === '' && (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.join() === '', 'Put back as it came: viewers may do nothing again');
       r = await api('/api/roles/print-crew/reset', { method: 'POST' });
       assert(r.status === 400, `Only built-in roles can be put back: ${r.status}`);
     });
@@ -8983,11 +9002,17 @@ async function runSavedSecretTests() {
       // Another admin starts with none, even though the Owner has some.
       assert((await asAdmin('/api/printers')).data.length === 0, 'Another admin should not see the Owner\'s printers');
       assert(!(await asAdmin('/api/settings/system')).data.printers || (await asAdmin('/api/settings/system')).data.printers === '[]', 'Settings > System should show another admin only their own (none)');
+      // Only admins may add their own printers at first (the Owner's choice, #67).
       let r = await asUploader('/api/me/printers');
-      assert(r.status === 200 && r.data.printers.length === 0 && r.data.canAdd === true, `An uploader may add printers and has none: ${JSON.stringify(r.data)}`);
-      r = await asUploader('/api/me/printers', { method: 'PUT', body: { printers: [{ id: 'up1', name: 'Uploader Printer', url: 'http://127.0.0.1:11', api_key: 'uploader-own-key-111' }] } });
+      assert(r.status === 200 && r.data.printers.length === 0 && r.data.canAdd === false, `An uploader may not add printers at first: ${JSON.stringify(r.data)}`);
+      assert((await asUploader('/api/me/printers', { method: 'PUT', body: { printers: [] } })).status === 403, 'An uploader is refused until the Owner allows it');
+      const uploaderRole = (await api('/api/roles')).data.roles.find(x => x.id === 'uploader');
+      r = await api('/api/roles/uploader', { method: 'PUT', body: { name: uploaderRole.name, permissions: [...uploaderRole.permissions, 'addOwnPrinters'] } });
+      assert(r.status === 200, `The Owner lets uploaders add printers: ${r.status} ${JSON.stringify(r.data)}`);
+      // Public addresses (nothing connects to them in this test).
+      r = await asUploader('/api/me/printers', { method: 'PUT', body: { printers: [{ id: 'up1', name: 'Uploader Printer', url: 'http://93.184.215.14:7125', api_key: 'uploader-own-key-111' }] } });
       assert(r.status === 200, `Saving the uploader's printer failed: ${r.status} ${JSON.stringify(r.data)}`);
-      r = await asAdmin('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify([{ id: 'p2', name: 'Admin Printer', url: 'http://127.0.0.1:12', api_key: 'admin-own-key-222' }]) } });
+      r = await asAdmin('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify([{ id: 'p2', name: 'Admin Printer', url: 'http://93.184.215.15:7125', api_key: 'admin-own-key-222' }]) } });
       assert(r.status === 200, `Saving another admin's printer failed: ${r.status}`);
       // Nobody's change reached anyone else.
       assert((await api('/api/printers')).data.map(p => p.id).sort().join() === ownerIds, 'The Owner\'s printers changed');
@@ -9008,6 +9033,63 @@ async function runSavedSecretTests() {
       assert(r.status === 403 && !r.data.value, `A wrong password should show nothing: ${r.status}`);
       r = await reveal(uploader, { secret: 'smtp', password: 'Password123!' });
       assert(r.status === 403 && !JSON.stringify(r.data).includes(SECRETS.smtp), 'Other saved keys stay the Owner\'s');
+    });
+
+    await check('Own printers: only the Owner may use an address on the local network, admins included', async () => {
+      const asAdmin = (endpoint, opts) => sessionFetch(base, secondAdmin, endpoint, opts);
+      const asUploader = (endpoint, opts) => sessionFetch(base, uploader, endpoint, opts);
+      const before = JSON.stringify((await asUploader('/api/printers')).data);
+      for (const url of ['http://127.0.0.1:7125', 'http://localhost:7125', 'http://192.168.1.50:7125', 'http://10.0.0.9', 'http://172.20.1.1', 'http://100.69.93.97:7125', 'http://169.254.10.10', 'http://[::1]:7125', 'http://[fd00::5]', 'http://printer.local:7125', 'http://u1']) {
+        const r = await asUploader('/api/me/printers', { method: 'PUT', body: { printers: [{ id: 'local', name: 'Local Printer', url }] } });
+        assert(r.status === 400 && /only the Owner can use an address on the local network/.test(r.data.error), `${url} should be refused for an uploader: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      let r = await asAdmin('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify([{ id: 'local', name: 'Local Printer', url: 'http://192.168.1.50:7125' }]) } });
+      assert(r.status === 400 && /local network/.test(r.data.error), `Another admin is refused a local address too: ${r.status} ${JSON.stringify(r.data)}`);
+      assert(JSON.stringify((await asUploader('/api/printers')).data) === before, 'A refused list changed nothing');
+      // The Owner may (their printers on 127.0.0.1 were saved above).
+      r = await api('/api/me/printers');
+      assert(r.data.printers.some(p => /127\.0\.0\.1/.test(p.url || '')), 'The Owner keeps local printers');
+      // A printer with only a bed size has no address to check.
+      r = await asUploader('/api/me/printers', { method: 'PUT', body: { printers: [{ id: 'up1', name: 'Uploader Printer', url: 'http://93.184.215.14:7125' }, { id: 'bed', name: 'Bed only', bed_width: 200, bed_depth: 200, bed_height: 200 }] } });
+      assert(r.status === 200, `A printer without an address is fine: ${r.status} ${JSON.stringify(r.data)}`);
+    });
+
+    await check('Local addresses: the check when LayerLoft connects refuses a name that leads to the local network, and sends files as fetch does', async () => {
+      const netGuard = require('../server/utils/netGuard');
+      for (const [ip, local] of [['127.0.0.1', true], ['10.1.2.3', true], ['172.16.0.1', true], ['172.32.0.1', false], ['192.168.0.1', true], ['100.64.0.1', true], ['100.127.255.255', true], ['100.128.0.1', false], ['169.254.169.254', true], ['0.0.0.0', true], ['255.255.255.255', true], ['8.8.8.8', false], ['::1', true], ['fe80::1', true], ['fd12::1', true], ['::ffff:127.0.0.1', true], ['2606:4700:4700::1111', false]]) {
+        assert(netGuard.isLocalIp(ip) === local, `${ip} should ${local ? '' : 'not '}count as local`);
+      }
+      const mock = require('http').createServer((req, res) => {
+        const chunks = [];
+        req.on('data', c => chunks.push(c));
+        req.on('end', () => { res.writeHead(201, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ type: req.headers['content-type'], key: req.headers['x-api-key'], body: Buffer.concat(chunks).toString() })); });
+      });
+      await new Promise(r => mock.listen(0, '127.0.0.1', r));
+      const port = mock.address().port;
+      try {
+        // A name that leads to 127.0.0.1 is refused when connecting, and nothing reaches the server.
+        let reached = 0;
+        mock.on('request', () => { reached++; });
+        const toLocal = netGuard.checkedLookup((h, o, cb) => cb(null, [{ address: '127.0.0.1', family: 4 }]));
+        let err = null;
+        try { await netGuard.guardedFetch(`http://printer.example.com:${port}/x`, {}, { _lookup: toLocal }); } catch (e) { err = e; }
+        assert(err && err.code === 'ELOCALADDRESS' && reached === 0, `A name leading to the local network should be refused: ${err && err.message}`);
+        err = null;
+        try { await netGuard.guardedFetch(`http://127.0.0.1:${port}/x`); } catch (e) { err = e; }
+        assert(err && err.code === 'ELOCALADDRESS' && reached === 0, 'A local address typed as a number is refused');
+        // The Owner's requests go as before.
+        assert((await netGuard.guardedFetch(`http://127.0.0.1:${port}/x`, {}, { allowLocal: true })).status === 201, 'The Owner reaches a local address');
+        // What is sent is the same as fetch sends: the upload a printer gets.
+        const fd = new FormData();
+        fd.append('file', new Blob([';G28\n']), 'cube.gcode');
+        fd.append('root', 'gcodes');
+        const passThrough = (h, o, cb) => (o && o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4));
+        const r = await netGuard.guardedFetch(`http://printer.example.com:${port}/server/files/upload`, { method: 'POST', headers: { 'X-Api-Key': 'k-123' }, body: fd }, { _lookup: passThrough });
+        const got = await r.json();
+        assert(r.status === 201 && /^multipart\/form-data; boundary=/.test(got.type) && got.key === 'k-123' && got.body.includes('filename="cube.gcode"') && got.body.includes(';G28') && got.body.includes('gcodes'), `The upload should arrive whole: ${JSON.stringify(got)}`);
+      } finally {
+        mock.close();
+      }
     });
 
     await check('Own printers: a file can only be sent to one of the sender\'s own printers', async () => {
@@ -9040,10 +9122,11 @@ async function runSavedSecretTests() {
         const r = await asUploader('/api/me/printers', { method: 'PUT', body });
         assert(r.status === 400, `${JSON.stringify(body).slice(0, 60)} should be refused: ${r.status}`);
       }
-      assert((await asUploader('/api/printers')).data.map(p => p.id).join() === 'up1', 'A refused list must not change the saved one');
+      assert((await asUploader('/api/printers')).data.map(p => p.id).join() === 'up1,bed', 'A refused list must not change the saved one');
       // A role without addOwnPrinters keeps what it has but can't change it.
       const roles = (await api('/api/roles')).data;
       const uploaderRole = roles.roles.find(x => x.id === 'uploader');
+      assert(uploaderRole.permissions.includes('addOwnPrinters'), 'The uploaders were allowed printers above');
       assert(uploaderRole, `No uploader role: ${JSON.stringify(roles)}`);
       let r = await api('/api/roles/uploader', { method: 'PUT', body: { name: uploaderRole.name, permissions: uploaderRole.permissions.filter(k => k !== 'addOwnPrinters') } });
       assert(r.status === 200, `Taking the permission away failed: ${r.status} ${JSON.stringify(r.data)}`);
@@ -9052,7 +9135,7 @@ async function runSavedSecretTests() {
         r = await sessionFetch(base, fresh, '/api/me/printers', { method: 'PUT', body: { printers: [] } });
         assert(r.status === 403, `Without the permission saving should be refused: ${r.status}`);
         assert((await sessionFetch(base, fresh, '/api/me/printers')).data.canAdd === false, 'canAdd should be false');
-        assert((await sessionFetch(base, fresh, '/api/printers')).data.map(p => p.id).join() === 'up1', 'Taking the permission away should not delete their printers');
+        assert((await sessionFetch(base, fresh, '/api/printers')).data.map(p => p.id).join() === 'up1,bed', 'Taking the permission away should not delete their printers');
       } finally {
         await api('/api/roles/uploader', { method: 'PUT', body: { name: uploaderRole.name, permissions: uploaderRole.permissions } });
       }
