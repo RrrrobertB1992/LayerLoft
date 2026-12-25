@@ -147,7 +147,7 @@ test.describe('on a phone', () => {
     for (const [hash, heading] of [['settings', 'Settings'], ['settings/look', 'Look'], ['settings/printers', 'My printers'], ['settings/ai', 'My AI providers'], ['settings/model-sites', 'My model site token']]) {
       await page.goto(`/next/#/${hash}`);
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-      await expect(page.locator('.v-progress-linear')).toHaveCount(0);
+      await expect(page.locator('[data-test="page-loading"]')).toHaveCount(0);
       await expectFitsScreen(page, heading);
     }
     // The Add printer form fits too, its bed sizes one under another.

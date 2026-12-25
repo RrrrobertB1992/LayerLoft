@@ -91,7 +91,11 @@ async function saveForm() {
   if (form.remove_key) printer.api_key = '';
   else if (form.api_key.trim()) printer.api_key = form.api_key.trim();
   const list = old ? printers.value.map(p => (p.id === old.id ? printer : strip(p))) : [...printers.value.map(strip), printer];
-  if (await send(list, old ? `${name} is saved.` : `${name} is added.`)) dialog.value = false;
+  if (await send(list, old ? `${name} is saved.` : `${name} is added.`)) {
+    dialog.value = false;
+    // The typed key isn't kept on the page once it is saved.
+    form.api_key = '';
+  }
 }
 
 // A printer the page sends back without a key keeps the saved key (the server puts it back).
@@ -108,7 +112,7 @@ async function remove(p) {
 
 <template>
   <SettingsSection title="My printers" text="Printers only you see and use. Nobody else, admins included, can send files to them or see their keys.">
-    <v-progress-linear v-if="!loaded" indeterminate color="primary" />
+    <v-progress-linear v-if="!loaded" indeterminate color="primary" data-test="page-loading" />
     <v-alert v-if="loaded && !session.user" type="info" variant="tonal">Log in to add your own printers.</v-alert>
     <v-alert v-else-if="loaded && !canAdd" type="info" variant="tonal" data-test="printers-not-allowed">Your role can't add printers of its own. An admin can change that in Settings, Users &amp; Roles.</v-alert>
 

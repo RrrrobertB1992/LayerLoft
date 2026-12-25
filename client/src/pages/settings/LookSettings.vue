@@ -98,7 +98,7 @@ const siteAccent = computed(() => accentColor(defaults.value.accent) || ACCENT_C
 
 <template>
   <SettingsSection title="Look" text="How LayerLoft looks for you. Anything left as the site follows the choices made for everyone.">
-    <v-progress-linear v-if="!loaded" indeterminate color="primary" />
+    <v-progress-linear v-if="!loaded" indeterminate color="primary" data-test="page-loading" />
     <v-alert v-if="!session.user && loaded" type="info" variant="tonal">Log in to choose your own look.</v-alert>
     <v-form v-if="loaded && session.user" class="look" data-test="look-form" @submit.prevent="save">
       <v-select :model-value="form.theme" :items="themeItems" item-title="label" item-value="id" label="Theme" data-test="look-theme" @update:model-value="pickTheme" />

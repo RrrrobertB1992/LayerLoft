@@ -57,7 +57,7 @@ const remove = () => send({ remove_thingiverse_token: true }, 'Your Thingiverse 
 
 <template>
   <SettingsSection title="My model site token" text="Add from link adds a Thingiverse model from its link with your own App Token. Only you use it.">
-    <v-progress-linear v-if="!loaded" indeterminate color="primary" />
+    <v-progress-linear v-if="!loaded" indeterminate color="primary" data-test="page-loading" />
     <v-alert v-if="loaded && !can('addOwnKeys')" type="info" variant="tonal">Your role can't save a token of its own. An admin can change that in Settings, Users &amp; Roles.</v-alert>
 
     <template v-if="loaded && can('addOwnKeys')">

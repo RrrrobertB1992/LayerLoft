@@ -97,7 +97,7 @@ async function tryOne(r) {
 
 <template>
   <SettingsSection title="My AI providers" text="The AI providers that suggest tags, names and descriptions when you ask. Only you use them: nobody else, admins included, uses your keys or your Ollama.">
-    <v-progress-linear v-if="!loaded" indeterminate color="primary" />
+    <v-progress-linear v-if="!loaded" indeterminate color="primary" data-test="page-loading" />
     <v-alert v-if="loaded && !can('addOwnKeys')" type="info" variant="tonal">Your role can't set up AI providers of its own. An admin can change that in Settings, Users &amp; Roles.</v-alert>
 
     <template v-if="loaded && can('addOwnKeys')">
