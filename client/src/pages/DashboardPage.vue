@@ -1,10 +1,10 @@
-<!-- The new front end's first page, until the real pages are built (issue #67). -->
+<!-- The Dashboard. Until it is rebuilt (issue #67), it says what the new LayerLoft will bring. -->
 <script setup>
 import { mdiCheckCircleOutline } from '@mdi/js';
 
 const steps = [
   'The base: Vue, Vuetify and LayerLoft\u2019s themes',
-  'Navigation: sidebar, tablet rail and phone tab bar',
+  'The menu: sidebar, tablet rail and phone tab bar',
   'Each person\u2019s own printers, keys and look',
   'Models and Folders, the model page and viewer, Collections, Dashboard and Settings'
 ];

@@ -1,31 +1,81 @@
 <!--
-  The frame around every page. The sidebar, tablet rail and phone tab bar come in
-  the navigation step of issue #67; for now this is a top bar and the page.
+  The frame around every page (issue #67): the full sidebar on a computer, a rail of
+  icons on a tablet that opens to the full menu, and a tab bar along the bottom on a
+  phone, whose More button opens the menu.
 -->
 <script setup>
+import { computed, onMounted, ref, watch } from 'vue';
+import { useDisplay } from 'vuetify';
+import { useRoute } from 'vue-router';
+import { mdiMenu, mdiMenuOpen } from '@mdi/js';
 import PageBoundary from './components/PageBoundary.vue';
+import AppNavigation from './components/AppNavigation.vue';
+import PhoneTabBar from './components/PhoneTabBar.vue';
+import { loadSession } from './session.js';
+
+const { width } = useDisplay();
+// Phone under 600 px wide, tablet up to 1279 px, computer from 1280 px.
+const size = computed(() => (width.value < 600 ? 'phone' : width.value < 1280 ? 'tablet' : 'computer'));
+
+// On a tablet the rail can open to the full menu; on a phone the menu slides in.
+const tabletOpen = ref(false);
+const phoneOpen = ref(false);
+const route = useRoute();
+watch(() => route.fullPath, () => { tabletOpen.value = false; phoneOpen.value = false; });
+watch(size, () => { tabletOpen.value = false; phoneOpen.value = false; });
+
+const rail = computed(() => size.value === 'tablet' && !tabletOpen.value);
+const drawerOpen = computed({
+  get: () => (size.value === 'phone' ? phoneOpen.value : true),
+  set: v => { if (size.value === 'phone') phoneOpen.value = v; }
+});
+
+onMounted(() => { loadSession(); });
 </script>
 
 <template>
   <v-app>
-    <v-app-bar flat border="b" density="comfortable">
-      <v-app-bar-title class="app-title">LayerLoft</v-app-bar-title>
+    <v-navigation-drawer
+      v-model="drawerOpen"
+      :rail="rail"
+      :permanent="size !== 'phone'"
+      :temporary="size === 'phone' || (size === 'tablet' && tabletOpen)"
+      :width="264"
+      :rail-width="72"
+      class="app-drawer"
+      :class="`app-drawer--${size}`"
+      data-test="app-drawer"
+    >
+      <AppNavigation :rail="rail" />
+    </v-navigation-drawer>
+
+    <v-app-bar flat border="b" density="comfortable" class="app-bar">
+      <template v-if="size === 'tablet'" #prepend>
+        <v-btn :icon="tabletOpen ? mdiMenuOpen : mdiMenu" :aria-label="tabletOpen ? 'Close the menu' : 'Open the menu'" data-test="rail-toggle" @click="tabletOpen = !tabletOpen" />
+      </template>
+      <v-app-bar-title class="app-bar__title">{{ route.meta.title || 'LayerLoft' }}</v-app-bar-title>
       <template #append>
-        <v-btn href="/" variant="text">Today's LayerLoft</v-btn>
+        <v-btn href="/" variant="text" class="app-bar__old">Today's LayerLoft</v-btn>
       </template>
     </v-app-bar>
+
     <v-main>
-      <RouterView v-slot="{ Component, route }">
-        <PageBoundary :key="route.fullPath">
+      <RouterView v-slot="{ Component, route: current }">
+        <PageBoundary :key="current.fullPath">
           <component :is="Component" />
         </PageBoundary>
       </RouterView>
     </v-main>
+
+    <PhoneTabBar v-if="size === 'phone'" @more="phoneOpen = true" />
   </v-app>
 </template>
 
 <style scoped>
-.app-title {
-  font-weight: 700;
+.app-bar__title {
+  font-weight: 600;
+}
+.app-bar__old {
+  min-height: var(--ll-touch-target);
 }
 </style>
