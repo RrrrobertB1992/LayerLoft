@@ -469,11 +469,10 @@ router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrint
     if (!file) return res.status(404).json({ error: 'File not found' });
     if (!canSeeModel(req.user, file.model_id)) return res.status(403).json({ error: 'Access denied to private file' });
     
-    const settings = get("SELECT value FROM system_settings WHERE key='printers'");
-    if (!settings || !settings.value) return res.status(400).json({ error: 'No printers configured' });
-    
-    const printers = JSON.parse(settings.value);
-    const printer = printers.find(p => p.id === String(printer_id));
+    // Only the account's own printers (#67).
+    const printers = require('../utils/userSettings').userPrinters(req.user.id);
+    if (!printers.length) return res.status(400).json({ error: 'No printers configured' });
+    const printer = printers.find(p => String(p.id) === String(printer_id));
     if (!printer) return res.status(404).json({ error: 'Printer not found' });
     // A printer can be saved with only a bed size, for the bed check (issue #58).
     if (!printer.url) return res.status(400).json({ error: 'This printer has no Moonraker URL, so files can\'t be sent to it' });

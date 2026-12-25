@@ -1,4 +1,4 @@
-const { can, isOwner, OWNER, PERMISSIONS, PERMISSION_KEYS, RoleError, listRoles, addRole, updateRole, deleteRole, resetBuiltInRole, isAssignableRole, mayGiveRole, permissionsOf, permissionsForRole } = require('../utils/roles');
+const { can, isOwner, OWNER, PERMISSIONS, PERMISSION_KEYS, PERSONAL_PERMISSIONS, RoleError, listRoles, addRole, updateRole, deleteRole, resetBuiltInRole, isAssignableRole, mayGiveRole, permissionsOf, permissionsForRole } = require('../utils/roles');
 const express = require('express');
 const router = express.Router();
 const path = require('path');
@@ -10,6 +10,20 @@ const infoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize:
 
 const { get, all, run } = require('../database');
 const { normalizePrintersSetting, printersForBrowser, keepSavedApiKeys } = require('../utils/printers');
+const { userPrintersText, saveUserPrintersText } = require('../utils/userSettings');
+
+/**
+ * Saves one account's printers from the JSON text a page sent (#67): a printer sent
+ * without its API key keeps the one saved, and the sidebar temperature choice is
+ * brought to the one setting. Returns the saved text.
+ */
+function saveOwnPrinters(userId, text) {
+  let next = keepSavedApiKeys(String(text), userPrintersText(userId));
+  const normalized = normalizePrintersSetting(next);
+  if (normalized !== null) next = normalized;
+  saveUserPrintersText(userId, next);
+  return next;
+}
 const { DB_PATH, DATA_DIR, LIBRARY_PATH, STORE_PATH, UPLOADS_DIR } = require('../config');
 const { version: APP_VERSION } = require('../../package.json');
 
@@ -301,10 +315,13 @@ router.post('/system/reset-to-stock', authLimiter, authenticate, async (req, res
 // in this answer: it is never logged, and the browser is told not to keep it.
 router.post('/system/secrets/reveal', revealLimiter, authenticate, async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  if (!isOwner(req.user)) {
+  const { secret, password } = req.body || {};
+  // Each account may show the keys of its own printers (#67); every other saved key
+  // is only for the Owner.
+  const ownPrinterKey = /^printer:/.test(String(secret || ''));
+  if (!ownPrinterKey && !isOwner(req.user)) {
     return res.status(403).json({ error: 'Only the Owner can show saved keys' });
   }
-  const { secret, password } = req.body || {};
   if (!password) return res.status(400).json({ error: 'Enter your password to show the saved key' });
   try {
     const owner = get('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
@@ -312,9 +329,9 @@ router.post('/system/secrets/reveal', revealLimiter, authenticate, async (req, r
       logger.warn('Secrets', `Showing a saved key was refused for "${req.user.username}": wrong password`);
       return res.status(403).json({ error: 'That password is not right' });
     }
-    const found = require('../utils/savedSecrets').readSecret(secret);
+    const found = require('../utils/savedSecrets').readSecret(secret, req.user);
     if (!found) return res.status(404).json({ error: 'Nothing is saved there' });
-    logger.info('Secrets', `The Owner "${req.user.username}" showed the saved ${found.label}`);
+    logger.info('Secrets', `${isOwner(req.user) ? 'The Owner' : 'The account'} "${req.user.username}" showed the saved ${found.label}`);
     res.json({ secret: String(secret), label: found.label, value: found.value });
   } catch (err) {
     logger.error('Secrets', `Showing a saved key failed: ${err.message}`);
@@ -390,13 +407,13 @@ router.get('/settings/system', authenticate, (req, res) => {
     if (s.key === 'oidc_client_secret') {
       config[s.key] = s.value ? '••••••••' : '';
       config.oidc_has_secret = Boolean(s.value);
-    } else if (s.key === 'printers') {
-      // The printers' Moonraker API keys stay on the server (has_api_key instead).
-      config[s.key] = printersForBrowser(s.value);
     } else {
       config[s.key] = s.value;
     }
   });
+  // The printers are the account's own (#67). Their Moonraker API keys stay on the
+  // server (has_api_key instead).
+  config.printers = printersForBrowser(userPrintersText(req.user.id));
   res.json(config);
 });
 
@@ -413,12 +430,11 @@ router.post('/settings/system', authenticate, (req, res) => {
       config.support_url = clean;
     }
     if (config.printers !== undefined) {
-      // The page never gets the saved API keys, so a printer sent without one keeps its own.
-      const saved = get("SELECT value FROM system_settings WHERE key = 'printers'");
-      config.printers = keepSavedApiKeys(String(config.printers), saved && saved.value);
-      // One sidebar temperature choice per printer, also when an older page sends the two checkboxes.
-      const printersText = normalizePrintersSetting(String(config.printers));
-      if (printersText !== null) config.printers = printersText;
+      // The printers are the account's own (#67), not a setting for everyone. The page
+      // never gets the saved API keys, so a printer sent without one keeps its own.
+      if (!can(req.user, 'addOwnPrinters')) return res.status(403).json({ error: 'Your role can\'t add printers of its own' });
+      saveOwnPrinters(req.user.id, config.printers);
+      delete config.printers;
     }
     for (const [key, value] of Object.entries(config)) {
       if (key === 'oidc_client_secret' && (value === '••••••••' || value === '')) {
@@ -448,18 +464,14 @@ router.post('/settings/system', authenticate, (req, res) => {
 });
 
 // ─── PRINTER BEDS ───────────────────────────────────────────────────────────
-// The saved printers' names and bed sizes, for the bed check on the model page and
-// the "Fits on" filter (#59). Anyone who can see the models may read it; the
-// Moonraker address and API key stay in the admin-only settings. Empty when the
-// Printers module is turned off.
+// The logged-in account's own printers' names and bed sizes (#67), for the bed check
+// on the model page and the "Fits on" filter (#59). A guest has none. The Moonraker
+// address and API key stay on the server. Empty when the Printers module is turned off.
 router.get('/printers', (req, res) => {
   try {
     const toggle = get("SELECT value FROM system_settings WHERE key = 'enable_printers'");
     if (toggle && !(toggle.value === 'true' || toggle.value === '1')) return res.json([]);
-    const row = get("SELECT value FROM system_settings WHERE key = 'printers'");
-    let printers = [];
-    try { printers = JSON.parse((row && row.value) || '[]'); } catch (e) { printers = []; }
-    if (!Array.isArray(printers)) printers = [];
+    const printers = req.user ? require('../utils/userSettings').userPrinters(req.user.id) : [];
     const BedCheck = require('../../public/js/bed-check.js');
     res.json(printers.filter(p => p && p.id != null).map(p => {
       const bed = BedCheck.bedOf(p);
@@ -475,6 +487,42 @@ router.get('/printers', (req, res) => {
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Failed to read the printers' });
+  }
+});
+
+// ─── MY PRINTERS (#67) ──────────────────────────────────────────────────────
+// Each account's own printers: only that account sees and uses them, admins
+// included. The Moonraker API keys never go to the browser (has_api_key instead);
+// the account reads one back with its password (POST /api/system/secrets/reveal).
+const MAX_OWN_PRINTERS = 50;
+
+router.get('/me/printers', authenticate, (req, res) => {
+  let printers = [];
+  try { printers = JSON.parse(printersForBrowser(userPrintersText(req.user.id))); } catch (e) { printers = []; }
+  res.json({ printers: Array.isArray(printers) ? printers : [], canAdd: can(req.user, 'addOwnPrinters') });
+});
+
+router.put('/me/printers', authenticate, (req, res) => {
+  if (!can(req.user, 'addOwnPrinters')) return res.status(403).json({ error: 'Your role can\'t add printers of its own' });
+  const list = req.body && req.body.printers;
+  if (!Array.isArray(list)) return res.status(400).json({ error: 'printers must be a list' });
+  if (list.length > MAX_OWN_PRINTERS) return res.status(400).json({ error: `You can save at most ${MAX_OWN_PRINTERS} printers` });
+  const ids = new Set();
+  for (const p of list) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return res.status(400).json({ error: 'Each printer must be an object' });
+    if (typeof p.id !== 'string' || !p.id.trim() || p.id.length > 100) return res.status(400).json({ error: 'Each printer needs an id of up to 100 characters' });
+    if (ids.has(p.id)) return res.status(400).json({ error: `Two printers have the id ${p.id}` });
+    ids.add(p.id);
+    if (p.url !== undefined && p.url !== '' && !/^https?:\/\/[^\s]+$/i.test(String(p.url))) return res.status(400).json({ error: 'A printer\'s Moonraker address must start with http:// or https://' });
+  }
+  try {
+    saveOwnPrinters(req.user.id, JSON.stringify(list));
+    let printers = [];
+    try { printers = JSON.parse(printersForBrowser(userPrintersText(req.user.id))); } catch (e) { printers = []; }
+    res.json({ printers });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Failed to save your printers' });
   }
 });
 
@@ -644,7 +692,8 @@ router.get('/users', authenticate, (req, res) => {
 function mayManageAccount(actor, target) {
   if (isOwner(actor)) return true;
   const mine = permissionsOf(actor);
-  return permissionsForRole(target.role).every(p => mine.includes(p));
+  // A personal permission (like adding your own printers) gives no say over anyone else.
+  return permissionsForRole(target.role).every(p => mine.includes(p) || PERSONAL_PERMISSIONS.includes(p));
 }
 
 router.put('/users/:id/role', authenticate, (req, res) => {

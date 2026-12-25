@@ -110,14 +110,14 @@ test('the Owner adds, changes and deletes a role, and a deleted role\'s accounts
   await panel.getByRole('button', { name: 'Add role' }).click();
   const dialog = modal(page);
   await expect(dialog.locator('#modal-title')).toHaveText('Add a role');
-  await expect(dialog.locator('input[name="permissions"]')).toHaveCount(16);
+  await expect(dialog.locator('input[name="permissions"]')).toHaveCount(17);
   await dialog.locator('#role-name').fill(NAME);
   await dialog.locator('input[value="sendToPrinter"]').check();
   await dialog.locator('input[value="viewLogs"]').check();
   await dialog.getByRole('button', { name: 'Add role' }).click();
   await expect(toasts(page)).toContainText(`Role ${NAME} added`);
   const row = panel.locator('.role-item').filter({ hasText: NAME });
-  await expect(row).toContainText('2 of 16 permissions');
+  await expect(row).toContainText('2 of 17 permissions');
   await expect(page.locator('.users-roles-guide')).toContainText(`${NAME}:`);
 
   // Give it to the account from its row's dropdown.
@@ -136,7 +136,7 @@ test('the Owner adds, changes and deletes a role, and a deleted role\'s accounts
   await dialog.locator('input[value="viewLogs"]').uncheck();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(toasts(page)).toContainText(`${NAME} saved`);
-  await expect(row).toContainText('1 of 16 permissions');
+  await expect(row).toContainText('1 of 17 permissions');
   const { body: roles } = await api(page, 'GET', '/api/roles');
   expect(roles.roles.find(r => r.id === roleId).permissions).toEqual(['sendToPrinter']);
 

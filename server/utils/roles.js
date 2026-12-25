@@ -30,7 +30,8 @@ const PERMISSIONS = [
   { key: 'changeModelOwner', group: 'Models', label: 'Change a model\'s owner', description: 'Hand a model to another account with Change Owner' },
   { key: 'createCollections', group: 'Collections', label: 'Make collections', description: 'Make collections and smart collections, and change their own' },
   { key: 'manageAllCollections', group: 'Collections', label: 'Manage every collection', description: 'See and change every collection, private ones too, and open the models in them' },
-  { key: 'sendToPrinter', group: 'Printers', label: 'Send files to a printer', description: 'Send a file to a printer that has a Moonraker address' },
+  { key: 'addOwnPrinters', group: 'Printers', label: 'Add their own printers', description: 'Add, change and remove printers that only their account sees and uses, for the bed check and for sending files' },
+  { key: 'sendToPrinter', group: 'Printers', label: 'Send files to a printer', description: 'Send a file to one of their own printers that has a Moonraker address' },
   { key: 'importFolder', group: 'Library', label: 'Import from a folder', description: 'Import Folder, and copying an old library folder into the store' },
   { key: 'organizeLibrary', group: 'Library', label: 'Organize the library', description: 'New folders, moves and bulk changes in the Folders view, sorting, Check Library and finding duplicates' },
   { key: 'manageTaxonomy', group: 'Library', label: 'Manage categories, tags and materials', description: 'Add, rename, recolor and delete them' },
@@ -41,7 +42,16 @@ const PERMISSIONS = [
 ];
 const PERMISSION_KEYS = PERMISSIONS.map(p => p.key);
 
-const UPLOADER_PERMISSIONS = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'sendToPrinter'];
+/**
+ * Permissions about the account's own things only (#67), which change nothing that
+ * anyone else sees. A role with only these still only looks at the library, and
+ * giving one is no say over other accounts.
+ */
+const PERSONAL_PERMISSIONS = ['addOwnPrinters'];
+
+const UPLOADER_PERMISSIONS = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter'];
+// Every role may add printers of its own by default (the Owner's choice, #67).
+const VIEWER_PERMISSIONS = ['addOwnPrinters'];
 
 /** What each built-in role may do. The Owner always has every permission. */
 const ROLE_PERMISSIONS = {
@@ -49,7 +59,7 @@ const ROLE_PERMISSIONS = {
   admin: PERMISSION_KEYS,
   uploader: UPLOADER_PERMISSIONS,
   user: UPLOADER_PERMISSIONS,
-  viewer: []
+  viewer: VIEWER_PERMISSIONS
 };
 
 const ROLES_SETTING = 'roles_list';
@@ -62,7 +72,7 @@ const ROLE_DESCRIPTION_MAX = 200;
 const BUILT_IN_ROLES = [
   { id: 'admin', name: 'Admin', description: 'Everything, including Settings and other accounts, except what only the Owner can do', permissions: PERMISSION_KEYS },
   { id: 'uploader', name: 'Uploader', description: 'Adds models and changes the ones their account added', permissions: UPLOADER_PERMISSIONS },
-  { id: 'viewer', name: 'Viewer', description: 'Looks at and downloads models, changes nothing', permissions: [] }
+  { id: 'viewer', name: 'Viewer', description: 'Looks at and downloads models, and can add their own printers', permissions: VIEWER_PERMISSIONS }
 ];
 const BUILT_IN_IDS = BUILT_IN_ROLES.map(r => r.id);
 /** Role ids a new role can never take. */
@@ -226,7 +236,8 @@ function mayGiveRole(actor, role) {
   if (actor.role === OWNER) return true;
   if (!can(actor, 'manageUsers')) return false;
   const mine = permissionsOf(actor);
-  return permissionsForRole(role).every(p => mine.includes(p));
+  // A personal permission (like adding your own printers) gives no say over anyone else.
+  return permissionsForRole(role).every(p => mine.includes(p) || PERSONAL_PERMISSIONS.includes(p));
 }
 
 /** The permissions an account has, as a list of keys (none for a guest). */
@@ -263,9 +274,9 @@ function mayChangeCollection(user, collection) {
   return can(user, 'createCollections') && collection.user_id != null && Number(collection.user_id) === Number(user.id);
 }
 
-/** May this account change anything at all? A role with no permissions only looks. */
+/** May this account change anything in the library? A role with no permissions (or only personal ones) only looks. */
 function canChangeAnything(user) {
-  return permissionsOf(user).length > 0;
+  return permissionsOf(user).some(p => !PERSONAL_PERMISSIONS.includes(p));
 }
 
 /** The permissions that a Settings tab is for: an account with one of them may open Settings. */
@@ -294,6 +305,7 @@ module.exports = {
   mayGiveRole,
   PERMISSIONS,
   PERMISSION_KEYS,
+  PERSONAL_PERMISSIONS,
   ROLE_PERMISSIONS,
   SETTINGS_PERMISSIONS,
   permissionsForRole,

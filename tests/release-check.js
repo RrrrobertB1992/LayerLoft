@@ -764,8 +764,9 @@ async function runStaticAndUiChecks() {
     for (const p of roles.PERMISSIONS) assert(p.group && p.label && p.description, `${p.key} needs a group, a label and a description for the page`);
     assert(JSON.stringify(roles.ROLE_PERMISSIONS) === JSON.stringify(UI.ROLE_PERMISSIONS), 'The page\'s role table should match the server\'s');
     assert(JSON.stringify(roles.SETTINGS_PERMISSIONS) === JSON.stringify(UI.SETTINGS_PERMISSIONS), 'The page\'s Settings permissions should match the server\'s');
-    const own = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'sendToPrinter'];
-    const want = { owner: keys, admin: keys, uploader: own, user: own, viewer: [] };
+    const own = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter'];
+    // Every role may add printers of its own by default (#67).
+    const want = { owner: keys, admin: keys, uploader: own, user: own, viewer: ['addOwnPrinters'] };
     for (const [role, list] of Object.entries(want)) {
       const got = roles.permissionsForRole(role).slice().sort();
       assert(JSON.stringify(got) === JSON.stringify(list.slice().sort()), `${role} should have ${list.join(', ') || 'nothing'}, got ${got.join(', ') || 'nothing'}`);
@@ -813,9 +814,9 @@ async function runStaticAndUiChecks() {
       assert(!panel.includes("App.openRoleForm('owner')") && !panel.includes("App.deleteRole('owner')"), 'The Owner role should have no Edit or Delete');
       assert(panel.includes("App.openRoleForm('admin')") && !panel.includes("App.deleteRole('admin')") && !panel.includes("App.deleteRole('viewer')"), 'A built-in role can be edited but not deleted');
       assert(panel.includes("App.deleteRole('printer-op')") && panel.includes('Printer &lt;op&gt;') && !panel.includes('Printer <op>'), 'An added role can be deleted and its name is escaped');
-      assert(panel.includes('1 of 16 permissions') && panel.includes('No permissions') && panel.includes('3 accounts'), 'Each row says how much the role may do and how many accounts have it');
+      assert(panel.includes('1 of 17 permissions') && panel.includes('No permissions') && panel.includes('3 accounts'), 'Each row says how much the role may do and how many accounts have it');
       const form = UI.roleForm(mockRolesInfo.roles[4], mockRolesInfo);
-      assert((form.match(/name="permissions"/g) || []).length === 16 && /value="sendToPrinter" checked/.test(form) && !/value="upload" checked/.test(form), 'The form has one checkbox per permission, ticked for what the role has');
+      assert((form.match(/name="permissions"/g) || []).length === 17 && /value="sendToPrinter" checked/.test(form) && !/value="upload" checked/.test(form), 'The form has one checkbox per permission, ticked for what the role has');
       assert(form.includes('About upload &lt;b&gt;') && !form.includes('Put back as it came'), 'Descriptions are escaped; only built-in roles can be put back');
       const builtIn = UI.roleForm(mockRolesInfo.roles[2], mockRolesInfo);
       assert(/id="role-name"[^>]*readonly/.test(builtIn) && builtIn.includes('Put back as it came'), 'A built-in role keeps its name and can be put back');
@@ -2315,7 +2316,7 @@ async function runMigrationTests() {
   const initSqlJs = require('sql.js');
   const SQL = await initSqlJs();
   const migrationsMod = require('../server/migrations');
-  const { runMigrations, getSchemaVersion, latestVersion, tableColumns, MIGRATIONS } = migrationsMod;
+  const { runMigrations, getSchemaVersion, latestVersion, tableColumns, tableExists, MIGRATIONS } = migrationsMod;
 
   // A database shaped like an old GyroidVault release, from before most of the
   // columns that migration 1 adds existed, and before schema_migrations existed.
@@ -2464,6 +2465,38 @@ async function runMigrationTests() {
     assert(count(db, "SELECT COUNT(*) FROM model_tags WHERE model_id = 1") === 1, 'Storing a suggestion must not tag the model');
     db.run('DELETE FROM models WHERE id = 1');
     assert(count(db, 'SELECT COUNT(*) FROM ai_suggestions') === 0, 'Deleting a model should delete its suggestions');
+  });
+
+  await check('Migrations: migration 12 makes the saved printers the Owner\'s own and lets every saved role add its own printers', () => {
+    const db = buildLegacyDb();
+    runMigrations(db, { migrations: MIGRATIONS.filter(m => m.version < 12) });
+    db.run("INSERT INTO users (username, password_hash, role) VALUES ('second_user', 'x', 'admin')");
+    db.run("UPDATE users SET role = 'owner' WHERE username = 'second_user'");
+    const ownerId = db.exec("SELECT id FROM users WHERE username = 'second_user'")[0].values[0][0];
+    const printers = JSON.stringify([{ id: 'p1', name: 'U1', url: 'http://127.0.0.1:7125', api_key: 'k' }]);
+    db.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('printers', ?)", [printers]);
+    db.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('roles_list', ?)", [JSON.stringify([
+      { id: 'viewer', name: 'Viewer', permissions: [] },
+      { id: 'helper', name: 'Helper', permissions: ['uploadModels', 'addOwnPrinters'] }
+    ])]);
+    const result = runMigrations(db);
+    assert(result.applied.includes(12), `Migration 12 should run, ran ${result.applied.join(',')}`);
+    assert(count(db, "SELECT COUNT(*) FROM system_settings WHERE key = 'printers'") === 0, 'The site-wide printers setting should be gone');
+    const moved = db.exec("SELECT user_id, value FROM user_settings WHERE key = 'printers'")[0].values;
+    assert(moved.length === 1 && moved[0][0] === ownerId && moved[0][1] === printers, `The printers should belong to the Owner alone: ${JSON.stringify(moved)}`);
+    const roles = JSON.parse(db.exec("SELECT value FROM system_settings WHERE key = 'roles_list'")[0].values[0][0]);
+    assert(JSON.stringify(roles.find(r => r.id === 'viewer').permissions) === '["addOwnPrinters"]', `The viewer role should gain addOwnPrinters: ${JSON.stringify(roles)}`);
+    assert(JSON.stringify(roles.find(r => r.id === 'helper').permissions) === '["uploadModels","addOwnPrinters"]', `A role that had it should not get it twice: ${JSON.stringify(roles)}`);
+    db.run('PRAGMA foreign_keys = ON');
+    db.run('DELETE FROM users WHERE id = ?', [ownerId]);
+    assert(count(db, 'SELECT COUNT(*) FROM user_settings') === 0, 'Deleting an account should delete its own settings');
+  });
+
+  await check('Migrations: migration 12 on a database with no printers saved only adds the empty table', () => {
+    const db = buildLegacyDb();
+    runMigrations(db);
+    assert(tableExists(db, 'user_settings'), 'user_settings missing');
+    assert(count(db, 'SELECT COUNT(*) FROM user_settings') === 0, 'No settings should be made up');
   });
 
   await check('Migrations: a failing migration is rolled back, recorded nowhere, and stops later ones', () => {
@@ -3113,7 +3146,9 @@ async function runHashLibraryTests() {
           { id: 'p-nobed', name: 'No bed', url: 'http://127.0.0.1:9' }
         ];
         assert((await api('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify(printers) } })).status === 200, 'Saving the printers failed');
-        const beds = await fetch(`${base}/api/printers`).then(r => r.json());
+        // Printers are the account's own (#67): a guest gets none.
+        assert(JSON.stringify(await fetch(`${base}/api/printers`).then(r => r.json())) === '[]', 'A guest has no printers');
+        const beds = (await api('/api/printers')).data;
         assert(beds.length === 3 && beds[1].name === 'Narrow <b>' && beds[1].bed_width === 60 && beds[1].has_connection === true && beds[2].bed_width === null, `Unexpected printer list: ${JSON.stringify(beds)}`);
         assert(!JSON.stringify(beds).includes('secret-key') && !JSON.stringify(beds).includes('127.0.0.1'), 'The printer list must not show the Moonraker address or API key');
 
@@ -8410,7 +8445,7 @@ async function runPermissionTests() {
 
     await check('Roles editor: only the Owner may add, change or delete a role; everyone signed in may read them', async () => {
       const list = await sessionFetch(base, sessions.viewer, '/api/roles');
-      assert(list.status === 200 && list.data.roles[0].id === 'owner' && list.data.roles.map(r => r.id).join() === 'owner,admin,uploader,viewer' && list.data.permissions.length === 16 && list.data.canEdit === false, `A viewer reads the roles: ${JSON.stringify(list.data).slice(0, 300)}`);
+      assert(list.status === 200 && list.data.roles[0].id === 'owner' && list.data.roles.map(r => r.id).join() === 'owner,admin,uploader,viewer' && list.data.permissions.length === 17 && list.data.canEdit === false, `A viewer reads the roles: ${JSON.stringify(list.data).slice(0, 300)}`);
       assert(list.data.roles.every(r => r.userCount === undefined), 'Only someone who manages accounts sees how many have each role');
       assert((await fetch(`${base}/api/roles`)).status === 401, 'A guest gets no roles');
       for (const who of ['admin', 'uploader', 'viewer']) {
@@ -8421,7 +8456,7 @@ async function runPermissionTests() {
       }
       // System settings can't write the roles list either.
       await sessionFetch(base, sessions.admin, '/api/settings/system', { method: 'POST', body: { roles_list: JSON.stringify([{ id: 'viewer', name: 'Viewer', permissions: PERMISSION_KEYS_ALL }]) } });
-      assert(roles.permissionsForRole('viewer').length === 0 || (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.length === 0, 'Settings > System must not change a role');
+      assert((await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.join() === 'addOwnPrinters', 'Settings > System must not change a role');
       assert(!('roles_list' in (await api('/api/settings/system')).data), 'The roles list is not one of the system settings');
       const owners = await api('/api/roles');
       assert(owners.data.canEdit === true && owners.data.roles.find(r => r.id === 'admin').userCount === 1, `The Owner's view: ${JSON.stringify(owners.data.roles)}`);
@@ -8481,7 +8516,7 @@ async function runPermissionTests() {
       r = await api('/api/roles/viewer', { method: 'PUT', body: { permissions: ['createCollections'] } });
       assert(r.status === 200 && (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.join() === 'createCollections', 'A Viewer change counts for viewers');
       r = await api('/api/roles/viewer/reset', { method: 'POST' });
-      assert(r.status === 200 && r.data.role.permissions.length === 0 && (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.length === 0, 'Put back as it came: viewers have nothing again');
+      assert(r.status === 200 && r.data.role.permissions.join() === 'addOwnPrinters' && (await sessionFetch(base, sessions.viewer, '/api/auth/me')).data.permissions.join() === 'addOwnPrinters', 'Put back as it came: viewers may only add their own printers again (#67)');
       r = await api('/api/roles/print-crew/reset', { method: 'POST' });
       assert(r.status === 400, `Only built-in roles can be put back: ${r.status}`);
     });
@@ -8579,6 +8614,7 @@ async function runRoleEditorTests() {
         editOwnModels: null, deleteOwnModels: null, editAnyModel: null, deleteAnyModel: null, changeModelOwner: null,
         createCollections: { endpoint: '/api/projects', method: 'POST', body: { name: 'Solo', description: '', visibility: 'private' } },
         manageAllCollections: null,
+        addOwnPrinters: { endpoint: '/api/me/printers', method: 'PUT', body: { printers: [] } },
         sendToPrinter: { endpoint: '/api/files/999999/send-to-printer', method: 'POST', body: { printerId: 'none' } },
         importFolder: { endpoint: '/api/store/import-folder', method: 'POST', body: { path: '' } },
         organizeLibrary: { endpoint: '/api/store/sorting-rules' },
@@ -8768,6 +8804,88 @@ async function runSavedSecretTests() {
       assert((await savedPrinters()).every(p => !('api_key' in p)), 'The page should never get a printer\'s key');
     });
 
+    await check('Own printers: each account sees, changes and shows only its own printers', async () => {
+      const asAdmin = (endpoint, opts) => sessionFetch(base, secondAdmin, endpoint, opts);
+      const asUploader = (endpoint, opts) => sessionFetch(base, uploader, endpoint, opts);
+      const ownerIds = (await api('/api/printers')).data.map(p => p.id).sort().join();
+      // Another admin starts with none, even though the Owner has some.
+      assert((await asAdmin('/api/printers')).data.length === 0, 'Another admin should not see the Owner\'s printers');
+      assert(!(await asAdmin('/api/settings/system')).data.printers || (await asAdmin('/api/settings/system')).data.printers === '[]', 'Settings > System should show another admin only their own (none)');
+      let r = await asUploader('/api/me/printers');
+      assert(r.status === 200 && r.data.printers.length === 0 && r.data.canAdd === true, `An uploader may add printers and has none: ${JSON.stringify(r.data)}`);
+      r = await asUploader('/api/me/printers', { method: 'PUT', body: { printers: [{ id: 'up1', name: 'Uploader Printer', url: 'http://127.0.0.1:11', api_key: 'uploader-own-key-111' }] } });
+      assert(r.status === 200, `Saving the uploader's printer failed: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await asAdmin('/api/settings/system', { method: 'POST', body: { printers: JSON.stringify([{ id: 'p2', name: 'Admin Printer', url: 'http://127.0.0.1:12', api_key: 'admin-own-key-222' }]) } });
+      assert(r.status === 200, `Saving another admin's printer failed: ${r.status}`);
+      // Nobody's change reached anyone else.
+      assert((await api('/api/printers')).data.map(p => p.id).sort().join() === ownerIds, 'The Owner\'s printers changed');
+      assert((await asUploader('/api/printers')).data.map(p => p.id).join() === 'up1', 'The uploader should see only their printer');
+      assert((await asAdmin('/api/printers')).data.map(p => p.id).join() === 'p2', 'Another admin should see only their printer');
+      const all = JSON.stringify([(await api('/api/printers')).data, (await asAdmin('/api/printers')).data, (await asUploader('/api/me/printers')).data]);
+      assert(!all.includes('uploader-own-key-111') && !all.includes('admin-own-key-222'), 'A printer key was sent to the page');
+      // Keys: each shows only their own, with their own password. The same id is someone else's printer.
+      r = await reveal(uploader, { secret: 'printer:up1', password: 'Password123!' });
+      assert(r.status === 200 && r.data.value === 'uploader-own-key-111', `The uploader should see their own key: ${r.status} ${JSON.stringify(r.data && r.data.error)}`);
+      r = await reveal(uploader, { secret: 'printer:p2', password: 'Password123!' });
+      assert(r.status === 404 && !r.data.value, `The uploader must not see another admin's key: ${r.status}`);
+      r = await reveal(secondAdmin, { secret: 'printer:p2', password: 'Password123!' });
+      assert(r.status === 200 && r.data.value === 'admin-own-key-222', `Another admin should see their own key, not the Owner's p2: ${r.status} ${JSON.stringify(r.data && r.data.error)}`);
+      r = await reveal(master, { secret: 'printer:up1', password: 'Password123!' });
+      assert(r.status === 404 && !r.data.value, `The Owner must not see the uploader's key: ${r.status}`);
+      r = await reveal(uploader, { secret: 'printer:up1', password: 'WrongPassword1' });
+      assert(r.status === 403 && !r.data.value, `A wrong password should show nothing: ${r.status}`);
+      r = await reveal(uploader, { secret: 'smtp', password: 'Password123!' });
+      assert(r.status === 403 && !JSON.stringify(r.data).includes(SECRETS.smtp), 'Other saved keys stay the Owner\'s');
+    });
+
+    await check('Own printers: a file can only be sent to one of the sender\'s own printers', async () => {
+      const form = new FormData();
+      form.append('file', new Blob([';tiny\nG28\n']), 'tiny-own-printer.gcode');
+      const sent = await api('/api/upload-slicer', { method: 'POST', body: form });
+      assert(sent.status === 201 && sent.data.model_id, `Uploading a file failed: ${sent.status} ${JSON.stringify(sent.data)}`);
+      const model = (await api(`/api/models/${sent.data.model_id}`)).data;
+      const fileId = model && model.files && model.files[0] && model.files[0].id;
+      assert(fileId, `The model has no file: ${JSON.stringify(model).slice(0, 300)}`);
+      const send = (session, printer_id) => sessionFetch(base, session, `/api/files/${fileId}/send-to-printer`, { method: 'POST', body: { printer_id } });
+      let r = await send(master, 'up1');
+      assert(r.status === 404, `The Owner must not send to the uploader's printer: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await send(uploader, 'p2');
+      assert(r.status === 404, `The uploader must not send to someone else's printer: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await send(secondAdmin, 'up1');
+      assert(r.status === 404, `Another admin must not send to the uploader's printer: ${r.status}`);
+    });
+
+    await check('Own printers: the list is checked, and a role without the permission can\'t save one', async () => {
+      const asUploader = (endpoint, opts) => sessionFetch(base, uploader, endpoint, opts);
+      const bad = [
+        { printers: 'nope' },
+        { printers: [{ id: '', name: 'x' }] },
+        { printers: [{ id: 'a' }, { id: 'a' }] },
+        { printers: [{ id: 'a', url: 'file:///etc/passwd' }] },
+        { printers: Array.from({ length: 51 }, (_, i) => ({ id: `p${i}` })) }
+      ];
+      for (const body of bad) {
+        const r = await asUploader('/api/me/printers', { method: 'PUT', body });
+        assert(r.status === 400, `${JSON.stringify(body).slice(0, 60)} should be refused: ${r.status}`);
+      }
+      assert((await asUploader('/api/printers')).data.map(p => p.id).join() === 'up1', 'A refused list must not change the saved one');
+      // A role without addOwnPrinters keeps what it has but can't change it.
+      const roles = (await api('/api/roles')).data;
+      const uploaderRole = roles.roles.find(x => x.id === 'uploader');
+      assert(uploaderRole, `No uploader role: ${JSON.stringify(roles)}`);
+      let r = await api('/api/roles/uploader', { method: 'PUT', body: { name: uploaderRole.name, permissions: uploaderRole.permissions.filter(k => k !== 'addOwnPrinters') } });
+      assert(r.status === 200, `Taking the permission away failed: ${r.status} ${JSON.stringify(r.data)}`);
+      try {
+        const fresh = await loginSession(base, 'sk_uploader', 'Password123!');
+        r = await sessionFetch(base, fresh, '/api/me/printers', { method: 'PUT', body: { printers: [] } });
+        assert(r.status === 403, `Without the permission saving should be refused: ${r.status}`);
+        assert((await sessionFetch(base, fresh, '/api/me/printers')).data.canAdd === false, 'canAdd should be false');
+        assert((await sessionFetch(base, fresh, '/api/printers')).data.map(p => p.id).join() === 'up1', 'Taking the permission away should not delete their printers');
+      } finally {
+        await api('/api/roles/uploader', { method: 'PUT', body: { name: uploaderRole.name, permissions: uploaderRole.permissions } });
+      }
+    });
+
     await check('Secrets: no saved key, token or password is written to the logs', async () => {
       await new Promise(r => setTimeout(r, 300));
       const logs = server.logs() + JSON.stringify((await api('/api/system/logs')).data || '');
@@ -8788,6 +8906,7 @@ async function runSavedSecretTests() {
       assert(/secret-reveal-btn/.test(UI.secretReveal('smtp', 'password')) && /Show password/.test(UI.secretReveal('smtp', 'password')), 'The Owner should get a Show button');
       ctx.App = { currentUser: { id: 2, role: 'admin' } };
       assert(UI.secretReveal('smtp', 'password') === '', 'Another admin should get no Show button');
+      assert(/secret-reveal-btn/.test(UI.secretReveal('printer:p1')), 'Another admin should get a Show button for their own printer');
       ctx.App = { currentUser: null };
       assert(UI.secretReveal('smtp', 'password') === '', 'A guest should get no Show button');
     });

@@ -249,6 +249,47 @@ const MIGRATIONS = [
     up(db) {
       db.run('ALTER TABLE ai_suggestions ADD COLUMN description TEXT');
     }
+  },
+  {
+    // Settings that belong to one account (#67, from #168), starting with each
+    // person's own printers. The printers saved so far (the 'printers' system
+    // setting, which every admin shared) become the Owner's, as the Owner asked:
+    // nobody else can see or use them. Every saved role gets the new permission
+    // to add printers of its own, which all roles have by default. An older
+    // LayerLoft can't open a database with this table in it.
+    version: 12,
+    name: 'user-settings-printers',
+    up(db) {
+      db.run(`
+        CREATE TABLE user_settings (
+          user_id INTEGER NOT NULL,
+          key TEXT NOT NULL,
+          value TEXT,
+          updated_at DATETIME DEFAULT (datetime('now')),
+          PRIMARY KEY (user_id, key),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+      `);
+      const value = res => (res.length && res[0].values.length ? res[0].values[0][0] : null);
+      const printers = value(db.exec("SELECT value FROM system_settings WHERE key = 'printers'"));
+      // The Owner (role 'owner'); a database from before 4.5.x calls it the admin with ID 1.
+      const owner = value(db.exec("SELECT id FROM users ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, id LIMIT 1"));
+      if (printers != null && owner != null) {
+        db.run("INSERT INTO user_settings (user_id, key, value) VALUES (?, 'printers', ?)", [owner, printers]);
+        db.run("DELETE FROM system_settings WHERE key = 'printers'");
+      }
+      const roles = value(db.exec("SELECT value FROM system_settings WHERE key = 'roles_list'"));
+      if (roles) {
+        let list = null;
+        try { list = JSON.parse(roles); } catch (e) { list = null; }
+        if (Array.isArray(list)) {
+          const next = list.map(r => (r && Array.isArray(r.permissions) && !r.permissions.includes('addOwnPrinters')
+            ? { ...r, permissions: [...r.permissions, 'addOwnPrinters'] }
+            : r));
+          db.run("UPDATE system_settings SET value = ? WHERE key = 'roles_list'", [JSON.stringify(next)]);
+        }
+      }
+    }
   }
 ];
 

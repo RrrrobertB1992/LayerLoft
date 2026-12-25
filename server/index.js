@@ -62,12 +62,12 @@ if (TRUST_PROXY !== false) app.set('trust proxy', TRUST_PROXY);
 
 // The websocket origins of the saved printers (ws://host:port or wss://...),
 // for the Content-Security-Policy. Only plain origins are passed on.
+// Every account's printers are listed (#67): the rules are made before the login is read.
 function printerSocketSources() {
   try {
-    const row = get("SELECT value FROM system_settings WHERE key = 'printers'");
-    const printers = JSON.parse((row && row.value) || '[]');
+    const printers = require('./utils/userSettings').everyonesPrinters();
     const origins = new Set();
-    for (const p of Array.isArray(printers) ? printers : []) {
+    for (const p of printers) {
       if (!p || typeof p.url !== 'string' || !p.url) continue;
       let u;
       try { u = new URL(p.url); } catch (e) { continue; }

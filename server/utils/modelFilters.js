@@ -32,13 +32,14 @@ function boxFitsSql(at) {
     AND ((${v('x')} <= ? AND ${v('y')} <= ?) OR (${v('y')} <= ? AND ${v('x')} <= ?)))`;
 }
 
-/** The bed of a saved printer by its id, as { x, y, z }, or null. */
+/**
+ * The bed of a saved printer by its id, as { x, y, z }, or null. Printers belong to
+ * one account each (#67); a printer's id is unique and its bed size isn't private,
+ * so a smart collection's rule still works for the people it is shared with.
+ */
 function printerBed(printerId) {
   try {
-    const { get } = require('../database');
-    const row = get("SELECT value FROM system_settings WHERE key = 'printers'");
-    const printers = JSON.parse((row && row.value) || '[]');
-    if (!Array.isArray(printers)) return null;
+    const printers = require('./userSettings').everyonesPrinters();
     return BedCheck.bedOf(printers.find(p => p && String(p.id) === String(printerId)));
   } catch (e) {
     return null;
