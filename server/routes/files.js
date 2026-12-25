@@ -476,6 +476,11 @@ router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrint
     if (!printer) return res.status(404).json({ error: 'Printer not found' });
     // A printer can be saved with only a bed size, for the bed check (issue #58).
     if (!printer.url) return res.status(400).json({ error: 'This printer has no Moonraker URL, so files can\'t be sent to it' });
+    // Only the Owner may send to a printer on the local network (#67), checked on the
+    // address the connection really uses.
+    const netGuard = require('../utils/netGuard');
+    const allowLocal = netGuard.mayUseLocal(req.user);
+    const printerFetch = (url, init) => netGuard.guardedFetch(url, init, { allowLocal });
     
     const targetPath = file.library_path || path.join(UPLOADS_DIR, file.filename);
     if (!fs.existsSync(targetPath)) return res.status(404).json({ error: 'Physical file not found on disk' });
@@ -494,7 +499,7 @@ router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrint
     let notStartedReason = null;
     if (startNow) {
       try {
-        const statusRes = await fetch(`${printer.url}/printer/objects/query?print_stats`, { headers, signal: AbortSignal.timeout(5000) });
+        const statusRes = await printerFetch(`${printer.url}/printer/objects/query?print_stats`, { headers, signal: AbortSignal.timeout(5000) });
         if (statusRes.ok) {
           const state = (await statusRes.json())?.result?.status?.print_stats?.state;
           if (state === 'printing' || state === 'paused') {
@@ -502,7 +507,10 @@ router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrint
             notStartedReason = `The printer is ${state}, so the file was sent but not started.`;
           }
         }
-      } catch (e) { /* state unknown: let Moonraker decide */ }
+      } catch (e) {
+        if (e && e.code === 'ELOCALADDRESS') throw e;
+        /* state unknown: let Moonraker decide */
+      }
     }
 
     const fd = new FormData();
@@ -512,7 +520,7 @@ router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrint
 
     const moonrakerUrl = `${printer.url}/server/files/upload`;
 
-    const response = await fetch(moonrakerUrl, {
+    const response = await printerFetch(moonrakerUrl, {
       method: 'POST',
       headers,
       body: fd
@@ -526,6 +534,7 @@ router.post('/:id/send-to-printer', authenticate, requirePermission('sendToPrint
     const result = await response.json();
     res.json({ success: true, result, started: startNow, ...(notStartedReason ? { message: notStartedReason } : {}) });
   } catch (e) {
+    if (e && e.code === 'ELOCALADDRESS') return res.status(400).json({ error: `Can't send to this printer: ${e.message}` });
     console.error('Send to printer error:', e);
     res.status(500).json({ error: 'Failed to send to printer: ' + e.message });
   }

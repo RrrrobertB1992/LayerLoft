@@ -66,10 +66,16 @@ router.get('/settings', authenticate, settingsOrOwnKeys, (req, res) => {
   }
 });
 
-router.put('/settings', authenticate, settingsOrOwnKeys, (req, res) => {
+router.put('/settings', authenticate, settingsOrOwnKeys, async (req, res) => {
   try {
     const refused = refusedPart(req.user, req.body || {});
     if (refused) return res.status(403).json({ error: refused });
+    // Only the Owner may point Ollama at an address on the local network (#67).
+    const ollama = ((req.body || {}).providers || {}).ollama;
+    if (ollama && typeof ollama === 'object' && ollama.url) {
+      const netGuard = require('../utils/netGuard');
+      try { await netGuard.checkAddress(String(ollama.url).trim(), { allowLocal: netGuard.mayUseLocal(req.user) }); } catch (e) { return res.status(400).json({ error: `Ollama: ${e.message}` }); }
+    }
     res.json(aiSuggestions.saveSettings(req.body || {}, req.user.id));
   } catch (e) {
     if (e.status === 400) return res.status(400).json({ error: e.message });
