@@ -137,9 +137,11 @@ test('an uploader can only change the models their account added, and admins can
     await expect(geminiState).toBeVisible();
     await expect(geminiState).not.toContainText('Saved key:');
     await expect(geminiState.getByRole('button', { name: 'Remove key' })).toHaveCount(0);
-    const refused = await api(uploader, 'POST', '/api/system/secrets/reveal', { secret: 'ai:gemini', password: UPLOADER.password });
-    expect(refused.status).toBe(404);
-    expect(JSON.stringify(refused.body)).not.toContain(sharedKey);
+    // Asked outside the page, so the expected 404 isn't an error in its console.
+    const csrf = await uploader.evaluate(() => localStorage.getItem('pv_csrf_token'));
+    const refused = await uploader.request.post('/api/system/secrets/reveal', { headers: csrf ? { 'X-CSRF-Token': csrf } : {}, data: { secret: 'ai:gemini', password: UPLOADER.password } });
+    expect(refused.status()).toBe(404);
+    expect(await refused.text()).not.toContain(sharedKey);
     expect(await uploader.content()).not.toContain(sharedKey);
   } finally {
     await api(page, 'PUT', `/api/users/${uploaderId}/role`, { role: 'uploader' });
