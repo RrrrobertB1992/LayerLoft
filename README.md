@@ -151,7 +151,7 @@ To enable password recovery and email invites:
 2. Add your printer name, Moonraker HTTP URL (e.g., `http://192.168.1.50:7125`), and optional API key.
 3. You can now send G-Code files straight to your printer from any model detail page!
 
-Printers belong to the account that added them: nobody else, admins included, sees them, sends files to them or shows their key. Who may add printers of their own is the **Add their own printers** permission of each role (on for every role at first).
+Printers belong to the account that added them: nobody else, admins included, sees them, sends files to them or shows their key. Who may add printers of their own is the **Add their own printers** permission of each role (on for admins at first). Only the Owner may use a printer or Ollama address on the local network (like `192.168.x.x`, `localhost` or a Tailscale address); everyone else uses a public address.
 4. The sidebar shows the printer's nozzle (N) and bed (B) temperatures. **Temperatures in the sidebar** on its form changes that: **Every nozzle and the bed** shows each nozzle of a printer with more than one toolhead (N1, N2...), and **Hidden** shows only whether it is connected.
 
 ---

@@ -17,6 +17,23 @@ const { userPrintersText, saveUserPrintersText } = require('../utils/userSetting
  * without its API key keeps the one saved, and the sidebar temperature choice is
  * brought to the one setting. Returns the saved text.
  */
+/**
+ * Refuses printers whose Moonraker address is on the local network, unless the account
+ * is the Owner (#67). Returns an error message, or null.
+ */
+async function localPrinterRefused(user, text) {
+  const netGuard = require('../utils/netGuard');
+  if (netGuard.mayUseLocal(user)) return null;
+  let list = [];
+  try { list = JSON.parse(String(text)); } catch (e) { return null; }
+  if (!Array.isArray(list)) return null;
+  for (const p of list) {
+    if (!p || typeof p !== 'object' || !p.url) continue;
+    try { await netGuard.checkAddress(String(p.url), { allowLocal: false }); } catch (e) { return `${p.name || 'A printer'}: ${e.message}`; }
+  }
+  return null;
+}
+
 function saveOwnPrinters(userId, text) {
   let next = keepSavedApiKeys(String(text), userPrintersText(userId));
   const normalized = normalizePrintersSetting(next);
@@ -418,7 +435,7 @@ router.get('/settings/system', authenticate, (req, res) => {
   res.json(config);
 });
 
-router.post('/settings/system', authenticate, (req, res) => {
+router.post('/settings/system', authenticate, async (req, res) => {
   if (!can(req.user, 'manageSettings')) return res.status(403).json({ error: 'Forbidden' });
   try {
     const config = req.body;
@@ -434,6 +451,8 @@ router.post('/settings/system', authenticate, (req, res) => {
       // The printers are the account's own (#67), not a setting for everyone. The page
       // never gets the saved API keys, so a printer sent without one keeps its own.
       if (!can(req.user, 'addOwnPrinters')) return res.status(403).json({ error: 'Your role can\'t add printers of its own' });
+      const localRefused = await localPrinterRefused(req.user, config.printers);
+      if (localRefused) return res.status(400).json({ error: localRefused });
       saveOwnPrinters(req.user.id, config.printers);
       delete config.printers;
     }
@@ -523,7 +542,7 @@ router.get('/me/printers', authenticate, (req, res) => {
   res.json({ printers: Array.isArray(printers) ? printers : [], canAdd: can(req.user, 'addOwnPrinters') });
 });
 
-router.put('/me/printers', authenticate, (req, res) => {
+router.put('/me/printers', authenticate, async (req, res) => {
   if (!can(req.user, 'addOwnPrinters')) return res.status(403).json({ error: 'Your role can\'t add printers of its own' });
   const list = req.body && req.body.printers;
   if (!Array.isArray(list)) return res.status(400).json({ error: 'printers must be a list' });
@@ -537,6 +556,8 @@ router.put('/me/printers', authenticate, (req, res) => {
     if (p.url !== undefined && p.url !== '' && !/^https?:\/\/[^\s]+$/i.test(String(p.url))) return res.status(400).json({ error: 'A printer\'s Moonraker address must start with http:// or https://' });
   }
   try {
+    const localRefused = await localPrinterRefused(req.user, JSON.stringify(list));
+    if (localRefused) return res.status(400).json({ error: localRefused });
     saveOwnPrinters(req.user.id, JSON.stringify(list));
     let printers = [];
     try { printers = JSON.parse(printersForBrowser(userPrintersText(req.user.id))); } catch (e) { printers = []; }

@@ -10,8 +10,8 @@ const UI = {
     const all = ['upload', 'editOwnModels', 'deleteOwnModels', 'editAnyModel', 'deleteAnyModel', 'changeModelOwner',
       'createCollections', 'manageAllCollections', 'addOwnPrinters', 'sendToPrinter', 'importFolder', 'organizeLibrary', 'manageTaxonomy',
       'addOwnKeys', 'manageSettings', 'manageBackups', 'viewLogs', 'manageUsers'];
-    const uploader = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter', 'addOwnKeys'];
-    return { owner: all, admin: all, uploader, user: uploader, viewer: ['addOwnPrinters'] };
+    const uploader = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'sendToPrinter', 'addOwnKeys'];
+    return { owner: all, admin: all, uploader, user: uploader, viewer: [] };
   })(),
 
   /** The permissions that a Settings tab is for (SETTINGS_PERMISSIONS on the server). */
@@ -1813,7 +1813,7 @@ const UI = {
   USER_ROLES: [
     ['admin', 'Admin', 'Everything, including Settings and other accounts, except what only the Owner can do'],
     ['uploader', 'Uploader', 'Adds models and changes the ones their account added'],
-    ['viewer', 'Viewer', 'Looks at and downloads models, and can add their own printers']
+    ['viewer', 'Viewer', 'Looks at and downloads models, changes nothing']
   ],
 
   /** /api/roles's answer, or the roles as they came when there is none. */

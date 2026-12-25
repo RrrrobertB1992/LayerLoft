@@ -50,10 +50,10 @@ const PERMISSION_KEYS = PERMISSIONS.map(p => p.key);
  */
 const PERSONAL_PERMISSIONS = ['addOwnPrinters', 'addOwnKeys'];
 
-const UPLOADER_PERMISSIONS = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter', 'addOwnKeys'];
-// Every role may add printers of its own by default, and uploaders and up their own
-// AI and site keys (the Owner's choices, #67).
-const VIEWER_PERMISSIONS = ['addOwnPrinters'];
+const UPLOADER_PERMISSIONS = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'sendToPrinter', 'addOwnKeys'];
+// Only admins may add printers of their own by default, and uploaders and up their own
+// AI and site keys (the Owner's choices, #67). The Owner can give either to any role.
+const VIEWER_PERMISSIONS = [];
 
 /** What each built-in role may do. The Owner always has every permission. */
 const ROLE_PERMISSIONS = {
@@ -74,7 +74,7 @@ const ROLE_DESCRIPTION_MAX = 200;
 const BUILT_IN_ROLES = [
   { id: 'admin', name: 'Admin', description: 'Everything, including Settings and other accounts, except what only the Owner can do', permissions: PERMISSION_KEYS },
   { id: 'uploader', name: 'Uploader', description: 'Adds models and changes the ones their account added', permissions: UPLOADER_PERMISSIONS },
-  { id: 'viewer', name: 'Viewer', description: 'Looks at and downloads models, and can add their own printers', permissions: VIEWER_PERMISSIONS }
+  { id: 'viewer', name: 'Viewer', description: 'Looks at and downloads models, changes nothing', permissions: VIEWER_PERMISSIONS }
 ];
 const BUILT_IN_IDS = BUILT_IN_ROLES.map(r => r.id);
 /** Role ids a new role can never take. */

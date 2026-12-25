@@ -266,6 +266,7 @@ function httpReason(provider, status, bodyText, cfg) {
 }
 
 function networkReason(provider, err, cfg, timeoutMs) {
+  if (err && err.code === 'ELOCALADDRESS') return err.message;
   if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) return `no answer within ${Math.max(1, Math.round(timeoutMs / 1000))} seconds`;
   const code = err && ((err.cause && err.cause.code) || err.code);
   if (provider === 'ollama') {
@@ -275,8 +276,17 @@ function networkReason(provider, err, cfg, timeoutMs) {
   return `could not reach the service${code ? ` (${code})` : ''}`;
 }
 
-async function postJson(url, headers, body, signal) {
-  const res = await fetch(url, {
+/**
+ * The fetch for an address someone typed (Ollama's): only the Owner may use one on the
+ * local network (#67), checked when LayerLoft connects (utils/netGuard.js).
+ */
+function typedFetch(allowLocal) {
+  const { guardedFetch } = require('./netGuard');
+  return (url, init) => guardedFetch(url, init, { allowLocal: allowLocal === true });
+}
+
+async function postJson(url, headers, body, signal, fetchFn = fetch) {
+  const res = await fetchFn(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT, ...headers },
     body: JSON.stringify(body),
@@ -287,13 +297,13 @@ async function postJson(url, headers, body, signal) {
 }
 
 /** Sends the question to one provider and returns the text of its answer. */
-async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {}) {
+async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal, allowLocal = false } = {}) {
   const { prompt, image } = request;
   if (cfg.id === 'ollama') {
     const base = String(cfg.url || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
     const message = { role: 'user', content: prompt };
     if (image) message.images = [image.base64];
-    const r = await postJson(`${base}/api/chat`, {}, { model: cfg.model, stream: false, format: 'json', options: { temperature: 0.2 }, messages: [message] }, signal);
+    const r = await postJson(`${base}/api/chat`, {}, { model: cfg.model, stream: false, format: 'json', options: { temperature: 0.2 }, messages: [message] }, signal, typedFetch(allowLocal));
     if (!r.ok) return { status: r.status, text: r.text };
     const j = JSON.parse(r.text);
     return { answer: j && j.message ? j.message.content : '' };
@@ -355,8 +365,8 @@ async function askProvider(cfg, request, { endpoints = ENDPOINTS, signal } = {})
 // Names that are not models for reading a picture and answering in text.
 const NOT_CHAT_MODEL = /whisper|tts|guard|embed|moderation|rerank|imagen|veo|lyria/i;
 
-async function getJson(url, headers, signal) {
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...headers }, signal });
+async function getJson(url, headers, signal, fetchFn = fetch) {
+  const res = await fetchFn(url, { headers: { 'User-Agent': USER_AGENT, ...headers }, signal });
   const text = await res.text();
   return { status: res.status, ok: res.ok, text };
 }
@@ -412,7 +422,7 @@ async function listModels(cfg, opts = {}) {
     let models = [];
     if (cfg.id === 'ollama') {
       const base = String(cfg.url || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
-      r = await getJson(`${base}/api/tags`, {}, signal);
+      r = await getJson(`${base}/api/tags`, {}, signal, typedFetch(opts.allowLocal));
       if (r.ok) models = (JSON.parse(r.text).models || []).map(m => ({ id: m && (m.name || m.model) }));
     } else if (cfg.id === 'gemini') {
       r = await getJson(`${endpoints.gemini}/models?pageSize=1000`, { 'x-goog-api-key': cfg.apiKey }, signal);
@@ -474,7 +484,7 @@ async function tryProvider(cfgIn, request, opts = {}) {
   }
   const timeoutMs = (opts.timeouts && opts.timeouts[cfg.id]) || info.timeoutMs;
   try {
-    const result = await askProvider(cfg, request, { endpoints: opts.endpoints || ENDPOINTS, signal: AbortSignal.timeout(timeoutMs) });
+    const result = await askProvider(cfg, request, { endpoints: opts.endpoints || ENDPOINTS, signal: AbortSignal.timeout(timeoutMs), allowLocal: opts.allowLocal === true });
     if (result.status) return { ok: false, reason: redact(httpReason(cfg.id, result.status, result.text, cfg), secrets) };
     const parsed = parseAnswer(result.answer);
     if (!parsed.tags.length) {

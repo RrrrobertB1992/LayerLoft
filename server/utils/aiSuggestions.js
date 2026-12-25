@@ -98,6 +98,17 @@ function readSettings(userId = null) {
 }
 
 /**
+ * Whether these settings' account may use an Ollama on the local network: only the
+ * Owner (#67). Everyone else points Ollama at a public address of their own.
+ */
+function localAllowed(s) {
+  if (!s || !s.userId) return false;
+  const row = get('SELECT role FROM users WHERE id = ?', [s.userId]);
+  return Boolean(row && row.role === 'owner');
+}
+const withLocal = (s, opts = {}) => ({ ...opts, allowLocal: localAllowed(s) });
+
+/**
  * How a saved key is shown: dots, plus its last 4 characters when the key is long
  * enough that they give nothing away. The key itself is never sent back.
  */
@@ -324,7 +335,7 @@ async function testSettings(patch = {}, { only = null, mode = 'picture', userId 
   };
   const started = Date.now();
   try {
-    const r = await ai.suggestWith(tried, request, opts);
+    const r = await ai.suggestWith(tried, request, withLocal(saved, opts));
     return {
       ok: true,
       provider: r.provider,
@@ -354,7 +365,7 @@ async function modelsFor(patch = {}, { userId = null, opts = {} } = {}) {
   const base = saved.providers.find(p => p.id === id) || {};
   const c = checkProvider(id, { url: patch.url, api_key: patch.api_key });
   const cfg = { id, url: c.url !== undefined ? (c.url || ai.DEFAULT_OLLAMA_URL) : base.url, apiKey: c.apiKey || base.apiKey || '' };
-  const r = await ai.listModels(cfg, opts);
+  const r = await ai.listModels(cfg, withLocal(saved, opts));
   return r.ok ? r : { ...r, reason: ai.redact(r.reason, [...savedKeys(saved), cfg.apiKey]) };
 }
 
@@ -519,7 +530,7 @@ async function suggestForModel(modelId, { auto = false, provider = null, userId 
       image
     };
     try {
-      const r = await ai.suggestWith(toAsk, request, opts);
+      const r = await ai.suggestWith(toAsk, request, withLocal(s, opts));
       const matched = ai.matchExisting({ tags: r.tags, category: r.category }, ctx);
       saveRow(id, { status: 'ready', tags: matched.tags.map(t => t.name), category: matched.category ? matched.category.name : null, description: wantDescription ? r.description : null, provider: r.label });
       if (r.failures.length) logger.info('AI', `Model ${id}: ${r.label} suggested tags after: ${ai.redact(ai.failureMessage(r.failures), savedKeys(s))}`);
@@ -573,7 +584,7 @@ async function suggestDraft({ name = '', description = '', fileNames = [], pictu
     image
   };
   try {
-    const r = await ai.suggestWith(toAsk, request, opts);
+    const r = await ai.suggestWith(toAsk, request, withLocal(s, opts));
     const matched = ai.matchExisting({ tags: r.tags, category: r.category }, ctx);
     return {
       name: r.name || null,
