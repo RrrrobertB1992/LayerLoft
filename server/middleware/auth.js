@@ -85,7 +85,9 @@ function newLoginId() {
 // profile, logging out and an API key.
 // The account's own settings (/api/me, #67) and showing its own printers' keys are
 // allowed too: each of those routes checks its own permission.
-const VIEWER_MAY_POST = ['/api/auth/profile', '/api/auth/logout', '/api/auth/logout-all', '/api/auth/api-key', '/api/me', '/api/system/secrets/reveal'];
+// The routes after '/api/me' are about the account's own printers and keys (#67): they
+// check the role's own permission, which a role that otherwise only looks may have.
+const VIEWER_MAY_POST = ['/api/auth/profile', '/api/auth/logout', '/api/auth/logout-all', '/api/auth/api-key', '/api/me', '/api/system/secrets/reveal', '/api/ai/settings', '/api/ai/test', '/api/ai/provider-models', '/api/model-sites/settings'];
 
 function authenticate(req, res, next) {
   let token = req.cookies.pv_token;

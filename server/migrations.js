@@ -290,6 +290,35 @@ const MIGRATIONS = [
         }
       }
     }
+  },
+  {
+    // Each person's own AI providers and keys (#67): the AI provider settings saved
+    // before 5.0 (on/off, order, models, the Ollama address and the API keys) become the
+    // Owner's own. The question's texts, the limit and "Suggest tags for new uploads"
+    // stay the site's. Every saved role that may add models may now add its own keys.
+    // (The Thingiverse token is in a file; the server moves it when it starts.)
+    version: 13,
+    name: 'user-settings-ai-keys',
+    up(db) {
+      const value = res => (res.length && res[0].values.length ? res[0].values[0][0] : null);
+      const owner = value(db.exec("SELECT id FROM users ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, id LIMIT 1"));
+      const personal = "(key IN ('ai_provider_order', 'ai_ollama_url') OR ((key GLOB 'ai_*_enabled' OR key GLOB 'ai_*_model' OR key GLOB 'ai_*_api_key') AND substr(key, 1, 10) <> 'ai_prompt_' AND key <> 'ai_suggest_new_uploads'))";
+      if (owner != null) {
+        db.run(`INSERT OR REPLACE INTO user_settings (user_id, key, value) SELECT ?, key, value FROM system_settings WHERE ${personal}`, [owner]);
+      }
+      db.run(`DELETE FROM system_settings WHERE ${personal}`);
+      const roles = value(db.exec("SELECT value FROM system_settings WHERE key = 'roles_list'"));
+      if (roles) {
+        let list = null;
+        try { list = JSON.parse(roles); } catch (e) { list = null; }
+        if (Array.isArray(list)) {
+          const next = list.map(r => (r && Array.isArray(r.permissions) && r.permissions.includes('upload') && !r.permissions.includes('addOwnKeys')
+            ? { ...r, permissions: [...r.permissions, 'addOwnKeys'] }
+            : r));
+          db.run("UPDATE system_settings SET value = ? WHERE key = 'roles_list'", [JSON.stringify(next)]);
+        }
+      }
+    }
   }
 ];
 

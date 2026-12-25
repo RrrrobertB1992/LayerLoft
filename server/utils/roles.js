@@ -35,6 +35,7 @@ const PERMISSIONS = [
   { key: 'importFolder', group: 'Library', label: 'Import from a folder', description: 'Import Folder, and copying an old library folder into the store' },
   { key: 'organizeLibrary', group: 'Library', label: 'Organize the library', description: 'New folders, moves and bulk changes in the Folders view, sorting, Check Library and finding duplicates' },
   { key: 'manageTaxonomy', group: 'Library', label: 'Manage categories, tags and materials', description: 'Add, rename, recolor and delete them' },
+  { key: 'addOwnKeys', group: 'Settings', label: 'Add their own AI and site keys', description: 'Set up AI providers with their own API keys for tag suggestions, and their own Thingiverse token for Add from link, that only their account uses' },
   { key: 'manageSettings', group: 'Settings', label: 'Change settings', description: 'User Interface, 3D Printers, AI, Model Sites, MCP Server, SMTP & Mail, System & Storage and Security' },
   { key: 'manageBackups', group: 'Settings', label: 'Backups and restore', description: 'Make, download, restore and delete backups, and export or import the info' },
   { key: 'viewLogs', group: 'Settings', label: 'Read the logs', description: 'Read and clear the system event logs' },
@@ -47,10 +48,11 @@ const PERMISSION_KEYS = PERMISSIONS.map(p => p.key);
  * anyone else sees. A role with only these still only looks at the library, and
  * giving one is no say over other accounts.
  */
-const PERSONAL_PERMISSIONS = ['addOwnPrinters'];
+const PERSONAL_PERMISSIONS = ['addOwnPrinters', 'addOwnKeys'];
 
-const UPLOADER_PERMISSIONS = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter'];
-// Every role may add printers of its own by default (the Owner's choice, #67).
+const UPLOADER_PERMISSIONS = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter', 'addOwnKeys'];
+// Every role may add printers of its own by default, and uploaders and up their own
+// AI and site keys (the Owner's choices, #67).
 const VIEWER_PERMISSIONS = ['addOwnPrinters'];
 
 /** What each built-in role may do. The Owner always has every permission. */

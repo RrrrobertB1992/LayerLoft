@@ -121,9 +121,9 @@ test('an uploader can only change the models their account added, and admins can
   await expect(uploader.locator('.detail-actions').getByRole('button', { name: 'Edit' })).toBeVisible();
   expect((await api(uploader, 'POST', '/api/browse/bulk-category', { paths: [adminPath], category_id: otherCategoryId })).status).toBe(200);
 
-  // Saved keys: only the Owner gets the Show button. The admin saves an AI key
-  // and makes the uploader an admin too; that admin sees the key is saved, but gets no
-  // Show button, and the server turns them away even with their own right password.
+  // Saved keys are each account's own (#67). The Owner saves an AI key and makes the
+  // uploader an admin; that admin sees no saved key of their own in Settings > AI, and
+  // the server shows them nothing, even with their own right password.
   const sharedKey = 'AIza_e2e_FAKE_other_admin_key_0000';
   expect((await api(page, 'PUT', '/api/ai/settings', { providers: { gemini: { api_key: sharedKey } } })).status).toBe(200);
   try {
@@ -133,13 +133,15 @@ test('an uploader can only change the models their account added, and admins can
     await expect(uploader.locator('.detail-title')).toHaveText('E2E Lock Admin Model');
     await uploader.goto('/#/settings?tab=ai');
     await uploader.locator('#ai-gemini-toggle').click();
-    const geminiState = uploader.locator('#ai-provider-list .ai-provider-row[data-provider="gemini"] .ai-key-state');
-    await expect(geminiState).toContainText('Saved key:');
-    await expect(geminiState.getByRole('button', { name: 'Remove key' })).toBeVisible();
-    await expect(uploader.locator('.secret-reveal-btn')).toHaveCount(0);
-    const refused = await api(uploader, 'POST', '/api/system/secrets/reveal', { secret: 'ai:gemini', password: UPLOADER.password });
-    expect(refused.status).toBe(403);
-    expect(JSON.stringify(refused.body)).not.toContain(sharedKey);
+    const geminiState = uploader.locator('#ai-provider-list .ai-provider-row[data-provider="gemini"]');
+    await expect(geminiState).toBeVisible();
+    await expect(geminiState).not.toContainText('Saved key:');
+    await expect(geminiState.getByRole('button', { name: 'Remove key' })).toHaveCount(0);
+    // Asked outside the page, so the expected 404 isn't an error in its console.
+    const csrf = await uploader.evaluate(() => localStorage.getItem('pv_csrf_token'));
+    const refused = await uploader.request.post('/api/system/secrets/reveal', { headers: csrf ? { 'X-CSRF-Token': csrf } : {}, data: { secret: 'ai:gemini', password: UPLOADER.password } });
+    expect(refused.status()).toBe(404);
+    expect(await refused.text()).not.toContain(sharedKey);
     expect(await uploader.content()).not.toContain(sharedKey);
   } finally {
     await api(page, 'PUT', `/api/users/${uploaderId}/role`, { role: 'uploader' });

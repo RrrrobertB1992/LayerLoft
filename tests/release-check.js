@@ -764,7 +764,7 @@ async function runStaticAndUiChecks() {
     for (const p of roles.PERMISSIONS) assert(p.group && p.label && p.description, `${p.key} needs a group, a label and a description for the page`);
     assert(JSON.stringify(roles.ROLE_PERMISSIONS) === JSON.stringify(UI.ROLE_PERMISSIONS), 'The page\'s role table should match the server\'s');
     assert(JSON.stringify(roles.SETTINGS_PERMISSIONS) === JSON.stringify(UI.SETTINGS_PERMISSIONS), 'The page\'s Settings permissions should match the server\'s');
-    const own = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter'];
+    const own = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter', 'addOwnKeys'];
     // Every role may add printers of its own by default (#67).
     const want = { owner: keys, admin: keys, uploader: own, user: own, viewer: ['addOwnPrinters'] };
     for (const [role, list] of Object.entries(want)) {
@@ -814,9 +814,9 @@ async function runStaticAndUiChecks() {
       assert(!panel.includes("App.openRoleForm('owner')") && !panel.includes("App.deleteRole('owner')"), 'The Owner role should have no Edit or Delete');
       assert(panel.includes("App.openRoleForm('admin')") && !panel.includes("App.deleteRole('admin')") && !panel.includes("App.deleteRole('viewer')"), 'A built-in role can be edited but not deleted');
       assert(panel.includes("App.deleteRole('printer-op')") && panel.includes('Printer &lt;op&gt;') && !panel.includes('Printer <op>'), 'An added role can be deleted and its name is escaped');
-      assert(panel.includes('1 of 17 permissions') && panel.includes('No permissions') && panel.includes('3 accounts'), 'Each row says how much the role may do and how many accounts have it');
+      assert(panel.includes('1 of 18 permissions') && panel.includes('No permissions') && panel.includes('3 accounts'), 'Each row says how much the role may do and how many accounts have it');
       const form = UI.roleForm(mockRolesInfo.roles[4], mockRolesInfo);
-      assert((form.match(/name="permissions"/g) || []).length === 17 && /value="sendToPrinter" checked/.test(form) && !/value="upload" checked/.test(form), 'The form has one checkbox per permission, ticked for what the role has');
+      assert((form.match(/name="permissions"/g) || []).length === 18 && /value="sendToPrinter" checked/.test(form) && !/value="upload" checked/.test(form), 'The form has one checkbox per permission, ticked for what the role has');
       assert(form.includes('About upload &lt;b&gt;') && !form.includes('Put back as it came'), 'Descriptions are escaped; only built-in roles can be put back');
       const builtIn = UI.roleForm(mockRolesInfo.roles[2], mockRolesInfo);
       assert(/id="role-name"[^>]*readonly/.test(builtIn) && builtIn.includes('Put back as it came'), 'A built-in role keeps its name and can be put back');
@@ -2497,6 +2497,31 @@ async function runMigrationTests() {
     runMigrations(db);
     assert(tableExists(db, 'user_settings'), 'user_settings missing');
     assert(count(db, 'SELECT COUNT(*) FROM user_settings') === 0, 'No settings should be made up');
+  });
+
+  await check('Migrations: migration 13 makes the saved AI providers and keys the Owner\'s own, keeps the site\'s AI settings, and lets roles that add models add their own keys', () => {
+    const db = buildLegacyDb();
+    runMigrations(db, { migrations: MIGRATIONS.filter(m => m.version < 13) });
+    const personal = { ai_provider_order: '["groq","ollama"]', ai_ollama_url: 'http://127.0.0.1:11434', ai_ollama_enabled: 'true', ai_groq_api_key: 'gsk_OWNER_KEY', ai_groq_model: 'm', ai_groq_text_model: 't' };
+    const site = { ai_suggest_new_uploads: 'true', ai_prompt_tags: 'My rule', ai_prompt_extra: 'More', ai_rate_limit: '5' };
+    for (const [k, v] of Object.entries({ ...personal, ...site })) db.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [k, v]);
+    db.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('roles_list', ?)", [JSON.stringify([
+      { id: 'viewer', name: 'Viewer', permissions: ['addOwnPrinters'] },
+      { id: 'helper', name: 'Helper', permissions: ['upload', 'addOwnPrinters'] }
+    ])]);
+    runMigrations(db);
+    const owner = db.exec("SELECT id FROM users ORDER BY id LIMIT 1")[0].values[0][0];
+    const moved = Object.fromEntries(db.exec('SELECT key, value FROM user_settings WHERE user_id = ' + owner)[0].values);
+    for (const [k, v] of Object.entries(personal)) {
+      assert(moved[k] === v, `${k} should be the Owner's own: ${JSON.stringify(moved)}`);
+      assert(count(db, `SELECT COUNT(*) FROM system_settings WHERE key = '${k}'`) === 0, `${k} should leave the site's settings`);
+    }
+    for (const [k, v] of Object.entries(site)) {
+      assert(count(db, `SELECT COUNT(*) FROM system_settings WHERE key = '${k}' AND value = '${v}'`) === 1 && !(k in moved), `${k} should stay the site's`);
+    }
+    const roles = JSON.parse(db.exec("SELECT value FROM system_settings WHERE key = 'roles_list'")[0].values[0][0]);
+    assert(JSON.stringify(roles.find(r => r.id === 'viewer').permissions) === '["addOwnPrinters"]', `A role that can't add models doesn't get its own keys: ${JSON.stringify(roles)}`);
+    assert(JSON.stringify(roles.find(r => r.id === 'helper').permissions) === '["upload","addOwnPrinters","addOwnKeys"]', `A role that adds models gets its own keys: ${JSON.stringify(roles)}`);
   });
 
   await check('Migrations: a failing migration is rolled back, recorded nowhere, and stops later ones', () => {
@@ -5812,8 +5837,9 @@ async function runModelSiteTests() {
       assert(replaced.status === 200, `Replacing: ${replaced.status}`);
       const kept = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_enabled: true, thingiverse_token: '' } });
       assert(kept.data.thingiverse_token_set === true, 'An empty token field removed the saved token');
+      // The file holds only the site's switch; the token is the account's own (#67), in the database.
       const file = JSON.parse(fs.readFileSync(path.join(dataDir, 'model-sites.json'), 'utf8'));
-      assert(file.thingiverse.token === mock.token && file.thingiverse.enabled === true, `The settings file: ${JSON.stringify(file)}`);
+      assert(!('token' in file.thingiverse) && file.thingiverse.enabled === true && !JSON.stringify(file).includes(mock.token), `The settings file: ${JSON.stringify(file)}`);
       if (process.platform !== 'win32') {
         const mode = fs.statSync(path.join(dataDir, 'model-sites.json')).mode & 0o777;
         assert(mode === 0o600, `The settings file can be read by others: ${mode.toString(8)}`);
@@ -5900,17 +5926,27 @@ async function runModelSiteTests() {
       assert(!server.logs().includes('a-wrong-token-1234') && !server.logs().includes(mock.token), 'A token is in the server log');
     });
 
-    await check('Add from link: admins only change the settings; uploaders may add from a link, viewers and guests may not', async () => {
+    await check('Add from link: admins only turn it on or off; each uploader adds from a link with their own token, viewers and guests may not', async () => {
       await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
       const reg = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'tvuploader', password: 'Password123!', email: 'tvu@example.com' }) });
       const regData = await reg.json();
       assert(regData.role === 'uploader', `New account: ${JSON.stringify(regData)}`);
       const uploader = await loginSession(base, 'tvuploader', 'Password123!');
+      // The uploader sees only their own token (none), and can't turn the feature off.
       const get = await api('/api/model-sites/settings', {}, uploader);
+      assert(get.status === 200 && get.data.thingiverse_enabled === true && get.data.thingiverse_token_set === false, `An uploader should see only their own token: ${get.status} ${JSON.stringify(get.data)}`);
       const post = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_enabled: false } }, uploader);
-      assert(get.status === 403 && post.status === 403, `An uploader reached the settings: ${get.status} ${post.status}`);
-      const st = await api('/api/model-sites/status', {}, uploader);
-      assert(st.status === 200 && st.data.thingiverse === true, `Uploader status: ${JSON.stringify(st.data)}`);
+      assert(post.status === 403, `An uploader turned Add from link off: ${post.status}`);
+      // The admin's token is not theirs to use (#67).
+      let st = await api('/api/model-sites/status', {}, uploader);
+      assert(st.status === 200 && st.data.thingiverse === false, `Uploader status with no token of their own: ${JSON.stringify(st.data)}`);
+      const before = thingRequests().length;
+      const noToken = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } }, uploader);
+      assert(noToken.status === 403 && /your own Thingiverse App Token/.test(noToken.data.error) && thingRequests().length === before, `An uploader must not use the admin's token: ${noToken.status} ${JSON.stringify(noToken.data)}`);
+      const mine = await api('/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: mock.token } }, uploader);
+      assert(mine.status === 200 && mine.data.thingiverse_token_set === true, `The uploader saves their own token: ${JSON.stringify(mine.data)}`);
+      st = await api('/api/model-sites/status', {}, uploader);
+      assert(st.data.thingiverse === true, `Uploader status with their own token: ${JSON.stringify(st.data)}`);
       const imp = await api('/api/model-sites/import', { method: 'POST', body: { url: 'https://www.thingiverse.com/thing:4242' } }, uploader);
       assert(imp.status === 200 && imp.data.duplicate === true, `Uploader import: ${imp.status} ${JSON.stringify(imp.data)}`);
       await api(`/api/users/${regData.id}/role`, { method: 'PUT', body: { role: 'viewer' } });
@@ -7524,7 +7560,7 @@ async function runAiTests() {
       assert(!mock.requests.some(q => q.url.startsWith('/openrouter') || q.url.startsWith('/groq')), 'Nothing should be sent for a non-free model or without a key');
       let none = null;
       try { await ai.suggestWith([{ id: 'ollama', enabled: false, model: 'llava', url: mock.url }], request, { endpoints }); } catch (e) { none = e; }
-      assert(none && none.code === 'none' && /No AI provider is turned on/.test(none.message), `Expected "none turned on", got ${none && none.message}`);
+      assert(none && none.code === 'none' && /No AI provider of yours is turned on/.test(none.message), `Expected "none turned on", got ${none && none.message}`);
     });
   } finally {
     await mock.close();
@@ -7588,8 +7624,13 @@ async function runAiTests() {
       await api('/api/settings/system', { method: 'POST', body: { ai_ollama_enabled: 'true', ai_gemini_api_key: '' } });
       s = await api('/api/ai/settings');
       assert(!s.data.providers.find(p => p.id === 'ollama').enabled && s.data.providers.find(p => p.id === 'gemini').has_key, 'POST /api/settings/system should not change AI settings');
-      assert((await asUploader('/api/ai/settings')).status === 403, 'A non-admin should not read the AI settings');
-      assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: true } })).status === 403, 'A non-admin should not change the AI settings');
+      // An uploader sees only their own providers (#67): none set up, and not the admin's key.
+      const mine = await asUploader('/api/ai/settings');
+      assert(mine.status === 200 && !JSON.stringify(mine.data).includes(SECRET) && mine.data.providers.every(p => !p.enabled && !p.has_key), `An uploader should see only their own (empty) providers: ${mine.status} ${JSON.stringify(mine.data).slice(0, 300)}`);
+      assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { suggest_new_uploads: true } })).status === 403, 'A non-admin should not change the site\'s AI settings');
+      for (const body of [{ prompts: { extra: 'x' } }, { rate_limit: 5 }]) {
+        assert((await asUploader('/api/ai/settings', { method: 'PUT', body })).status === 403, `A non-admin should not change ${JSON.stringify(body)}`);
+      }
     });
 
     await check('AI: the prompt texts can be changed, previewed and reset, and are checked', async () => {
@@ -7642,11 +7683,13 @@ async function runAiTests() {
       assert((await ask()).status === 200 && (await ask()).status === 200, 'The first two asks are within the limit');
       const third = await ask();
       assert(third.status === 429 && /raise the limit in Settings > AI/.test(third.data.error), `The third ask should be turned away: ${third.status} ${JSON.stringify(third.data)}`);
-      // The count is the person's own: another user is not held back.
+      // The count is the person's own: another user is not held back. They ask with their own provider.
+      assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' } } } })).status === 200, 'An uploader may set up their own provider');
       const form = new FormData();
       form.append('name', 'Draft limit'); form.append('file_names', '[]');
       const other = await asUploader('/api/ai/suggest-draft', { method: 'POST', body: form });
       assert(other.status === 200, `Another user should not share the count: ${other.status} ${JSON.stringify(other.data)}`);
+      await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: false, url: '' } } } });
       // Raised, the next ask goes through; empty goes back to 100.
       await api('/api/ai/settings', { method: 'PUT', body: { rate_limit: 50 } });
       assert((await ask()).status === 200, 'A raised limit lets the next ask through');
@@ -7664,7 +7707,7 @@ async function runAiTests() {
       const start = (await api(`/api/models/${id}`)).data;
       const tagNames = m => m.tags.map(t => t.name).sort().join('|');
       const off = await api(`/api/ai/models/${id}/suggestions`, { method: 'POST' });
-      assert(off.status === 409 && /No AI provider is turned on/.test(off.data.error), `Expected "none turned on", got ${off.status} ${JSON.stringify(off.data)}`);
+      assert(off.status === 409 && /No AI provider of yours is turned on/.test(off.data.error), `Expected "none turned on", got ${off.status} ${JSON.stringify(off.data)}`);
       assert(ollama.requests.length === 0, 'Nothing should be sent while no provider is on');
 
       await api('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' } } } });
@@ -7738,6 +7781,10 @@ async function runAiTests() {
         return asUploader('/api/ai/suggest-draft', { method: 'POST', body: form });
       };
       try {
+        // The admin's Ollama is on; the uploader has none of their own, so they can't use the admin's (#67).
+        const notMine = await draft({ name: 'Not mine', file_names: '[]' }, null);
+        assert(notMine.status === 409 && /No AI provider of yours/.test(notMine.data.error), `An uploader must not use the admin's providers: ${notMine.status} ${JSON.stringify(notMine.data)}`);
+        assert((await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: true, url: ollama.url, model: 'llava' } } } })).status === 200, 'The uploader sets up their own Ollama');
         const modelsBefore = (await api('/api/models?limit=1000')).data;
         const count = d => (Array.isArray(d) ? d : d.models || []).length;
         const r = await draft({ name: '', description: '', file_names: JSON.stringify(['bin.stl', 'plate.gcode']) });
@@ -7755,7 +7802,10 @@ async function runAiTests() {
         const anon = await fetch(`${server.baseUrl}/api/ai/suggest-draft`, { method: 'POST' });
         assert(anon.status === 401, `Asking without logging in should be 401, got ${anon.status}`);
         assert(count((await api('/api/models?limit=1000')).data) === count(modelsBefore), 'Nothing is made or stored by asking');
-      } finally { answer = saved; }
+      } finally {
+        answer = saved;
+        await asUploader('/api/ai/settings', { method: 'PUT', body: { providers: { ollama: { enabled: false, url: '' } } } });
+      }
     });
 
     await check('AI: only those who may change a model can ask for, accept or read its suggestions', async () => {
@@ -7765,7 +7815,9 @@ async function runAiTests() {
         assert(r.status === 403, `${method} ${url} as another user should be 403, got ${r.status}`);
       }
       const st = await asUploader('/api/ai/status');
-      assert(st.status === 200 && st.data.available === true && Object.keys(st.data).length === 3 && Array.isArray(st.data.providers) && !JSON.stringify(st.data).includes('gsk_'), `Status should only say whether AI is on, and which providers are ready: ${JSON.stringify(st.data)}`);
+      assert(st.status === 200 && st.data.available === false && Object.keys(st.data).length === 3 && Array.isArray(st.data.providers) && st.data.providers.length === 0, `Status should only say whether this account's own AI is on, and which of its providers are ready: ${JSON.stringify(st.data)}`);
+      const adminSt = await api('/api/ai/status');
+      assert(adminSt.data.available === true && adminSt.data.providers.length > 0 && !JSON.stringify(adminSt.data).includes('gsk_'), `The admin's status shows their own providers: ${JSON.stringify(adminSt.data)}`);
     });
 
     await check('AI: one provider can be asked on its own, for a model and for a new model', async () => {
@@ -7781,11 +7833,11 @@ async function runAiTests() {
       assert(off.status === 409 && /Gemini is not turned on/.test(off.data.error), `A provider that is off is refused: ${off.status} ${JSON.stringify(off.data)}`);
       const form = new FormData();
       form.append('name', 'Draft one'); form.append('file_names', '[]'); form.append('provider', 'ollama');
-      const d = await asUploader('/api/ai/suggest-draft', { method: 'POST', body: form });
+      const d = await api('/api/ai/suggest-draft', { method: 'POST', body: form });
       assert(d.status === 200 && d.data.provider === 'Ollama', `A new model can ask one provider: ${d.status} ${JSON.stringify(d.data)}`);
       const form2 = new FormData();
       form2.append('name', 'Draft two'); form2.append('file_names', '[]'); form2.append('provider', 'openrouter');
-      assert((await asUploader('/api/ai/suggest-draft', { method: 'POST', body: form2 })).status === 409, 'A new model cannot ask a provider that is off');
+      assert((await api('/api/ai/suggest-draft', { method: 'POST', body: form2 })).status === 409, 'A new model cannot ask a provider that is off');
       await api('/api/ai/settings', { method: 'PUT', body: { providers: { groq: { enabled: false, remove_key: true } } } });
     });
 
@@ -7878,7 +7930,10 @@ async function runAiTests() {
       assert(r.status === 400, `An unknown provider should be refused, got ${r.status}`);
       r = await api('/api/ai/provider-models', { method: 'POST', body: { provider: 'ollama', url: 'ftp://x' } });
       assert(r.status === 400, `A wrong address should be refused, got ${r.status}`);
-      assert((await asUploader('/api/ai/provider-models', { method: 'POST', body: { provider: 'ollama', url: ollama.url } })).status === 403, 'An uploader must not list models');
+      // An uploader lists with what they typed or their own saved settings, never the admin's key.
+      const upList = await asUploader('/api/ai/provider-models', { method: 'POST', body: { provider: 'groq' } });
+      assert(upList.status === 200 && upList.data.ok === false && upList.data.reason === 'no API key', `An uploader must not list with the admin's key: ${upList.status} ${JSON.stringify(upList.data)}`);
+      assert((await fetch(`${server.baseUrl}/api/ai/provider-models`, { method: 'POST' })).status === 401, 'A guest must not list models');
       assert(JSON.stringify((await api('/api/ai/settings')).data) === JSON.stringify(before), 'Listing models should not save anything');
     });
 
@@ -7905,13 +7960,15 @@ async function runAiTests() {
       r = await api('/api/ai/test', { method: 'POST', body: { order: ['groq', 'ollama'], providers: { groq: { enabled: true }, ollama: { enabled: true, url: ollama.url } } } });
       assert(r.data.ok === true && r.data.label === 'Ollama' && r.data.message === 'Groq: no API key.', `Ollama should answer after Groq fails: ${JSON.stringify(r.data)}`);
       r = await api('/api/ai/test', { method: 'POST', body: { providers: { ollama: { enabled: false }, gemini: { enabled: false }, groq: { enabled: false }, openrouter: { enabled: false } } } });
-      assert(r.data.ok === false && /No AI provider is turned on/.test(r.data.message), `Expected "none turned on": ${JSON.stringify(r.data)}`);
+      assert(r.data.ok === false && /No AI provider of yours is turned on/.test(r.data.message), `Expected "none turned on": ${JSON.stringify(r.data)}`);
 
       for (const [body, re] of [[{ only: 'paidai' }, /Unknown/], [{ only: 'openrouter', providers: { openrouter: { model: 'openai/gpt-4o' } } }, /free models/], [{ only: 'groq', providers: { groq: { api_key: 'two words' } } }, /API key/]]) {
         const bad = await api('/api/ai/test', { method: 'POST', body });
         assert(bad.status === 400 && re.test(bad.data.error), `Expected 400 ${re} for ${JSON.stringify(body)}, got ${bad.status} ${JSON.stringify(bad.data)}`);
       }
-      assert((await asUploader('/api/ai/test', { method: 'POST', body: { only: 'ollama' } })).status === 403, 'A non-admin should not run AI tests');
+      // An uploader's test uses their own settings: their Ollama has no address of the admin's.
+      const upTest = await asUploader('/api/ai/test', { method: 'POST', body: { only: 'groq' } });
+      assert(upTest.status === 200 && upTest.data.ok === false && /no API key/.test(upTest.data.message), `An uploader's test must not use the admin's providers: ${JSON.stringify(upTest.data)}`);
       assert(ollama.requests.length === calls + 2, 'Only the two working Ollama tests should reach Ollama');
     });
 
@@ -8410,7 +8467,10 @@ async function runPermissionTests() {
       const routes = [
         ['open System settings', 'manageSettings', { endpoint: '/api/settings/system' }],
         ['open the SMTP settings', 'manageSettings', { endpoint: '/api/settings/smtp' }],
-        ['open the AI settings', 'manageSettings', { endpoint: '/api/ai/settings' }],
+        ['change the site\'s AI questions', 'manageSettings', { endpoint: '/api/ai/settings', method: 'PUT', body: { prompts: { extra: '' } } }],
+        ['open the AI settings (their own providers)', 'addOwnKeys', { endpoint: '/api/ai/settings' }],
+        ['save their own Thingiverse token', 'addOwnKeys', { endpoint: '/api/model-sites/settings', method: 'POST', body: { thingiverse_token: 'perm-check-token-1' } }],
+        ['turn Add from link on or off', 'manageSettings', { endpoint: '/api/model-sites/settings', method: 'POST', body: { thingiverse_enabled: false } }],
         ['list saved backups', 'manageBackups', { endpoint: '/api/system/backups' }],
         ['read the logs', 'viewLogs', { endpoint: '/api/system/logs' }],
         ['list users', 'manageUsers', { endpoint: '/api/users' }],
@@ -8445,7 +8505,7 @@ async function runPermissionTests() {
 
     await check('Roles editor: only the Owner may add, change or delete a role; everyone signed in may read them', async () => {
       const list = await sessionFetch(base, sessions.viewer, '/api/roles');
-      assert(list.status === 200 && list.data.roles[0].id === 'owner' && list.data.roles.map(r => r.id).join() === 'owner,admin,uploader,viewer' && list.data.permissions.length === 17 && list.data.canEdit === false, `A viewer reads the roles: ${JSON.stringify(list.data).slice(0, 300)}`);
+      assert(list.status === 200 && list.data.roles[0].id === 'owner' && list.data.roles.map(r => r.id).join() === 'owner,admin,uploader,viewer' && list.data.permissions.length === 18 && list.data.canEdit === false, `A viewer reads the roles: ${JSON.stringify(list.data).slice(0, 300)}`);
       assert(list.data.roles.every(r => r.userCount === undefined), 'Only someone who manages accounts sees how many have each role');
       assert((await fetch(`${base}/api/roles`)).status === 401, 'A guest gets no roles');
       for (const who of ['admin', 'uploader', 'viewer']) {
@@ -8615,6 +8675,7 @@ async function runRoleEditorTests() {
         createCollections: { endpoint: '/api/projects', method: 'POST', body: { name: 'Solo', description: '', visibility: 'private' } },
         manageAllCollections: null,
         addOwnPrinters: { endpoint: '/api/me/printers', method: 'PUT', body: { printers: [] } },
+        addOwnKeys: { endpoint: '/api/model-sites/settings', method: 'POST', body: { thingiverse_token: 'solo-token-12345' } },
         sendToPrinter: { endpoint: '/api/files/999999/send-to-printer', method: 'POST', body: { printerId: 'none' } },
         importFolder: { endpoint: '/api/store/import-folder', method: 'POST', body: { path: '' } },
         organizeLibrary: { endpoint: '/api/store/sorting-rules' },
@@ -8681,6 +8742,47 @@ async function runRoleEditorTests() {
 }
 
 // ─── SHOW A SAVED KEY (OWNER ONLY) ─────────────────────────────────────────
+
+async function runOwnKeysUpgradeTests() {
+  console.log('\n\x1b[1m[Own keys] A Thingiverse token saved before 5.0 becomes the Owner\'s own\x1b[0m');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-ownkeys-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  const register = (base, username) => fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, email: `${username}@test.local`, password: 'Password123!' }) });
+  let server = await startTestServer({ dataDir, libDir });
+  try {
+    await check('Own keys: on start, the token in the old settings file moves to the Owner, leaves the file, and nobody else gets it', async () => {
+      assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+      const base = server.baseUrl;
+      await register(base, 'ok_owner');
+      const owner = await loginSession(base, 'ok_owner', 'Password123!');
+      await sessionFetch(base, owner, '/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+      await register(base, 'ok_other');
+      await server.stop();
+      // As 4.x left it: the switch and the site's one token in the file.
+      const file = path.join(dataDir, 'model-sites.json');
+      fs.writeFileSync(file, JSON.stringify({ thingiverse: { enabled: true, token: 'old-site-token-12345' } }));
+      server = await startTestServer({ dataDir, libDir, port: Number(new URL(base).port) });
+      assert(server.ready, `Server did not restart. Logs:\n${server.logs()}`);
+      const again = await loginSession(base, 'ok_owner', 'Password123!');
+      const other = await loginSession(base, 'ok_other', 'Password123!');
+      const mine = await sessionFetch(base, again, '/api/model-sites/settings');
+      assert(mine.data.thingiverse_enabled === true && mine.data.thingiverse_token_set === true, `The Owner should have the old token: ${JSON.stringify(mine.data)}`);
+      const theirs = await sessionFetch(base, other, '/api/model-sites/settings');
+      assert(theirs.data.thingiverse_enabled === true && theirs.data.thingiverse_token_set === false, `Nobody else gets it: ${JSON.stringify(theirs.data)}`);
+      const left = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert(left.thingiverse.enabled === true && !('token' in left.thingiverse), `The token should leave the file: ${JSON.stringify(left)}`);
+      const shown = await sessionFetch(base, again, '/api/system/secrets/reveal', { method: 'POST', body: { secret: 'thingiverse', password: 'Password123!' } });
+      assert(shown.status === 200 && shown.data.value === 'old-site-token-12345', `The Owner can show it: ${shown.status}`);
+      assert(!server.logs().includes('old-site-token-12345'), 'The token is in the log');
+    });
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
 
 async function runSavedSecretTests() {
   console.log('\n\x1b[1m[Secrets] Saved API keys, tokens and passwords: shown only to the Owner, with their password\x1b[0m');
@@ -8886,11 +8988,36 @@ async function runSavedSecretTests() {
       }
     });
 
+    await check('Own keys: each account shows only its own AI and Thingiverse keys, with its own password', async () => {
+      // The Owner saved Gemini and Thingiverse keys above; the uploader saves their own.
+      assert((await sessionFetch(base, uploader, '/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { api_key: 'uploader-own-gemini-key-1' } } } })).status === 200, 'The uploader saves their own AI key');
+      assert((await sessionFetch(base, uploader, '/api/model-sites/settings', { method: 'POST', body: { thingiverse_token: 'uploader-own-tv-token-1' } })).status === 200, 'The uploader saves their own token');
+      let r = await reveal(uploader, { secret: 'ai:gemini', password: 'Password123!' });
+      assert(r.status === 200 && r.data.value === 'uploader-own-gemini-key-1', `The uploader sees their own AI key: ${r.status} ${JSON.stringify(r.data && r.data.error)}`);
+      r = await reveal(uploader, { secret: 'thingiverse', password: 'Password123!' });
+      assert(r.status === 200 && r.data.value === 'uploader-own-tv-token-1', `The uploader sees their own token: ${r.status}`);
+      r = await reveal(master, { secret: 'ai:gemini', password: 'Password123!' });
+      assert(r.status === 200 && r.data.value === SECRETS.gemini, 'The Owner still sees their own AI key, not the uploader\'s');
+      r = await reveal(master, { secret: 'thingiverse', password: 'Password123!' });
+      assert(r.status === 200 && r.data.value === SECRETS.thingiverse, 'The Owner still sees their own token');
+      // Another admin has none of their own and sees nobody else's.
+      for (const secret of ['ai:gemini', 'thingiverse']) {
+        r = await reveal(secondAdmin, { secret, password: 'Password123!' });
+        assert(r.status === 404 && !r.data.value, `${secret}: another admin must see nothing: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const adminView = JSON.stringify([(await sessionFetch(base, secondAdmin, '/api/ai/settings')).data, (await sessionFetch(base, secondAdmin, '/api/model-sites/settings')).data]);
+      assert(!adminView.includes('"has_key":true') && /"thingiverse_token_set":false/.test(adminView), `Another admin should see no saved keys of their own: ${adminView.slice(0, 300)}`);
+      await sessionFetch(base, uploader, '/api/ai/settings', { method: 'PUT', body: { providers: { gemini: { remove_key: true } } } });
+      await sessionFetch(base, uploader, '/api/model-sites/settings', { method: 'POST', body: { remove_thingiverse_token: true } });
+      assert((await reveal(uploader, { secret: 'ai:gemini', password: 'Password123!' })).status === 404, 'A removed key is gone');
+    });
+
     await check('Secrets: no saved key, token or password is written to the logs', async () => {
       await new Promise(r => setTimeout(r, 300));
       const logs = server.logs() + JSON.stringify((await api('/api/system/logs')).data || '');
       for (const [what, value] of Object.entries(SECRETS)) assert(!logs.includes(value), `The ${what} secret is in the logs`);
       assert(!logs.includes('moonraker-new-key-4567') && !logs.includes('second-printer-key-890'), 'A printer key is in the logs');
+      assert(!logs.includes('uploader-own-gemini-key-1') && !logs.includes('uploader-own-tv-token-1'), 'An account\'s own key is in the logs');
       assert(/showed the saved SMTP password/.test(server.logs()), 'Showing a key should be noted in the server log (without the key)');
     });
 
@@ -8906,7 +9033,7 @@ async function runSavedSecretTests() {
       assert(/secret-reveal-btn/.test(UI.secretReveal('smtp', 'password')) && /Show password/.test(UI.secretReveal('smtp', 'password')), 'The Owner should get a Show button');
       ctx.App = { currentUser: { id: 2, role: 'admin' } };
       assert(UI.secretReveal('smtp', 'password') === '', 'Another admin should get no Show button');
-      assert(/secret-reveal-btn/.test(UI.secretReveal('printer:p1')), 'Another admin should get a Show button for their own printer');
+      assert(/secret-reveal-btn/.test(UI.secretReveal('printer:p1')) && /secret-reveal-btn/.test(UI.secretReveal('ai:gemini')) && /secret-reveal-btn/.test(UI.secretReveal('thingiverse')), 'Another admin should get a Show button for their own printer, AI and Thingiverse keys');
       ctx.App = { currentUser: null };
       assert(UI.secretReveal('smtp', 'password') === '', 'A guest should get no Show button');
     });
@@ -9038,6 +9165,7 @@ async function runTrustProxyTests() {
   await runBackupTests();
   await runResetToStockTests();
   await runSavedSecretTests();
+  await runOwnKeysUpgradeTests();
   await runLoginLimitTests();
   await runTrustProxyTests();
   await runPermissionTests();

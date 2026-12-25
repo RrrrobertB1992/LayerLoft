@@ -11,9 +11,24 @@ const router = express.Router();
 
 const { get, run } = require('../database');
 const { authenticate, requirePermission, canEditModel } = require('../middleware/auth');
+
 const aiSuggestions = require('../utils/aiSuggestions');
 const { aiLimiter } = require('../middleware/rateLimit');
 const logger = require('../utils/logger');
+
+/** Settings > AI is for an admin (the site's part) or someone who may set up their own providers. */
+function settingsOrOwnKeys(req, res, next) {
+  if (can(req.user, 'manageSettings') || can(req.user, 'addOwnKeys')) return next();
+  res.status(403).json({ error: 'Forbidden' });
+}
+
+/** Refuses a patch with parts this account may not change: the site's, or its own providers. */
+function refusedPart(user, patch) {
+  const parts = aiSuggestions.patchParts(patch);
+  if (parts.sitewide && !can(user, 'manageSettings')) return 'Only an admin can change the questions, the limit and suggestions for new uploads';
+  if (parts.personal && !can(user, 'addOwnKeys')) return 'Your role can\'t set up AI providers of its own';
+  return null;
+}
 
 /** Loads the model of :id and checks that the user may change it. */
 function editableModel(req, res) {
@@ -32,26 +47,30 @@ function cleanName(value, max) {
 // For the Suggest tags buttons. Says nothing about keys or providers.
 router.get('/status', authenticate, (req, res) => {
   try {
-    const s = aiSuggestions.readSettings();
+    // The account's own providers (#67).
+    const s = aiSuggestions.readSettings(req.user.id);
     res.json({ available: aiSuggestions.isAvailable(s), suggest_new_uploads: s.suggestNewUploads, providers: aiSuggestions.readyProviders(s) });
   } catch (e) {
     res.status(500).json({ error: 'Failed to read the AI settings' });
   }
 });
 
-// ─── Settings (admin only; API keys are never sent back) ─────────────────────
-// The admin's AI section (issue #61) shows saved keys only as key_hint.
-router.get('/settings', authenticate, requirePermission('manageSettings'), (req, res) => {
+// ─── Settings (API keys are never sent back) ────────────────────────────────
+// Settings > AI (issue #61) shows saved keys only as key_hint. The providers in it are
+// the account's own (#67); the questions, the limit and the new-upload switch are the site's.
+router.get('/settings', authenticate, settingsOrOwnKeys, (req, res) => {
   try {
-    res.json(aiSuggestions.publicSettings());
+    res.json(aiSuggestions.publicSettings(aiSuggestions.readSettings(req.user.id)));
   } catch (e) {
     res.status(500).json({ error: 'Failed to read the AI settings' });
   }
 });
 
-router.put('/settings', authenticate, requirePermission('manageSettings'), (req, res) => {
+router.put('/settings', authenticate, settingsOrOwnKeys, (req, res) => {
   try {
-    res.json(aiSuggestions.saveSettings(req.body || {}));
+    const refused = refusedPart(req.user, req.body || {});
+    if (refused) return res.status(403).json({ error: refused });
+    res.json(aiSuggestions.saveSettings(req.body || {}, req.user.id));
   } catch (e) {
     if (e.status === 400) return res.status(400).json({ error: e.message });
     logger.error('AI', `Could not save the AI settings: ${e.message}`);
@@ -61,10 +80,10 @@ router.put('/settings', authenticate, requirePermission('manageSettings'), (req,
 
 // Tries the AI with the settings in the admin's form, without saving them.
 // { only: <id> } tries one provider; otherwise those turned on, in order.
-router.post('/test', authenticate, requirePermission('manageSettings'), async (req, res) => {
+router.post('/test', authenticate, settingsOrOwnKeys, async (req, res) => {
   try {
     const body = req.body || {};
-    const r = await aiSuggestions.testSettings({ order: body.order, providers: body.providers, prompts: body.prompts }, { only: body.only || null, mode: body.mode === 'text' ? 'text' : 'picture' });
+    const r = await aiSuggestions.testSettings({ order: body.order, providers: body.providers, prompts: body.prompts }, { only: body.only || null, mode: body.mode === 'text' ? 'text' : 'picture', userId: req.user.id });
     logger.info('AI', `Settings test${body.only ? ` of ${body.only}` : ''}: ${r.ok ? `${r.label} answered` : 'no provider answered'}`);
     res.json(r);
   } catch (e) {
@@ -76,10 +95,10 @@ router.post('/test', authenticate, requirePermission('manageSettings'), async (r
 
 // Asks a provider which models it offers (and, for an online one, which the API key may
 // use), for the Model box. { provider, url?, api_key? }; a key left out is the saved one.
-router.post('/provider-models', authenticate, requirePermission('manageSettings'), async (req, res) => {
+router.post('/provider-models', authenticate, settingsOrOwnKeys, async (req, res) => {
   try {
     const body = req.body || {};
-    res.json(await aiSuggestions.modelsFor({ provider: body.provider, url: body.url, api_key: body.api_key }));
+    res.json(await aiSuggestions.modelsFor({ provider: body.provider, url: body.url, api_key: body.api_key }, { userId: req.user.id }));
   } catch (e) {
     if (e.status === 400) return res.status(400).json({ error: e.message });
     logger.error('AI', `Could not list models: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
@@ -116,7 +135,7 @@ router.post('/suggest-draft', authenticate, requirePermission('upload'), aiLimit
     const name = String(body.name || '').slice(0, 200);
     const description = String(body.description || '').slice(0, 5000);
     if (!req.file && !name.trim() && !fileNames.length) return res.status(400).json({ error: 'Add a file or type a name first, so the AI has something to look at' });
-    res.json(await aiSuggestions.suggestDraft({ name, description, fileNames: fileNames.map(String), picture: req.file || null, provider: String(body.provider || '') || null }));
+    res.json(await aiSuggestions.suggestDraft({ name, description, fileNames: fileNames.map(String), picture: req.file || null, provider: String(body.provider || '') || null, userId: req.user.id }));
   } catch (e) {
     if (e.status && e.status < 600) return res.status(e.status).json({ error: e.message, failures: e.failures || [] });
     logger.error('AI', `Suggestions for a new model failed: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
@@ -129,7 +148,7 @@ router.get('/models/:id/suggestions', authenticate, (req, res) => {
   try {
     const model = editableModel(req, res);
     if (!model) return;
-    res.json(aiSuggestions.suggestionView(model.id));
+    res.json(aiSuggestions.suggestionView(model.id, aiSuggestions.readSettings(req.user.id)));
   } catch (e) {
     res.status(500).json({ error: 'Failed to read the suggestions' });
   }
@@ -140,7 +159,7 @@ router.post('/models/:id/suggestions', authenticate, aiLimiter, async (req, res)
   try {
     const model = editableModel(req, res);
     if (!model) return;
-    res.json(await aiSuggestions.suggestForModel(model.id, { provider: (req.body || {}).provider || null }));
+    res.json(await aiSuggestions.suggestForModel(model.id, { provider: (req.body || {}).provider || null, userId: req.user.id }));
   } catch (e) {
     if (e.status && e.status < 600) return res.status(e.status).json({ error: e.message, failures: e.failures || [] });
     logger.error('AI', `Tag suggestions failed: ${require('../utils/ai').redact(e.message, aiSuggestions.savedKeys())}`);
@@ -189,7 +208,7 @@ router.post('/models/:id/suggestions/accept', authenticate, (req, res) => {
     run("UPDATE models SET updated_at = datetime('now') WHERE id = ?", [model.id]);
     // A model in the store keeps its tags and category in meta.json too.
     if (model.content_hash) require('../utils/store').syncMetaFromDb(model.id);
-    res.json(aiSuggestions.suggestionView(model.id));
+    res.json(aiSuggestions.suggestionView(model.id, aiSuggestions.readSettings(req.user.id)));
   } catch (e) {
     logger.error('AI', `Could not accept a suggestion: ${e.message}`);
     res.status(500).json({ error: 'Failed to accept the suggestion' });
@@ -204,7 +223,7 @@ router.post('/models/:id/suggestions/ignore', authenticate, (req, res) => {
     const body = req.body || {};
     if (body.tag === undefined && body.category === undefined && body.description === undefined) return res.status(400).json({ error: 'Send a tag, a category or the description to ignore' });
     aiSuggestions.dropFromSuggestions(model.id, { tag: body.tag, category: body.category, description: body.description !== undefined });
-    res.json(aiSuggestions.suggestionView(model.id));
+    res.json(aiSuggestions.suggestionView(model.id, aiSuggestions.readSettings(req.user.id)));
   } catch (e) {
     res.status(500).json({ error: 'Failed to ignore the suggestion' });
   }
@@ -216,7 +235,7 @@ router.delete('/models/:id/suggestions', authenticate, (req, res) => {
     const model = editableModel(req, res);
     if (!model) return;
     aiSuggestions.clearSuggestions(model.id);
-    res.json(aiSuggestions.suggestionView(model.id));
+    res.json(aiSuggestions.suggestionView(model.id, aiSuggestions.readSettings(req.user.id)));
   } catch (e) {
     res.status(500).json({ error: 'Failed to clear the suggestions' });
   }
