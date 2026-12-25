@@ -83,7 +83,9 @@ function newLoginId() {
 
 // The only changes an account with no permissions (a viewer) may make: its own
 // profile, logging out and an API key.
-const VIEWER_MAY_POST = ['/api/auth/profile', '/api/auth/logout', '/api/auth/logout-all', '/api/auth/api-key'];
+// The account's own settings (/api/me, #67) and showing its own printers' keys are
+// allowed too: each of those routes checks its own permission.
+const VIEWER_MAY_POST = ['/api/auth/profile', '/api/auth/logout', '/api/auth/logout-all', '/api/auth/api-key', '/api/me', '/api/system/secrets/reveal'];
 
 function authenticate(req, res, next) {
   let token = req.cookies.pv_token;

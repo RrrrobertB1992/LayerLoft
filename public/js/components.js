@@ -8,10 +8,10 @@ const UI = {
    */
   ROLE_PERMISSIONS: (() => {
     const all = ['upload', 'editOwnModels', 'deleteOwnModels', 'editAnyModel', 'deleteAnyModel', 'changeModelOwner',
-      'createCollections', 'manageAllCollections', 'sendToPrinter', 'importFolder', 'organizeLibrary', 'manageTaxonomy',
+      'createCollections', 'manageAllCollections', 'addOwnPrinters', 'sendToPrinter', 'importFolder', 'organizeLibrary', 'manageTaxonomy',
       'manageSettings', 'manageBackups', 'viewLogs', 'manageUsers'];
-    const uploader = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'sendToPrinter'];
-    return { owner: all, admin: all, uploader, user: uploader, viewer: [] };
+    const uploader = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter'];
+    return { owner: all, admin: all, uploader, user: uploader, viewer: ['addOwnPrinters'] };
   })(),
 
   /** The permissions that a Settings tab is for (SETTINGS_PERMISSIONS on the server). */
@@ -43,8 +43,10 @@ const UI = {
   },
   canEditSomeModels(user = App.currentUser) { return this.can('editOwnModels', user) || this.can('editAnyModel', user); },
   canDeleteSomeModels(user = App.currentUser) { return this.can('deleteOwnModels', user) || this.can('deleteAnyModel', user); },
-  /** A role with no permissions (a viewer) only looks. */
-  canChangeAnything(user = App.currentUser) { return this.permissionsOf(user).length > 0; },
+  /** Permissions about the account's own things only (PERSONAL_PERMISSIONS on the server). */
+  PERSONAL_PERMISSIONS: ['addOwnPrinters'],
+  /** A role with no permissions, or only personal ones (a viewer), only looks at the library. */
+  canChangeAnything(user = App.currentUser) { return this.permissionsOf(user).some(p => !this.PERSONAL_PERMISSIONS.includes(p)); },
   canOpenSettings(user = App.currentUser) { return this.SETTINGS_PERMISSIONS.some(p => this.can(p, user)); },
 
   /**
@@ -1811,7 +1813,7 @@ const UI = {
   USER_ROLES: [
     ['admin', 'Admin', 'Everything, including Settings and other accounts, except what only the Owner can do'],
     ['uploader', 'Uploader', 'Adds models and changes the ones their account added'],
-    ['viewer', 'Viewer', 'Looks at and downloads models, changes nothing']
+    ['viewer', 'Viewer', 'Looks at and downloads models, and can add their own printers']
   ],
 
   /** /api/roles's answer, or the roles as they came when there is none. */
@@ -2999,7 +3001,8 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
    */
   secretReveal(secret, what = 'key') {
     const u = App.currentUser;
-    if (!u || u.role !== 'owner') return '';
+    // Anyone may show the keys of their own printers (#67); the other saved keys are the Owner's.
+    if (!u || (u.role !== 'owner' && !/^printer:/.test(String(secret)))) return '';
     return `<span class="secret-reveal" data-secret="${this.esc(secret)}" data-what="${this.esc(what)}">${this.secretRevealButton(what)}</span>`;
   },
 

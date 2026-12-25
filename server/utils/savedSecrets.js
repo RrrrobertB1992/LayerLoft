@@ -6,7 +6,7 @@
 // A secret is named by a short id:
 //   ai:<provider>   an AI provider's API key (Settings > AI)
 //   thingiverse     the Thingiverse App Token (Settings > Model Sites)
-//   printer:<id>    a printer's Moonraker API key (Settings > 3D Printers)
+//   printer:<id>    a printer's Moonraker API key: one of the account's own printers (#67)
 //   smtp            the SMTP password (Settings > SMTP & Mail)
 //   oidc            the single sign-on client secret (Settings > Security)
 const { get } = require('../database');
@@ -17,22 +17,14 @@ function setting(key) {
   return row && row.value != null ? String(row.value) : '';
 }
 
-/** The saved printers, as a list ([] when there are none or the setting isn't a list). */
-function savedPrinters() {
-  try {
-    const list = JSON.parse(setting('printers') || '[]');
-    return Array.isArray(list) ? list : [];
-  } catch (e) {
-    return [];
-  }
-}
 
 /**
  * The saved secret with this id: { label, value }, or null when the id is unknown
  * or nothing is saved under it. Server-side only: the value goes to the browser
- * only from the reveal route, after its checks.
+ * only from the reveal route, after its checks. A printer's key is looked up in the
+ * printers of `user`, the account asking, so nobody reads another account's key.
  */
-function readSecret(id) {
+function readSecret(id, user = null) {
   const name = String(id || '');
   let m;
   if ((m = /^ai:([a-z0-9_-]{1,40})$/.exec(name))) {
@@ -47,7 +39,8 @@ function readSecret(id) {
     return value ? { label: 'Thingiverse App Token', value } : null;
   }
   if ((m = /^printer:(.{1,100})$/.exec(name))) {
-    const printer = savedPrinters().find(p => p && p.id != null && String(p.id) === m[1]);
+    const printers = user ? require('./userSettings').userPrinters(user.id) : [];
+    const printer = printers.find(p => p && p.id != null && String(p.id) === m[1]);
     const value = printer && typeof printer.api_key === 'string' ? printer.api_key : '';
     return value ? { label: `API key of the printer "${printer.name || printer.id}"`, value } : null;
   }
