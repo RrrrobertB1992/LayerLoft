@@ -90,6 +90,7 @@ router.get('/system/public-config', (req, res) => {
     default_landing_page: defaultLandingRow ? defaultLandingRow.value : 'dashboard',
     default_theme: defaultThemeRow ? defaultThemeRow.value : 'glass',
     default_accent: defaultAccentRow ? defaultAccentRow.value : 'blue',
+    grid_density: require('../utils/userLook').siteLook().grid_size,
     version: APP_VERSION,
     support_url: cleanSupportUrl(supportUrlRow && supportUrlRow.value),
     ...featureFlags
@@ -495,6 +496,26 @@ router.get('/printers', (req, res) => {
 // included. The Moonraker API keys never go to the browser (has_api_key instead);
 // the account reads one back with its password (POST /api/system/secrets/reveal).
 const MAX_OWN_PRINTERS = 50;
+
+// ─── EACH PERSON'S LOOK (#67) ───────────────────────────────────────────────
+// Theme, accent, start page, Models view, grid size and what the cards show. Anyone
+// signed in may choose their own; a guest reads the site's defaults.
+router.get('/me/look', (req, res) => {
+  try {
+    res.json(require('../utils/userLook').lookFor(req.user ? req.user.id : null));
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to read the look settings' });
+  }
+});
+
+router.put('/me/look', authenticate, (req, res) => {
+  try {
+    res.json(require('../utils/userLook').saveLook(req.user.id, (req.body || {}).look));
+  } catch (e) {
+    if (e.status === 400) return res.status(400).json({ error: e.message });
+    res.status(500).json({ error: 'Failed to save the look settings' });
+  }
+});
 
 router.get('/me/printers', authenticate, (req, res) => {
   let printers = [];

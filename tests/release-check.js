@@ -8743,6 +8743,76 @@ async function runRoleEditorTests() {
 
 // ─── SHOW A SAVED KEY (OWNER ONLY) ─────────────────────────────────────────
 
+async function runLookTests() {
+  console.log('\n\x1b[1m[Look] Each person\'s theme, accent, start page, view, grid size and cards\x1b[0m');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-look-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const libDir = path.join(tmpRoot, 'library');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(libDir, { recursive: true });
+  const register = (base, username) => fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, email: `${username}@test.local`, password: 'Password123!' }) });
+  const server = await startTestServer({ dataDir, libDir });
+  try {
+    assert(server.ready, `Server did not start. Logs:\n${server.logs()}`);
+    const base = server.baseUrl;
+    await register(base, 'lk_owner');
+    const owner = await loginSession(base, 'lk_owner', 'Password123!');
+    const api = (endpoint, opts) => sessionFetch(base, owner, endpoint, opts);
+    await api('/api/settings/system', { method: 'POST', body: { open_registration: 'true' } });
+    await register(base, 'lk_uploader');
+    await register(base, 'lk_viewer');
+    const viewerId = (await api('/api/users')).data.find(u => u.username === 'lk_viewer').id;
+    await api(`/api/users/${viewerId}/role`, { method: 'PUT', body: { role: 'viewer' } });
+    const uploader = await loginSession(base, 'lk_uploader', 'Password123!');
+    const viewer = await loginSession(base, 'lk_viewer', 'Password123!');
+    const guestLook = async () => (await (await fetch(`${base}/api/me/look`)).json());
+    const lookOf = async session => (await sessionFetch(base, session, '/api/me/look')).data;
+    const put = (session, look) => sessionFetch(base, session, '/api/me/look', { method: 'PUT', body: { look } });
+
+    await check('Look: a guest and an account that chose nothing get the site\'s defaults, which follow Settings > User Interface', async () => {
+      let g = await guestLook();
+      assert(JSON.stringify(g.look) === JSON.stringify({ theme: 'glass', accent: 'blue', start_page: 'dashboard', library_view: 'grid', grid_size: 'comfortable', card_format_badges: true, card_file_count: true, card_print_status: true }) && JSON.stringify(g.own) === '{}', `Defaults: ${JSON.stringify(g)}`);
+      await api('/api/settings/system', { method: 'POST', body: { default_theme: 'light', default_accent: 'emerald', default_landing_page: 'models', library_view_mode: 'folder', default_grid_density: 'compact', show_card_file_count: 'false' } });
+      g = await guestLook();
+      assert(g.look.theme === 'light' && g.look.accent === 'emerald' && g.look.start_page === 'models' && g.look.library_view === 'folder' && g.look.grid_size === 'compact' && g.look.card_file_count === false && g.look.card_format_badges === true, `The site's choices are the defaults: ${JSON.stringify(g.look)}`);
+      const u = await lookOf(uploader);
+      assert(JSON.stringify(u.look) === JSON.stringify(g.look) && JSON.stringify(u.own) === '{}', `An account that chose nothing follows them: ${JSON.stringify(u)}`);
+      const pc = await (await fetch(`${base}/api/system/public-config`)).json();
+      assert(pc.grid_density === 'compact', `The page's config gives the grid size default: ${pc.grid_density}`);
+    });
+
+    await check('Look: each account\'s choices are its own, a viewer may choose too, and null goes back to the site\'s default', async () => {
+      let r = await put(uploader, { theme: 'industrial', accent: '#ff8800', card_file_count: true, start_page: 'collections' });
+      assert(r.status === 200 && r.data.look.theme === 'industrial' && r.data.look.accent === '#ff8800' && r.data.look.card_file_count === true && r.data.look.grid_size === 'compact', `Saving the uploader's look: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await put(viewer, { grid_size: 'large' });
+      assert(r.status === 200 && r.data.look.grid_size === 'large', `A viewer chooses their own look: ${r.status} ${JSON.stringify(r.data)}`);
+      const o = await lookOf(owner);
+      assert(o.look.theme === 'light' && o.look.grid_size === 'compact' && JSON.stringify(o.own) === '{}', `Nobody else's choices reach the Owner: ${JSON.stringify(o)}`);
+      assert((await lookOf(viewer)).look.theme === 'light', 'The uploader\'s theme is not the viewer\'s');
+      assert((await guestLook()).look.theme === 'light', 'A guest still gets the site\'s defaults');
+      // The site's default changes: those who chose keep their choice, the rest follow.
+      await api('/api/settings/system', { method: 'POST', body: { default_theme: 'glass' } });
+      assert((await lookOf(uploader)).look.theme === 'industrial' && (await lookOf(viewer)).look.theme === 'glass', 'A new default reaches only those who did not choose');
+      r = await put(uploader, { theme: null, accent: null });
+      assert(r.status === 200 && r.data.look.theme === 'glass' && r.data.look.accent === 'emerald' && !('theme' in r.data.own) && r.data.own.start_page === 'collections', `null takes a choice back to the default: ${JSON.stringify(r.data)}`);
+    });
+
+    await check('Look: wrong values and guests are refused, and nothing is saved', async () => {
+      const before = JSON.stringify((await lookOf(uploader)).own);
+      for (const look of [{ theme: '<b>x</b>' }, { theme: 'a'.repeat(41) }, { accent: 'javascript:1' }, { start_page: 'settings' }, { library_view: 'list' }, { grid_size: 'huge' }, { card_print_status: 'yes' }, { nope: 1 }, [], 'dark', { theme: 'light', grid_size: 'huge' }]) {
+        const r = await put(uploader, look);
+        assert(r.status === 400, `${JSON.stringify(look)} should be refused: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      assert(JSON.stringify((await lookOf(uploader)).own) === before, 'A refused save changed the look');
+      const guest = await fetch(`${base}/api/me/look`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ look: { theme: 'light' } }) });
+      assert(guest.status === 401, `A guest can't save a look: ${guest.status}`);
+    });
+  } finally {
+    await server.stop();
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
 async function runOwnKeysUpgradeTests() {
   console.log('\n\x1b[1m[Own keys] A Thingiverse token saved before 5.0 becomes the Owner\'s own\x1b[0m');
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'layerloft-ownkeys-'));
@@ -9166,6 +9236,7 @@ async function runTrustProxyTests() {
   await runResetToStockTests();
   await runSavedSecretTests();
   await runOwnKeysUpgradeTests();
+  await runLookTests();
   await runLoginLimitTests();
   await runTrustProxyTests();
   await runPermissionTests();
