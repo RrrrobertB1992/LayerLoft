@@ -155,7 +155,7 @@ Object.assign(UI, {
           <strong style="color:var(--text-primary)">What is sent, and where.</strong> To suggest tags, LayerLoft sends a model's picture, name and description to the AI provider.
           Free online providers (Gemini, Groq, OpenRouter) may use what is sent to them to train their AI models.
           Paid providers (Claude) have their own terms for what they keep: check them on the provider's site.
-          Ollama runs on your own computer and keeps everything on it. Nothing is sent anywhere until you turn a provider on.
+          Ollama runs on your own computer and keeps everything on it. Nothing is sent anywhere until you turn a provider on. The providers and keys here are your account's own: nobody else, admins included, uses them, and each person sets up their own.
         </div>
         <div>
           <div style="font-weight:600;margin-bottom:4px">Providers</div>

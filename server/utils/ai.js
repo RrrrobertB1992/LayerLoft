@@ -505,7 +505,7 @@ async function suggestWith(providers, request, opts = {}) {
   const isPaid = p => Boolean((providerInfo(p.id) || {}).paid);
   const enabled = providers.filter(p => p && p.enabled).sort((a, b) => isPaid(a) - isPaid(b));
   if (!enabled.length) {
-    throw new AiError('No AI provider is turned on. An admin can turn one on in Settings > AI.', { code: 'none', failures: [] });
+    throw new AiError('No AI provider of yours is turned on. Set one up in Settings > AI.', { code: 'none', failures: [] });
   }
   const failures = [];
   for (const cfg of enabled) {

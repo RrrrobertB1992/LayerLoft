@@ -9,8 +9,8 @@ const UI = {
   ROLE_PERMISSIONS: (() => {
     const all = ['upload', 'editOwnModels', 'deleteOwnModels', 'editAnyModel', 'deleteAnyModel', 'changeModelOwner',
       'createCollections', 'manageAllCollections', 'addOwnPrinters', 'sendToPrinter', 'importFolder', 'organizeLibrary', 'manageTaxonomy',
-      'manageSettings', 'manageBackups', 'viewLogs', 'manageUsers'];
-    const uploader = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter'];
+      'addOwnKeys', 'manageSettings', 'manageBackups', 'viewLogs', 'manageUsers'];
+    const uploader = ['upload', 'editOwnModels', 'deleteOwnModels', 'createCollections', 'addOwnPrinters', 'sendToPrinter', 'addOwnKeys'];
     return { owner: all, admin: all, uploader, user: uploader, viewer: ['addOwnPrinters'] };
   })(),
 
@@ -44,7 +44,7 @@ const UI = {
   canEditSomeModels(user = App.currentUser) { return this.can('editOwnModels', user) || this.can('editAnyModel', user); },
   canDeleteSomeModels(user = App.currentUser) { return this.can('deleteOwnModels', user) || this.can('deleteAnyModel', user); },
   /** Permissions about the account's own things only (PERSONAL_PERMISSIONS on the server). */
-  PERSONAL_PERMISSIONS: ['addOwnPrinters'],
+  PERSONAL_PERMISSIONS: ['addOwnPrinters', 'addOwnKeys'],
   /** A role with no permissions, or only personal ones (a viewer), only looks at the library. */
   canChangeAnything(user = App.currentUser) { return this.permissionsOf(user).some(p => !this.PERSONAL_PERMISSIONS.includes(p)); },
   canOpenSettings(user = App.currentUser) { return this.SETTINGS_PERMISSIONS.some(p => this.can(p, user)); },
@@ -3001,8 +3001,8 @@ ${App.currentUser?.role === 'owner' ? this.resetToStockSection() : ''}
    */
   secretReveal(secret, what = 'key') {
     const u = App.currentUser;
-    // Anyone may show the keys of their own printers (#67); the other saved keys are the Owner's.
-    if (!u || (u.role !== 'owner' && !/^printer:/.test(String(secret)))) return '';
+    // Anyone may show their own printers', AI and Thingiverse keys (#67); the other saved keys are the Owner's.
+    if (!u || (u.role !== 'owner' && !/^(printer:|ai:|thingiverse$)/.test(String(secret)))) return '';
     return `<span class="secret-reveal" data-secret="${this.esc(secret)}" data-what="${this.esc(what)}">${this.secretRevealButton(what)}</span>`;
   },
 

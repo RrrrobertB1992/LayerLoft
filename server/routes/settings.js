@@ -316,10 +316,10 @@ router.post('/system/reset-to-stock', authLimiter, authenticate, async (req, res
 router.post('/system/secrets/reveal', revealLimiter, authenticate, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const { secret, password } = req.body || {};
-  // Each account may show the keys of its own printers (#67); every other saved key
-  // is only for the Owner.
-  const ownPrinterKey = /^printer:/.test(String(secret || ''));
-  if (!ownPrinterKey && !isOwner(req.user)) {
+  // Each account may show its own printers', AI and Thingiverse keys (#67); every
+  // other saved key is only for the Owner.
+  const ownKey = /^(printer:|ai:|thingiverse$)/.test(String(secret || ''));
+  if (!ownKey && !isOwner(req.user)) {
     return res.status(403).json({ error: 'Only the Owner can show saved keys' });
   }
   if (!password) return res.status(400).json({ error: 'Enter your password to show the saved key' });

@@ -111,7 +111,7 @@ const ModelLinks = {
         <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:16px">
           With Add from link on, the New Model dialog takes a Thingiverse link and adds that model with its name,
           description, creator, license, tags, pictures and files, through Thingiverse's official API.
-          Nothing is sent to Thingiverse until this is on and a token is saved.
+          Nothing is sent to Thingiverse until this is on and a token is saved. The App Token is your account's own: each person adds from a link with their own token, and nobody else uses yours.
         </p>
         <div style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-md);padding:20px 22px;display:flex;flex-direction:column;gap:16px">
           <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:0.85rem;color:var(--text-primary);cursor:pointer">

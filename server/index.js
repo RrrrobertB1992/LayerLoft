@@ -259,6 +259,10 @@ app.use((err, req, res, next) => {
 (async () => {
   try {
     await initDatabase();
+    // Before 5.0 the Thingiverse token was the site's; it becomes the Owner's own (#67).
+    try {
+      if (require('./utils/modelSites').moveSavedTokenToOwner()) logger.info('ModelSites', 'The saved Thingiverse token is now the Owner\'s own');
+    } catch (e) { logger.warn('ModelSites', `Could not move the saved Thingiverse token: ${e.message}`); }
   } catch (err) {
     logger.error('System', 'Could not open the database, shutting down:', err);
     process.exit(1);

@@ -5,6 +5,7 @@ const rateLimit = require('express-rate-limit');
 const router = express.Router();
 
 const { authenticate, requirePermission } = require('../middleware/auth');
+const { can } = require('../utils/roles');
 const modelSites = require('../utils/modelSites');
 const logger = require('../utils/logger');
 
@@ -25,19 +26,28 @@ function sendError(res, err, what) {
   return res.status(500).json({ error: `${what} failed. See the server log.` });
 }
 
-// Whether Add from link shows in the New Model dialog.
+// Whether Add from link shows in the New Model dialog: it is on, and this account has its own token.
 router.get('/status', authenticate, (req, res) => {
-  res.json(modelSites.status());
+  res.json(modelSites.status(req.user.id));
 });
 
-// The admin's settings. The token is never sent back, only whether one is saved.
-router.get('/settings', authenticate, requirePermission('manageSettings'), (req, res) => {
-  res.json(modelSites.settingsForAdmin());
+/** Settings > Model Sites is for an admin (the on/off switch) or someone who may save their own token. */
+function settingsOrOwnKeys(req, res, next) {
+  if (can(req.user, 'manageSettings') || can(req.user, 'addOwnKeys')) return next();
+  res.status(403).json({ error: 'Forbidden' });
+}
+
+// The settings: whether Add from link is on (the site's), and whether this account has
+// saved its own token (#67). The token is never sent back.
+router.get('/settings', authenticate, settingsOrOwnKeys, (req, res) => {
+  res.json(modelSites.settingsForAdmin(req.user.id));
 });
 
-router.post('/settings', authenticate, requirePermission('manageSettings'), (req, res) => {
+router.post('/settings', authenticate, settingsOrOwnKeys, (req, res) => {
   try {
-    res.json(modelSites.updateSettings(req.body || {}));
+    const body = req.body || {};
+    if (modelSites.changesToken(body) && !can(req.user, 'addOwnKeys')) return res.status(403).json({ error: 'Your role can\'t save a token of its own' });
+    res.json(modelSites.updateSettings(body, { userId: req.user.id, sitewide: can(req.user, 'manageSettings') }));
   } catch (err) {
     sendError(res, err, 'Saving the model site settings');
   }

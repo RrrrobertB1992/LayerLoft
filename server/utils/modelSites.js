@@ -3,8 +3,10 @@
  * official API. Thingiverse is the only site for now.
  *
  * Nothing here calls a site until an admin has turned the feature on in Settings and
- * saved the site's token. The token is kept in DATA_DIR/model-sites.json, readable by
- * the server's user only. It is never sent back to the browser or written to a log.
+ * the account adding the model has saved its own token. Whether the feature is on is
+ * kept in DATA_DIR/model-sites.json, readable by the server's user only; each account's
+ * token is kept in its own user_settings (#67), so nobody uses another account's token.
+ * A token is never sent back to the browser or written to a log.
  *
  * The downloaded files go into data/uploads under temporary names, then into the store
  * through store.adoptModel, the same way an upload does. The temporary files are always
@@ -293,7 +295,7 @@ async function readJsonLimited(res, maxBytes) {
  * and is answered with JSON, or fails with a ModelSiteError that says what went wrong.
  */
 function thingiverseClient({ token, baseUrl = thingiverseApiBase(), limits = LIMITS } = {}) {
-  if (!token) throw new ModelSiteError(400, 'There is no Thingiverse App Token. An admin can add one in Settings, Model Sites.');
+  if (!token) throw new ModelSiteError(400, 'There is no Thingiverse App Token. Add your own in Settings, Model Sites.');
 
   async function apiGet(apiPath, { what = 'thing' } = {}) {
     let res;
@@ -313,7 +315,7 @@ function thingiverseClient({ token, baseUrl = thingiverseApiBase(), limits = LIM
     }
     if (res.status === 401) {
       if (res.body) res.body.cancel().catch(() => {});
-      throw new ModelSiteError(502, 'Thingiverse turned down the App Token: it is wrong or no longer valid. An admin can check it in Settings, Model Sites. It has to be the App Token from your app on thingiverse.com/apps, not the Client ID or the Client Secret.');
+      throw new ModelSiteError(502, 'Thingiverse turned down the App Token: it is wrong or no longer valid. Check your token in Settings, Model Sites. It has to be the App Token from your app on thingiverse.com/apps, not the Client ID or the Client Secret.');
     }
     if (res.status === 403) {
       // Thingiverse's own refusal. Its words go in the message, so the person sees
@@ -621,60 +623,100 @@ function settingsFile() {
   return path.join(DATA_DIR, SETTINGS_FILE_NAME);
 }
 
-function readSettings() {
+const THINGIVERSE_TOKEN_KEY = 'thingiverse_token';
+
+/**
+ * The site-wide part (Thingiverse on or off, the Owner's choice) is kept in the file.
+ * Each account's own App Token is kept in its user_settings (#67), so nobody uses
+ * another account's token. `userId` picks whose token comes back ('' for none).
+ */
+function readSettings(userId = null) {
   let raw = {};
   try { raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) || {}; } catch (e) { raw = {}; }
   const tv = raw.thingiverse && typeof raw.thingiverse === 'object' ? raw.thingiverse : {};
   return {
     thingiverse: {
       enabled: tv.enabled === true,
-      token: typeof tv.token === 'string' ? tv.token : ''
+      token: userId ? (require('./userSettings').getUserSetting(userId, THINGIVERSE_TOKEN_KEY) || '') : ''
     }
   };
 }
 
+
 function writeSettings(settings) {
   const file = settingsFile();
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+  // Only the site-wide part: a token is never written to the file again.
+  const out = { thingiverse: { enabled: Boolean(settings.thingiverse && settings.thingiverse.enabled) } };
+  fs.writeFileSync(tmp, JSON.stringify(out, null, 2) + '\n', { mode: 0o600 });
   fs.renameSync(tmp, file);
   try { fs.chmodSync(file, 0o600); } catch (e) { /* not supported here */ }
 }
 
-/** What the Settings page sees: never the token itself, only whether one is saved. */
-function settingsForAdmin() {
-  const s = readSettings();
+/**
+ * Before 5.0 the token was the site's, in the file. It becomes the Owner's own (#67)
+ * and leaves the file. Runs once at start; does nothing when the file holds no token.
+ */
+function moveSavedTokenToOwner() {
+  let raw = null;
+  try { raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch (e) { return false; }
+  const token = raw && raw.thingiverse && typeof raw.thingiverse.token === 'string' ? raw.thingiverse.token : '';
+  if (!raw || !raw.thingiverse || !('token' in raw.thingiverse)) return false;
+  const { get } = require('../database');
+  const owner = get("SELECT id FROM users ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, id LIMIT 1");
+  if (token && !owner) return false; // no account yet: keep it until there is one
+  const userSettings = require('./userSettings');
+  if (token && !userSettings.getUserSetting(owner.id, THINGIVERSE_TOKEN_KEY)) userSettings.setUserSetting(owner.id, THINGIVERSE_TOKEN_KEY, token);
+  writeSettings({ thingiverse: { enabled: raw.thingiverse.enabled === true } });
+  return Boolean(token);
+}
+
+/** What the Settings page sees: whether Thingiverse is on, and whether this account has saved a token (never the token). */
+function settingsForAdmin(userId = null) {
+  const s = readSettings(userId);
   return { thingiverse_enabled: s.thingiverse.enabled, thingiverse_token_set: Boolean(s.thingiverse.token) };
 }
 
-/**
- * Saves the admin's changes. thingiverse_token replaces the saved token (an empty value
- * keeps it); remove_thingiverse_token removes it.
- */
-function updateSettings(body = {}) {
-  const s = readSettings();
-  if (body.thingiverse_enabled !== undefined) {
-    s.thingiverse.enabled = body.thingiverse_enabled === true || body.thingiverse_enabled === 'true';
+function checkToken(body) {
+  if (body.remove_thingiverse_token === true || body.remove_thingiverse_token === 'true') return { remove: true };
+  if (body.thingiverse_token === undefined || body.thingiverse_token === null) return {};
+  const token = String(body.thingiverse_token).trim();
+  if (!token) return {};
+  if (!/^[\x21-\x7e]{8,512}$/.test(token)) {
+    throw new ModelSiteError(400, 'That doesn\'t look like a Thingiverse App Token. Copy the App Token from your app on thingiverse.com/apps.');
   }
-  if (body.remove_thingiverse_token === true || body.remove_thingiverse_token === 'true') {
-    s.thingiverse.token = '';
-  } else if (body.thingiverse_token !== undefined && body.thingiverse_token !== null) {
-    const token = String(body.thingiverse_token).trim();
-    if (token) {
-      if (!/^[\x21-\x7e]{8,512}$/.test(token)) {
-        throw new ModelSiteError(400, 'That doesn\'t look like a Thingiverse App Token. Copy the App Token from your app on thingiverse.com/apps.');
-      }
-      s.thingiverse.token = token;
-    }
-  }
-  writeSettings(s);
-  return settingsForAdmin();
+  return { token };
 }
 
-/** Whether Add from link can be used: on, with a token. */
-function status() {
-  const s = readSettings();
-  return { thingiverse: Boolean(s.thingiverse.enabled && s.thingiverse.token) };
+/** Whether the body changes this account's own token. */
+function changesToken(body = {}) {
+  return body.remove_thingiverse_token !== undefined || (body.thingiverse_token !== undefined && body.thingiverse_token !== null && String(body.thingiverse_token).trim() !== '');
+}
+
+/**
+ * Saves the changes. thingiverse_enabled is the site-wide switch (needs `sitewide`);
+ * thingiverse_token replaces this account's own token (an empty value keeps it) and
+ * remove_thingiverse_token removes it. Everything is checked before anything is saved.
+ */
+function updateSettings(body = {}, { userId = null, sitewide = true } = {}) {
+  const tokenChange = checkToken(body);
+  if (body.thingiverse_enabled !== undefined && !sitewide) throw new ModelSiteError(403, 'Only an admin can turn Add from link on or off');
+  if ((tokenChange.token || tokenChange.remove) && !userId) throw new ModelSiteError(401, 'Log in to save a token');
+  if (body.thingiverse_enabled !== undefined) {
+    const s = readSettings();
+    s.thingiverse.enabled = body.thingiverse_enabled === true || body.thingiverse_enabled === 'true';
+    writeSettings(s);
+  }
+  const userSettings = require('./userSettings');
+  if (tokenChange.remove) userSettings.deleteUserSetting(userId, THINGIVERSE_TOKEN_KEY);
+  else if (tokenChange.token) userSettings.setUserSetting(userId, THINGIVERSE_TOKEN_KEY, tokenChange.token);
+  return settingsForAdmin(userId);
+}
+
+/** Whether this account can use Add from link: it is on, and the account has its own token. */
+function status(userId = null) {
+  const s = readSettings(userId);
+  return { thingiverse: Boolean(s.thingiverse.enabled && s.thingiverse.token), thingiverse_enabled: s.thingiverse.enabled };
 }
 
 // ─── Import ─────────────────────────────────────────────────────────────────
@@ -715,12 +757,12 @@ async function importFromLink({ link, userId, categoryId = null }) {
   if (parsed.unsupported) {
     throw new ModelSiteError(400, `Links from ${parsed.label} aren't supported yet. Only Thingiverse links work for now.`);
   }
-  const settings = readSettings();
+  const settings = readSettings(userId);
   if (!settings.thingiverse.enabled) {
     throw new ModelSiteError(403, 'Add from link is turned off. An admin can turn it on in Settings, Model Sites.');
   }
   if (!settings.thingiverse.token) {
-    throw new ModelSiteError(403, 'Add from link needs a Thingiverse App Token. An admin can add one in Settings, Model Sites.');
+    throw new ModelSiteError(403, 'Add from link needs your own Thingiverse App Token. Add it in Settings, Model Sites.');
   }
 
   const { get, run } = require('../database');
@@ -923,6 +965,8 @@ module.exports = {
   downloadFile,
   downloadHeaders,
   readSettings,
+  moveSavedTokenToOwner,
+  changesToken,
   settingsFile,
   settingsForAdmin,
   updateSettings,

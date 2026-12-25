@@ -4,8 +4,8 @@
 // password first, and only then asks for the one secret named.
 //
 // A secret is named by a short id:
-//   ai:<provider>   an AI provider's API key (Settings > AI)
-//   thingiverse     the Thingiverse App Token (Settings > Model Sites)
+//   ai:<provider>   an AI provider's API key: one of the account's own (#67, Settings > AI)
+//   thingiverse     the account's own Thingiverse App Token (#67, Settings > Model Sites)
 //   printer:<id>    a printer's Moonraker API key: one of the account's own printers (#67)
 //   smtp            the SMTP password (Settings > SMTP & Mail)
 //   oidc            the single sign-on client secret (Settings > Security)
@@ -21,8 +21,9 @@ function setting(key) {
 /**
  * The saved secret with this id: { label, value }, or null when the id is unknown
  * or nothing is saved under it. Server-side only: the value goes to the browser
- * only from the reveal route, after its checks. A printer's key is looked up in the
- * printers of `user`, the account asking, so nobody reads another account's key.
+ * only from the reveal route, after its checks. A printer's, AI provider's or
+ * Thingiverse key is looked up in the settings of `user`, the account asking, so
+ * nobody reads another account's key.
  */
 function readSecret(id, user = null) {
   const name = String(id || '');
@@ -31,11 +32,12 @@ function readSecret(id, user = null) {
     const ai = require('./ai');
     const info = ai.providerInfo(m[1]);
     if (!info || !info.needsKey) return null;
-    const value = setting(`ai_${info.id}_api_key`);
+    const own = user ? require('./userSettings').getUserSetting(user.id, `ai_${info.id}_api_key`) : '';
+    const value = own || '';
     return value ? { label: `${info.label} API key`, value } : null;
   }
   if (name === 'thingiverse') {
-    const value = require('./modelSites').readSettings().thingiverse.token;
+    const value = user ? require('./modelSites').readSettings(user.id).thingiverse.token : '';
     return value ? { label: 'Thingiverse App Token', value } : null;
   }
   if ((m = /^printer:(.{1,100})$/.exec(name))) {

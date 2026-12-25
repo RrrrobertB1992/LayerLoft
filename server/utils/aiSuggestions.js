@@ -2,9 +2,12 @@
  * AI tag suggestions (issue #60): the AI settings and the suggestions kept for
  * each model. The calls to the AI providers are in ai.js.
  *
- * Settings live in system_settings under keys that start with "ai_". API keys are
- * only read here, on the server: the settings answers give has_key instead, and
- * GET /api/settings/system leaves every "ai_" key out.
+ * Settings start with "ai_". The question's texts, "Suggest tags for new uploads" and
+ * the limit are the site's, in system_settings. The providers (which are on, their
+ * order, models, the Ollama address and the API keys) belong to each account (#67),
+ * in user_settings under the same keys, so nobody uses another account's keys or
+ * computer. API keys are only read here, on the server: the settings answers give
+ * has_key instead, and GET /api/settings/system leaves every "ai_" key out.
  *
  * Suggestions are kept in the ai_suggestions table (migration 8) until they are
  * accepted or ignored. They are never applied by themselves: a tag or category is
@@ -19,21 +22,40 @@ const ai = require('./ai');
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
-function setting(key) {
+/** Whether a setting is one of an account's own provider settings (#67), not the site's. */
+function isPersonalKey(key) {
+  if (key === 'ai_provider_order' || key === 'ai_ollama_url') return true;
+  const m = /^ai_([a-z0-9]+)_(enabled|model|text_model|api_key)$/.exec(key);
+  return Boolean(m && ai.PROVIDER_IDS.includes(m[1]));
+}
+
+/** A setting: the site's, or for a provider setting, the account's own (none for no account). */
+function setting(key, userId = null) {
+  if (isPersonalKey(key)) {
+    if (!userId) return null;
+    const row = get('SELECT value FROM user_settings WHERE user_id = ? AND key = ?', [Number(userId), key]);
+    return row ? row.value : null;
+  }
   const row = get('SELECT value FROM system_settings WHERE key = ?', [key]);
   return row ? row.value : null;
 }
 
-function setSetting(key, value) {
+function setSetting(key, value, userId = null) {
+  if (isPersonalKey(key)) {
+    if (!userId) throw new Error(`${key} belongs to an account`);
+    if (value === null || value === undefined) run('DELETE FROM user_settings WHERE user_id = ? AND key = ?', [Number(userId), key]);
+    else run("INSERT OR REPLACE INTO user_settings (user_id, key, value, updated_at) VALUES (?, ?, ?, datetime('now'))", [Number(userId), key, String(value)]);
+    return;
+  }
   if (value === null || value === undefined) run('DELETE FROM system_settings WHERE key = ?', [key]);
   else run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [key, String(value)]);
 }
 
 const isTrue = v => v === 'true' || v === '1';
 
-function providerOrder() {
+function providerOrder(userId) {
   let order = [];
-  try { order = JSON.parse(setting('ai_provider_order') || '[]'); } catch (e) { order = []; }
+  try { order = JSON.parse(setting('ai_provider_order', userId) || '[]'); } catch (e) { order = []; }
   if (!Array.isArray(order)) order = [];
   order = order.filter((id, i) => ai.PROVIDER_IDS.includes(id) && order.indexOf(id) === i);
   for (const id of ai.PROVIDER_IDS) if (!order.includes(id)) order.push(id);
@@ -51,25 +73,28 @@ function rateLimit() {
   return Number.isInteger(n) && n >= 1 && n <= MAX_RATE_LIMIT ? n : DEFAULT_RATE_LIMIT;
 }
 
-/** Every AI setting, API keys included. Server-side only: never send this to a browser. */
-function readSettings() {
-  const providers = providerOrder().map(id => {
+/**
+ * Every AI setting, API keys included: the site's, and the providers of the account
+ * `userId` (all off for no account). Server-side only: never send this to a browser.
+ */
+function readSettings(userId = null) {
+  const providers = providerOrder(userId).map(id => {
     const info = ai.providerInfo(id);
     const p = {
       id,
       label: info.label,
-      enabled: isTrue(setting(`ai_${id}_enabled`)),
-      model: setting(`ai_${id}_model`) || info.defaultModel,
+      enabled: isTrue(setting(`ai_${id}_enabled`, userId)),
+      model: setting(`ai_${id}_model`, userId) || info.defaultModel,
       // For a model with no picture. Empty: the same model as with a picture.
-      textModel: setting(`ai_${id}_text_model`) || ''
+      textModel: setting(`ai_${id}_text_model`, userId) || ''
     };
-    if (id === 'ollama') p.url = setting('ai_ollama_url') || ai.DEFAULT_OLLAMA_URL;
-    if (info.needsKey) p.apiKey = setting(`ai_${id}_api_key`) || '';
+    if (id === 'ollama') p.url = setting('ai_ollama_url', userId) || ai.DEFAULT_OLLAMA_URL;
+    if (info.needsKey) p.apiKey = setting(`ai_${id}_api_key`, userId) || '';
     return p;
   });
   const prompts = {};
   for (const part of ai.PROMPT_PARTS) prompts[part] = setting(`ai_prompt_${part}`) || '';
-  return { suggestNewUploads: isTrue(setting('ai_suggest_new_uploads')), providers, prompts };
+  return { userId: userId ? Number(userId) : null, suggestNewUploads: isTrue(setting('ai_suggest_new_uploads')), providers, prompts };
 }
 
 /**
@@ -82,7 +107,7 @@ function keyHint(key) {
   return k.length >= 16 ? `\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${k.slice(-4)}` : '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022';
 }
 
-/** The settings for an admin's browser: has_key and key_hint instead of the key. */
+/** The settings for a browser (the site's and the account's own providers): has_key and key_hint instead of the key. */
 function publicSettings(s = readSettings()) {
   return {
     suggest_new_uploads: s.suggestNewUploads,
@@ -113,7 +138,7 @@ function publicSettings(s = readSettings()) {
  * added when a real question is sent.
  */
 function previewPrompt(prompts) {
-  const saved = readSettings();
+  const saved = readSettings(null);
   const rules = { ...saved.prompts, ...(prompts !== undefined ? checkPrompts(prompts) : {}) };
   return ai.buildPrompt({
     name: 'Example model',
@@ -210,12 +235,24 @@ function checkProviders(providers = {}) {
   return Object.entries(providers).map(([id, p]) => [id, checkProvider(id, p)]);
 }
 
+/** Whether a patch changes the site's settings, and whether it changes the account's own providers. */
+function patchParts(patch = {}) {
+  return {
+    sitewide: ['suggest_new_uploads', 'rate_limit', 'prompts'].some(k => patch[k] !== undefined),
+    personal: patch.order !== undefined || patch.providers !== undefined
+  };
+}
+
 /**
- * Saves the AI settings an admin sent. Only what is in the patch changes:
- *   { suggest_new_uploads, order: [ids], providers: { <id>: { enabled, model, url, api_key, remove_key } } }
+ * Saves the AI settings sent. Only what is in the patch changes:
+ *   { suggest_new_uploads, rate_limit, prompts } are the site's;
+ *   { order: [ids], providers: { <id>: { enabled, model, url, api_key, remove_key } } } are
+ *   the account `userId`'s own.
  * Everything is checked before anything is saved, so a bad value changes nothing.
+ * Returns the settings as that account sees them.
  */
-function saveSettings(patch = {}) {
+function saveSettings(patch = {}, userId = null) {
+  if (patchParts(patch).personal && !userId) throw badRequest('Log in to set up your own AI providers');
   const writes = [];
   if (patch.suggest_new_uploads !== undefined) {
     writes.push(['ai_suggest_new_uploads', patch.suggest_new_uploads === true || patch.suggest_new_uploads === 'true' ? 'true' : 'false']);
@@ -241,8 +278,8 @@ function saveSettings(patch = {}) {
     if (c.removeKey) writes.push([`ai_${id}_api_key`, null]);
     else if (c.apiKey) writes.push([`ai_${id}_api_key`, c.apiKey]);
   }
-  for (const [key, value] of writes) setSetting(key, value);
-  return publicSettings();
+  for (const [key, value] of writes) setSetting(key, value, userId);
+  return publicSettings(readSettings(userId));
 }
 
 // The picture sent by a test: LayerLoft's own logo, so nothing from the library leaves.
@@ -256,9 +293,9 @@ const TEST_PICTURE = path.join(__dirname, '..', '..', 'public', 'img', 'logo-ico
  * a made-up name and LayerLoft's logo.
  * Returns { ok, provider, label, tags, category, failures, message, seconds }.
  */
-async function testSettings(patch = {}, { only = null, mode = 'picture', opts = {} } = {}) {
+async function testSettings(patch = {}, { only = null, mode = 'picture', userId = null, opts = {} } = {}) {
   if (only !== null && only !== undefined && !ai.providerInfo(only)) throw badRequest(`Unknown AI provider: ${only}`);
-  const saved = readSettings();
+  const saved = readSettings(userId);
   const order = patch.order !== undefined ? checkOrder(patch.order) : saved.providers.map(p => p.id);
   const changes = new Map(checkProviders(patch.providers || {}));
   const providers = order.map(id => {
@@ -309,11 +346,11 @@ async function testSettings(patch = {}, { only = null, mode = 'picture', opts = 
  * key typed in the form, else the saved ones, and changes nothing.
  * patch: { provider, url, api_key }. Returns { ok, models } or { ok: false, reason }.
  */
-async function modelsFor(patch = {}, { opts = {} } = {}) {
+async function modelsFor(patch = {}, { userId = null, opts = {} } = {}) {
   const id = patch.provider;
   const info = ai.providerInfo(id);
   if (!info) throw badRequest(`Unknown AI provider: ${id}`);
-  const saved = readSettings();
+  const saved = readSettings(userId);
   const base = saved.providers.find(p => p.id === id) || {};
   const c = checkProvider(id, { url: patch.url, api_key: patch.api_key });
   const cfg = { id, url: c.url !== undefined ? (c.url || ai.DEFAULT_OLLAMA_URL) : base.url, apiKey: c.apiKey || base.apiKey || '' };
@@ -330,9 +367,13 @@ function isAvailable(s = readSettings()) {
   return s.providers.some(p => p.enabled);
 }
 
-/** Every API key that is saved, to take out of messages before they are shown or logged. */
-function savedKeys(s = readSettings()) {
-  return s.providers.map(p => p.apiKey).filter(Boolean);
+/**
+ * The API keys to take out of messages before they are shown or logged: those of `s`,
+ * and with no `s`, every account's saved keys.
+ */
+function savedKeys(s = null) {
+  if (s) return s.providers.map(p => p.apiKey).filter(Boolean);
+  return all("SELECT value FROM user_settings WHERE key GLOB 'ai_*_api_key' AND value IS NOT NULL AND value <> ''").map(r => r.value);
 }
 
 // ─── The model's picture ────────────────────────────────────────────────────
@@ -458,11 +499,12 @@ function providersToAsk(s, only) {
  * model page. Nothing is given to the model. Throws an AiError (with every
  * provider's reason) when none could answer.
  */
-async function suggestForModel(modelId, { auto = false, provider = null, opts = {} } = {}) {
+async function suggestForModel(modelId, { auto = false, provider = null, userId = null, opts = {} } = {}) {
   const id = Number(modelId);
   if (running.has(id)) return running.get(id);
   const job = (async () => {
-    const s = readSettings();
+    // The providers of the account asking; for a new upload, of the account that added it.
+    const s = readSettings(userId);
     const toAsk = providersToAsk(s, provider);
     const model = get('SELECT * FROM models WHERE id = ?', [id]);
     if (!model) { const e = new Error('Model not found'); e.status = 404; throw e; }
@@ -510,8 +552,8 @@ const DRAFT_PICTURE_TYPES = {
  * Nothing is stored. A description is asked for only when none was typed. Returns
  * { name, description, tags: [{name, existing}], category, provider, used_picture }.
  */
-async function suggestDraft({ name = '', description = '', fileNames = [], picture = null, provider = null, opts = {} } = {}) {
-  const s = readSettings();
+async function suggestDraft({ name = '', description = '', fileNames = [], picture = null, provider = null, userId = null, opts = {} } = {}) {
+  const s = readSettings(userId);
   const toAsk = providersToAsk(s, provider);
   let image = null;
   if (picture && picture.buffer && picture.buffer.length) {
@@ -578,7 +620,9 @@ function clearSuggestions(modelId) {
  */
 function noteNewModel(modelId) {
   try {
-    const s = readSettings();
+    // The account that added the model asks with its own providers (#67).
+    const owner = get('SELECT user_id FROM models WHERE id = ?', [Number(modelId)]);
+    const s = readSettings(owner && owner.user_id);
     if (!s.suggestNewUploads || !isAvailable(s)) return false;
     run("INSERT OR IGNORE INTO ai_suggestions (model_id, status) VALUES (?, 'waiting')", [modelId]);
     return true;
@@ -606,7 +650,7 @@ function suggestWhenReady(modelId) {
       const types = all('SELECT DISTINCT file_type FROM files WHERE model_id = ?', [id]).map(r => r.file_type);
       if (!types.length || types.some(t => RENDERED_TYPES.includes(t))) return false;
     }
-    suggestForModel(id, { auto: true }).catch(() => { /* kept as failed, and logged */ });
+    suggestForModel(id, { auto: true, userId: model.user_id }).catch(() => { /* kept as failed, and logged */ });
     return true;
   } catch (e) {
     logger.warn('AI', `Could not start tag suggestions for model ${modelId}: ${e.message}`);
@@ -618,6 +662,8 @@ module.exports = {
   rateLimit,
   RATE_WINDOW_MINUTES,
   readSettings,
+  patchParts,
+  isPersonalKey,
   publicSettings,
   saveSettings,
   testSettings,

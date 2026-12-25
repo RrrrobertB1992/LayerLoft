@@ -15,6 +15,10 @@ function setUserSetting(userId, key, value) {
   run("INSERT OR REPLACE INTO user_settings (user_id, key, value, updated_at) VALUES (?, ?, ?, datetime('now'))", [Number(userId), String(key), String(value)]);
 }
 
+function deleteUserSetting(userId, key) {
+  run('DELETE FROM user_settings WHERE user_id = ? AND key = ?', [Number(userId), String(key)]);
+}
+
 /** The text of one account's printers: their saved JSON, or '[]'. */
 function userPrintersText(userId) {
   return getUserSetting(userId, 'printers') || '[]';
@@ -46,4 +50,4 @@ function everyonesPrinters() {
   return out;
 }
 
-module.exports = { getUserSetting, setUserSetting, userPrintersText, userPrinters, saveUserPrintersText, everyonesPrinters };
+module.exports = { getUserSetting, setUserSetting, deleteUserSetting, userPrintersText, userPrinters, saveUserPrintersText, everyonesPrinters };
