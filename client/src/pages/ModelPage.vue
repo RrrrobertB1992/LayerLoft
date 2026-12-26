@@ -55,6 +55,7 @@ const open = ref({}); // which window is open
 const deleting = ref({ kind: 'model', id: null, name: '' });
 const sending = ref(null);
 const tab = ref('details');
+const sideTab = ref('model'); // beside the viewer: the model's facts and files, or its 3MF project
 const beds = ref([]); // your printers' beds, for the size line in the viewer
 
 async function load({ quiet = false } = {}) {
@@ -262,58 +263,69 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
             <v-img v-else-if="picture" :src="picture" :alt="model.name" class="model__picture" />
             <div v-else class="model__none"><v-icon :icon="mdiCubeOutline" size="56" /><strong>No 3D preview yet</strong><span>Upload an STL, 3MF, STEP or OBJ file to this model to see it in 3D.</span></div>
           </div>
-          <div v-if="tiles.length > 1" class="model__strip" data-test="viewer-tiles">
-            <button v-for="t in tiles" :key="t.id" type="button" class="model__tile" :class="{ 'model__tile--on': t.id === shown }" :aria-pressed="t.id === shown" :data-test="`viewer-tile-${t.id}`" @click="pickTile(t)">
-              <span class="model__tile-name">{{ t.name }}</span><span class="model__tile-info">{{ t.info }}</span>
-            </button>
-          </div>
         </section>
 
-        <aside class="model__side">
-          <v-tabs v-model="tab" color="primary" class="model__tabs" data-test="model-tabs">
-            <v-tab value="details" data-test="tab-details">Details</v-tab>
-            <v-tab value="files" data-test="tab-files">Files ({{ files.length }})</v-tab>
-            <v-tab value="prints" data-test="tab-prints">Print history ({{ (model.prints || []).length }})</v-tab>
+        <aside class="model__side" aria-label="About the model">
+          <v-tabs v-model="sideTab" color="primary" class="model__tabs" data-test="model-side-tabs">
+            <v-tab value="model" data-test="tab-model">Model</v-tab>
+            <v-tab v-if="threeMfs.length" value="project" data-test="tab-project">3MF project</v-tab>
           </v-tabs>
-
-          <div v-if="tab === 'details'" class="model__panels">
-            <InfoPanel v-if="hasAbout" :title="model.description ? 'Description' : 'Tags and links'">
-              <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
-              <div v-if="model.description" class="markdown model__description" data-test="model-description" v-html="renderMarkdown(model.description)" />
-              <div class="model__chips" data-test="model-tags">
-                <v-chip v-for="t in model.tags || []" :key="t.id" size="small" variant="outlined" :to="{ path: '/models', query: { tag: t.id } }">{{ t.name }}</v-chip>
-                <v-chip v-for="[key, label, value] in credits" :key="key" size="small" variant="tonal" :to="creditSearch(key, value)" :data-test="`model-${key}`">{{ label }}: {{ value }}</v-chip>
-                <v-chip v-for="[k, v] in customFields" :key="`f-${k}`" size="small" variant="tonal" data-test="model-custom-field">{{ k }}: {{ v }}</v-chip>
-                <v-chip v-for="p in model.projects || []" :key="`c-${p.id}`" size="small" variant="tonal" :prepend-icon="mdiFolderMultipleOutline" :to="`/collections/${Number(p.id)}`" :data-test="`model-collection-${p.id}`">{{ p.name }}</v-chip>
-                <v-chip v-if="sourceUrl" size="small" variant="tonal" color="primary" :href="sourceUrl" target="_blank" rel="noopener noreferrer" :append-icon="mdiOpenInNew" data-test="model-source">Source</v-chip>
-              </div>
-            </InfoPanel>
-
+          <div v-if="sideTab === 'project' && threeMfs.length" class="model__panels">
+            <ThreeMfPanel :files="threeMfs" />
+          </div>
+          <div v-else class="model__panels">
             <v-card elevation="2" class="model__facts" data-test="model-facts">
               <div v-for="f in facts" :key="f.label" class="model__fact">
                 <span class="model__fact-label">{{ f.label }}</span>
                 <span class="model__fact-value" :data-test="f.test">{{ f.value }}</span>
               </div>
             </v-card>
+            <div v-if="tiles.length > 1" class="model__strip" data-test="viewer-tiles">
+              <button v-for="t in tiles" :key="t.id" type="button" class="model__tile" :class="{ 'model__tile--on': t.id === shown }" :aria-pressed="t.id === shown" :data-test="`viewer-tile-${t.id}`" @click="pickTile(t)">
+                <span class="model__tile-name">{{ t.name }}</span><span class="model__tile-info">{{ t.info }}</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
 
+      <section class="model__more-info" aria-label="Details, files and prints">
+        <v-tabs v-model="tab" color="primary" class="model__tabs" data-test="model-tabs">
+          <v-tab value="details" data-test="tab-details">Details</v-tab>
+          <v-tab value="files" data-test="tab-files">Files ({{ files.length }})</v-tab>
+          <v-tab value="prints" data-test="tab-prints">Print history ({{ (model.prints || []).length }})</v-tab>
+        </v-tabs>
+
+        <div v-if="tab === 'details'" class="model__panels">
+          <InfoPanel v-if="hasAbout" :title="model.description ? 'Description' : 'Tags and links'">
+            <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
+            <div v-if="model.description" class="markdown model__description" data-test="model-description" v-html="renderMarkdown(model.description)" />
+            <div class="model__chips" data-test="model-tags">
+              <v-chip v-for="t in model.tags || []" :key="t.id" size="small" variant="outlined" :to="{ path: '/models', query: { tag: t.id } }">{{ t.name }}</v-chip>
+              <v-chip v-for="[key, label, value] in credits" :key="key" size="small" variant="tonal" :to="creditSearch(key, value)" :data-test="`model-${key}`">{{ label }}: {{ value }}</v-chip>
+              <v-chip v-for="[k, v] in customFields" :key="`f-${k}`" size="small" variant="tonal" data-test="model-custom-field">{{ k }}: {{ v }}</v-chip>
+              <v-chip v-for="p in model.projects || []" :key="`c-${p.id}`" size="small" variant="tonal" :prepend-icon="mdiFolderMultipleOutline" :to="`/collections/${Number(p.id)}`" :data-test="`model-collection-${p.id}`">{{ p.name }}</v-chip>
+              <v-chip v-if="sourceUrl" size="small" variant="tonal" color="primary" :href="sourceUrl" target="_blank" rel="noopener noreferrer" :append-icon="mdiOpenInNew" data-test="model-source">Source</v-chip>
+            </div>
+          </InfoPanel>
+          <div class="model__grid">
             <InfoPanel v-if="model.print_tips" title="Print tips">
               <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
               <div class="markdown" data-test="model-tips" v-html="renderMarkdown(model.print_tips)" />
             </InfoPanel>
             <AiPanel v-if="editable" :model-id="model.id" @changed="load({ quiet: true })" />
-            <GcodePanel v-if="gcodes.length" :files="gcodes" :can-send="printers.length > 0" @preview="showFile" @send="sendFile" />
-            <ThreeMfPanel v-if="threeMfs.length" :files="threeMfs" />
             <BedCheckPanel :files="files" :can-edit="editable" @measured="onMeasured" />
+            <GcodePanel v-if="gcodes.length" :files="gcodes" :can-send="printers.length > 0" @preview="showFile" @send="sendFile" />
             <VersionsPanel v-if="(model.versions || []).length" :versions="model.versions" />
           </div>
-          <div v-else-if="tab === 'files'" class="model__panels">
-            <FilesPanel :model="model" :can-edit="editable" :shown-id="shown" @show="showFile" @delete="deleteFile" @upload="open.upload = true" @changed="load({ quiet: true })" />
-          </div>
-          <div v-else class="model__panels">
-            <PrintHistoryPanel :prints="model.prints || []" :can-edit="editable" @log="open.print = true" @changed="load({ quiet: true })" />
-          </div>
-        </aside>
-      </div>
+        </div>
+        <div v-else-if="tab === 'files'" class="model__panels">
+          <FilesPanel :model="model" :can-edit="editable" :shown-id="shown" @show="showFile" @delete="deleteFile" @upload="open.upload = true" @changed="load({ quiet: true })" />
+        </div>
+        <div v-else class="model__panels">
+          <PrintHistoryPanel :prints="model.prints || []" :can-edit="editable" @log="open.print = true" @changed="load({ quiet: true })" />
+        </div>
+      </section>
 
       <EditModelDialog v-model="open.edit" :model="model" @saved="load({ quiet: true })" />
       <UploadFilesDialog v-model="open.upload" :model-id="model.id" @uploaded="load({ quiet: true })" />
@@ -410,17 +422,13 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
   border-radius: var(--ll-radius-md);
 }
 .model__layout {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 20px;
-  align-items: flex-start;
+  align-items: start;
 }
 .model__main {
-  flex: 999 1 520px;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--ll-space-3);
 }
 .model__view {
   height: 520px;
@@ -444,7 +452,7 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
 }
 .model__strip {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px;
 }
 .model__tile {
@@ -475,13 +483,18 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
   font-size: var(--ll-text-xs);
   color: rgb(var(--v-theme-on-surface-variant));
 }
-.model__side {
-  flex: 1 1 340px;
-  max-width: 440px;
+.model__side,
+.model__more-info {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--ll-space-4);
+}
+.model__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ll-space-4);
+  align-items: start;
 }
 .model__tabs {
   border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
@@ -542,9 +555,10 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
 .markdown :deep(a) {
   color: rgb(var(--v-theme-primary));
 }
-@media (max-width: 1099px) {
-  .model__side {
-    max-width: none;
+@media (max-width: 959px) {
+  .model__layout,
+  .model__grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 599px) {

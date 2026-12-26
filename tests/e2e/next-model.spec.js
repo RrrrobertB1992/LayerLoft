@@ -55,6 +55,17 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="viewer-size"]')).toContainText('mm');
       await expect(page.locator('[data-test="viewer-file"]')).toBeVisible();
 
+      // On a computer the facts and the file tiles sit beside the viewer, and the
+      // details run the whole width under both.
+      const view = await viewer(page).boundingBox();
+      const facts = await page.locator('[data-test="model-facts"]').boundingBox();
+      const tilesBox = await page.locator('[data-test="viewer-tiles"]').boundingBox();
+      const details = await page.locator('[data-test="model-tabs"]').boundingBox();
+      expect(facts.x).toBeGreaterThan(view.x + view.width - 1);
+      expect(tilesBox.y).toBeGreaterThan(facts.y + facts.height - 1);
+      expect(details.y).toBeGreaterThan(view.y + view.height - 1);
+      expect(details.width).toBeGreaterThan(view.width + facts.width);
+
       // The tools down the side of the viewer.
       await page.locator('[data-test="viewer-measure"]').click();
       await expect(page.locator('[data-test="viewer-size"]')).toHaveCount(0);
@@ -198,9 +209,14 @@ test.describe('on a computer', () => {
       });
       await page.goto(`/next/#/models/${id}`);
       await expectDrawn(page);
+      // The 3MF's project info is in its own tab beside the viewer.
+      await expect(page.locator('[data-test="threemf-panel"]')).toHaveCount(0);
+      await page.locator('[data-test="tab-project"]').click();
       await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Info Cube');
       await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Maker');
       await expect(page.locator('[data-test="threemf-panel"] img')).toHaveCount(1);
+      await page.locator('[data-test="tab-model"]').click();
+      await expect(page.locator('[data-test="model-facts"]')).toBeVisible();
       await expect(page.locator('[data-test="bed-check-panel"]')).toContainText('Fits on E2E Fit Printer', { timeout: 30000 });
       // The fit is saved, so the Models page's "Fits on" filter finds the model too.
       await expect.poll(async () => (await api(page, 'GET', `/api/models/${id}`)).body.files.filter(f => f.size).length, { timeout: 20000 }).toBe(2);
