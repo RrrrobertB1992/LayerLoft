@@ -208,6 +208,24 @@ test.describe('on a computer', () => {
     }
   });
 
+  test('a slicer project shows in its filament colors, as today\'s viewer does', async ({ page }) => {
+    const id = await createModel(page, { name: 'E2E Next Model Colors', files: ['cube-colors.3mf'], variant: 'next-colors' });
+    try {
+      await page.goto(`/next/#/models/${id}`);
+      await expectDrawn(page);
+      await expect(viewer(page)).toHaveAttribute('data-own-colors', 'true');
+      const menu = await viewerMenu(page);
+      await expect(menu.getByRole('button', { name: 'The file\'s own colors' })).toHaveAttribute('aria-pressed', 'true');
+      await menu.getByRole('button', { name: 'Orange' }).click();
+      await expect(menu.getByRole('button', { name: 'Orange' })).toHaveAttribute('aria-pressed', 'true');
+      await menu.getByRole('button', { name: 'The file\'s own colors' }).click();
+      await expect(menu.getByRole('button', { name: 'The file\'s own colors' })).toHaveAttribute('aria-pressed', 'true');
+      expectNoBrowserErrors(page);
+    } finally {
+      await api(page, 'DELETE', `/api/models/${id}`);
+    }
+  });
+
   test('a G-code file can be uploaded, previewed layer by layer and deleted, and a 3D file made the preview', async ({ page }) => {
     test.setTimeout(120000);
     // A step that fails fails soon, so the printer saved for it is always taken off again.

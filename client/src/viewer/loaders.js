@@ -103,8 +103,10 @@ async function readStl(f, color) {
 }
 
 async function readThreeMf(f, color) {
-  const { ThreeMFLoader } = await import('three/examples/jsm/loaders/3MFLoader.js');
-  const root = new ThreeMFLoader().parse(await fetchBuffer(f.url));
+  const [{ ThreeMFLoader }, { readSlicerProject }] = await Promise.all([import('./ThreeMFLoader.js'), import('./slicerColors.js')]);
+  const buffer = await fetchBuffer(f.url);
+  // A slicer project with painted parts or several filaments gets their colors (#32).
+  const root = readSlicerProject(buffer) || new ThreeMFLoader().parse(buffer);
   const { meshes, nativeColors } = prepare(root, color);
   // Each build item is one child: with several, the biggest has to fit when the
   // objects are printed in batches (the printer-fit check).
