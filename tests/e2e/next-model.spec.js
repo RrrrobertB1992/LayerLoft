@@ -96,10 +96,10 @@ test.describe('on a computer', () => {
 
       // Edit: name, creator, license, a custom field, description, tips and a new tag.
       await page.locator('[data-test="model-action-edit"]').click();
-      await page.locator('[data-test="edit-name"] input').fill('E2E Next Model Edited');
-      await page.locator('[data-test="edit-creator"] input').fill('E2E Designer');
-      await page.locator('[data-test="edit-license"] input').fill('CC BY 4.0');
-      await page.locator('[data-test="edit-license"] input').press('Tab');
+      await page.locator('[data-test="edit-name"] input[type="text"]').fill('E2E Next Model Edited');
+      await page.locator('[data-test="edit-creator"] input[type="text"]').fill('E2E Designer');
+      await page.locator('[data-test="edit-license"] input[type="text"]').fill('CC BY 4.0');
+      await page.locator('[data-test="edit-license"] input[type="text"]').press('Tab');
       await page.locator('[data-test="edit-add-field"]').click();
       await page.locator('[data-test="edit-custom-field"] input').first().fill('Nozzle');
       await page.locator('[data-test="edit-custom-field"] input').nth(1).fill('0.4 mm');
@@ -107,8 +107,8 @@ test.describe('on a computer', () => {
       await page.locator('[data-test="edit-preview"]').click();
       await expect(page.locator('[data-test="edit-description-preview"] strong')).toHaveText('bold');
       await page.locator('[data-test="edit-tips"] textarea').fill('Print it flat');
-      await page.locator('[data-test="edit-tags"] input').fill('e2e-edited-tag');
-      await page.locator('[data-test="edit-tags"] input').press('Enter');
+      await page.locator('[data-test="edit-tags"] input[type="text"]').fill('e2e-edited-tag');
+      await page.locator('[data-test="edit-tags"] input[type="text"]').press('Enter');
       await page.locator('[data-test="edit-save"]').click();
       await expect(page.locator('[data-test="model-title"]')).toHaveText('E2E Next Model Edited');
       await expect(page.locator('[data-test="model-creator"]')).toHaveText('Creator: E2E Designer');
@@ -159,7 +159,7 @@ test.describe('on a computer', () => {
   });
 
   test('files can be uploaded, made the preview, previewed as G-code and deleted, and the printer fit shows', async ({ page }) => {
-    const id = await createModel(page, { name: 'E2E Next Model Files', files: ['cube.stl', 'cube-picture.3mf'], variant: 'next-files' });
+    const id = await createModel(page, { name: 'E2E Next Model Files', files: ['cube.stl', 'cube-info.3mf'], variant: 'next-files' });
     const before = (await api(page, 'GET', '/api/me/printers')).body.printers;
     try {
       await api(page, 'PUT', '/api/me/printers', { printers: [...before, { id: 'e2e-next-fit', name: 'E2E Fit Printer', url: 'http://127.0.0.1:9', bed_width: 220, bed_depth: 220, bed_height: 250 }] });
@@ -167,7 +167,9 @@ test.describe('on a computer', () => {
       await expectDrawn(page);
 
       // The 3MF's own details and pictures.
-      await expect(page.locator('[data-test="threemf-panel"]')).toBeVisible();
+      await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Info Cube');
+      await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Maker');
+      await expect(page.locator('[data-test="threemf-panel"] img')).toHaveCount(1);
       // Each 3D file is measured and checked against the printer.
       await expect(page.locator('[data-test="bed-check-panel"]')).toContainText('Fits on E2E Fit Printer', { timeout: 30000 });
 
