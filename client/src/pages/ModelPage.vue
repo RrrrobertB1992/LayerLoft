@@ -87,7 +87,11 @@ sessionReady().then(() => {
   if (!session.user) return;
   api('/api/me/printers').then(r => { printers.value = ((r && r.printers) || []).filter(p => p && p.url); }).catch(() => {});
   api('/api/printers').then(r => { beds.value = (Array.isArray(r) ? r : []).filter(p => BedCheck.bedOf(p)); }).catch(() => {});
+  // Whether one of your own AI providers is on (Settings, My AI providers): only then
+  // is there an AI suggestions tab, as today's page shows its AI box only then.
+  api('/api/ai/status').then(r => { aiOn.value = Boolean(r && r.available); }).catch(() => {});
 });
+const aiOn = ref(false);
 
 const files = computed(() => (model.value ? model.value.files || [] : []));
 const viewable = computed(() => files.value.filter(canView));
@@ -95,6 +99,8 @@ const gcodes = computed(() => files.value.filter(f => f.file_type === 'gcode'));
 const threeMfs = computed(() => files.value.filter(f => f.file_type === '3mf'));
 const shownGcode = computed(() => gcodes.value.find(f => f.id === shown.value) || null);
 const editable = computed(() => canEditModel(model.value));
+// AI suggestions change the model, so they are for those who may change it.
+const showAi = computed(() => editable.value && aiOn.value);
 const deletable = computed(() => canDeleteModel(model.value));
 const picture = computed(() => {
   const t = model.value && model.value.thumbnail_url;
@@ -294,6 +300,7 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
           <v-tab value="details" data-test="tab-details">Details</v-tab>
           <v-tab value="files" data-test="tab-files">Files ({{ files.length }})</v-tab>
           <v-tab value="prints" data-test="tab-prints">Print history ({{ (model.prints || []).length }})</v-tab>
+          <v-tab v-if="showAi" value="ai" data-test="tab-ai">AI suggestions</v-tab>
         </v-tabs>
 
         <div v-if="tab === 'details'" class="model__panels">
@@ -313,11 +320,13 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
               <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
               <div class="markdown" data-test="model-tips" v-html="renderMarkdown(model.print_tips)" />
             </InfoPanel>
-            <AiPanel v-if="editable" :model-id="model.id" @changed="load({ quiet: true })" />
             <BedCheckPanel :files="files" :can-edit="editable" @measured="onMeasured" />
             <GcodePanel v-if="gcodes.length" :files="gcodes" :can-send="printers.length > 0" @preview="showFile" @send="sendFile" />
             <VersionsPanel v-if="(model.versions || []).length" :versions="model.versions" />
           </div>
+        </div>
+        <div v-else-if="tab === 'ai' && showAi" class="model__panels">
+          <AiPanel :model-id="model.id" @changed="load({ quiet: true })" />
         </div>
         <div v-else-if="tab === 'files'" class="model__panels">
           <FilesPanel :model="model" :can-edit="editable" :shown-id="shown" @show="showFile" @delete="deleteFile" @upload="open.upload = true" @changed="load({ quiet: true })" />

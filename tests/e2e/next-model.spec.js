@@ -226,6 +226,32 @@ test.describe('on a computer', () => {
     }
   });
 
+  test('AI suggestions have a tab of their own, last, only when one of your AI providers is on', async ({ page }) => {
+    const id = await createModel(page, { name: 'E2E Next Model AI', files: ['cube.stl'], variant: 'next-ai' });
+    try {
+      // No AI provider is set up in the tests: no tab, and no AI box in Details.
+      await page.goto(`/next/#/models/${id}`);
+      await expectDrawn(page);
+      await expect(page.locator('[data-test="bed-check-panel"]')).toBeVisible();
+      await expect(page.locator('[data-test="tab-ai"]')).toHaveCount(0);
+      await expect(page.locator('[data-test="ai-panel"]')).toHaveCount(0);
+
+      // With a provider on (answered for this page only), the tab comes last.
+      await page.route('**/api/ai/status', route => route.fulfill({ json: { available: true, suggest_new_uploads: false, providers: [] } }));
+      await page.route(`**/api/ai/models/${id}/suggestions`, route => route.fulfill({ json: { available: true, providers: [], tags: [{ name: 'e2e-ai-tag', existing: false }], category: null, description: null, status: 'ready' } }));
+      await page.reload();
+      await expectDrawn(page);
+      const tabs = page.locator('[data-test="model-tabs"] [role="tab"]');
+      await expect(tabs.last()).toHaveText('AI suggestions');
+      await expect(page.locator('[data-test="ai-panel"]')).toHaveCount(0);
+      await page.locator('[data-test="tab-ai"]').click();
+      await expect(page.locator('[data-test="ai-panel"]')).toContainText('e2e-ai-tag');
+      expectNoBrowserErrors(page);
+    } finally {
+      await api(page, 'DELETE', `/api/models/${id}`);
+    }
+  });
+
   test('a slicer project shows in its filament colors, as today\'s viewer does', async ({ page }) => {
     const id = await createModel(page, { name: 'E2E Next Model Colors', files: ['cube-colors.3mf'], variant: 'next-colors' });
     try {
