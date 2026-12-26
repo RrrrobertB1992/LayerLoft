@@ -8,7 +8,7 @@ const { PHONE, expectFitsScreen } = require('./support/phone');
 
 const viewer = page => page.locator('[data-test="model-viewer"]');
 const notice = page => page.locator('.v-snackbar');
-const dialog = page => page.locator('.v-overlay--active .v-card');
+const dialog = (page, name) => page.locator(`[data-test="dialog-${name}"]`);
 
 async function expectDrawn(page) {
   await expect(viewer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30000 });
@@ -158,48 +158,75 @@ test.describe('on a computer', () => {
     }
   });
 
-  test('files can be uploaded, made the preview, previewed as G-code and deleted, and the printer fit shows', async ({ page }) => {
-    const id = await createModel(page, { name: 'E2E Next Model Files', files: ['cube.stl', 'cube-info.3mf'], variant: 'next-files' });
+  test('a 3MF shows its project info, and each 3D file shows which printers it fits on', async ({ page }) => {
+    const id = await createModel(page, { name: 'E2E Next Model Fit', files: ['cube.stl', 'cube-info.3mf'], variant: 'next-fit' });
     const before = (await api(page, 'GET', '/api/me/printers')).body.printers;
     try {
-      await api(page, 'PUT', '/api/me/printers', { printers: [...before, { id: 'e2e-next-fit', name: 'E2E Fit Printer', url: 'http://127.0.0.1:9', bed_width: 220, bed_depth: 220, bed_height: 250 }] });
+      // A printer with a bed size and no Moonraker address, so nothing connects to it.
+      await api(page, 'PUT', '/api/me/printers', { printers: [...before, { id: 'e2e-next-fit', name: 'E2E Fit Printer', url: '', bed_width: 220, bed_depth: 220, bed_height: 250 }] });
       await page.goto(`/next/#/models/${id}`);
       await expectDrawn(page);
-
-      // The 3MF's own details and pictures.
       await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Info Cube');
       await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Maker');
       await expect(page.locator('[data-test="threemf-panel"] img')).toHaveCount(1);
-      // Each 3D file is measured and checked against the printer.
       await expect(page.locator('[data-test="bed-check-panel"]')).toContainText('Fits on E2E Fit Printer', { timeout: 30000 });
+      // The fit is saved, so the Models page's "Fits on" filter finds the model too.
+      await expect.poll(async () => (await api(page, 'GET', `/api/models/${id}`)).body.files.filter(f => f.size).length, { timeout: 20000 }).toBe(2);
+      expectNoBrowserErrors(page);
+    } finally {
+      await api(page, 'PUT', '/api/me/printers', { printers: before });
+      await api(page, 'DELETE', `/api/models/${id}`);
+    }
+  });
 
-      // Upload a G-code file, see its details and its layers.
-      await page.locator('[data-test="upload-files"]').click();
-      await page.locator('[data-test="upload-input"]').setInputFiles(gcodeFile('e2e-next-square.gcode'));
-      await expect(notice(page)).toContainText('1 file uploaded');
+  test('a G-code file can be uploaded, previewed layer by layer and deleted, and a 3D file made the preview', async ({ page }) => {
+    test.setTimeout(120000);
+    const id = await createModel(page, { name: 'E2E Next Model Files', files: ['cube.stl', 'cube.3mf'], variant: 'next-files' });
+    const before = (await api(page, 'GET', '/api/me/printers')).body.printers;
+    try {
+      // A printer with a Moonraker address, so the G-code file can be sent to it. Only the
+      // new pages are opened while it is saved: today's pages would try to connect to it.
+      await api(page, 'PUT', '/api/me/printers', { printers: [...before, { id: 'e2e-next-send', name: 'E2E Send Printer', url: 'http://127.0.0.1:9' }] });
+      await page.goto(`/next/#/models/${id}`);
+      await expectDrawn(page);
+
+      await test.step('upload a G-code file', async () => {
+        await page.locator('[data-test="upload-files"]').click();
+        await page.locator('[data-test="upload-input"]').setInputFiles(gcodeFile('e2e-next-square.gcode'));
+        await expect(notice(page)).toContainText('1 file uploaded');
+      });
       const gcode = (await api(page, 'GET', `/api/models/${id}`)).body.files.find(f => f.file_type === 'gcode');
-      await expect(page.locator(`[data-test="gcode-file-${gcode.id}"]`)).toContainText('e2e-next-square.gcode');
-      await page.locator(`[data-test="gcode-preview-${gcode.id}"]`).click();
-      await expect(page.locator('[data-test="gcode-viewer"]')).toHaveAttribute('data-state', 'ready', { timeout: 20000 });
-      expect(Number(await page.locator('[data-test="gcode-viewer"]').getAttribute('data-layers'))).toBeGreaterThan(1);
-      await expect(page.locator('[data-test="gcode-layer"]')).toContainText('Layer');
-      // The printer has a Moonraker address, so the file can be sent to it.
-      await page.locator(`[data-test="gcode-send-${gcode.id}"]`).click();
-      await expect(dialog(page)).toContainText('Send to Printer');
-      await expect(dialog(page)).toContainText('E2E Fit Printer');
-      await page.keyboard.press('Escape');
+      expect(gcode, 'the G-code file is in the model').toBeTruthy();
 
-      // Make the STL the 3D preview.
-      const stl = (await api(page, 'GET', `/api/models/${id}`)).body.files.find(f => f.file_type === 'stl');
-      await page.locator(`[data-test="model-file-preview-${stl.id}"]`).click();
-      await expect(page.locator(`[data-test="model-file-${stl.id}"]`)).toContainText('3D preview');
-      await expect(page.locator(`[data-test="model-file-slicer-${stl.id}"]`)).toBeVisible();
+      await test.step('see its details and preview it layer by layer', async () => {
+        await expect(page.locator(`[data-test="gcode-file-${gcode.id}"]`)).toContainText('e2e-next-square.gcode');
+        await page.locator(`[data-test="gcode-preview-${gcode.id}"]`).click();
+        await expect(page.locator('[data-test="gcode-viewer"]')).toHaveAttribute('data-state', 'ready', { timeout: 20000 });
+        expect(Number(await page.locator('[data-test="gcode-viewer"]').getAttribute('data-layers'))).toBeGreaterThan(1);
+        await expect(page.locator('[data-test="gcode-layer"]')).toContainText('Layer 3 / 3');
+      });
 
-      // Delete the G-code file.
-      await page.locator(`[data-test="model-file-delete-${gcode.id}"]`).click();
-      await page.locator('[data-test="delete-confirm"]').click();
-      await expect(notice(page)).toContainText('File deleted');
-      await expect(page.locator(`[data-test="model-file-${gcode.id}"]`)).toHaveCount(0);
+      await test.step('open Send to printer', async () => {
+        await page.locator(`[data-test="gcode-send-${gcode.id}"]`).click();
+        await expect(dialog(page, 'send-to-printer')).toContainText('E2E Send Printer');
+        await expect(dialog(page, 'send-to-printer')).toContainText('e2e-next-square.gcode');
+        await dialog(page, 'send-to-printer').getByRole('button', { name: 'Cancel' }).click();
+        await expect(dialog(page, 'send-to-printer')).toHaveCount(0);
+      });
+
+      await test.step('make the STL the 3D preview', async () => {
+        const stl = (await api(page, 'GET', `/api/models/${id}`)).body.files.find(f => f.file_type === 'stl');
+        await page.locator(`[data-test="model-file-preview-${stl.id}"]`).click();
+        await expect(page.locator(`[data-test="model-file-${stl.id}"]`)).toContainText('3D preview');
+        await expect(page.locator(`[data-test="model-file-slicer-${stl.id}"]`)).toBeVisible();
+      });
+
+      await test.step('delete the G-code file', async () => {
+        await page.locator(`[data-test="model-file-delete-${gcode.id}"]`).click();
+        await page.locator('[data-test="delete-confirm"]').click();
+        await expect(notice(page)).toContainText('File deleted');
+        await expect(page.locator(`[data-test="model-file-${gcode.id}"]`)).toHaveCount(0);
+      });
       expectNoBrowserErrors(page);
     } finally {
       await api(page, 'PUT', '/api/me/printers', { printers: before });
@@ -211,7 +238,7 @@ test.describe('on a computer', () => {
     const id = await createModel(page, { name: 'E2E Next Model Delete', files: ['cube.stl'], variant: 'next-delete' });
     await page.goto(`/next/#/models/${id}`);
     await page.locator('[data-test="model-action-delete"]').click();
-    await expect(dialog(page)).toContainText('E2E Next Model Delete');
+    await expect(dialog(page, 'delete-model')).toContainText('E2E Next Model Delete');
     await page.locator('[data-test="delete-confirm"]').click();
     await expect(page).toHaveURL(/#\/models$/);
     expect((await api(page, 'GET', `/api/models/${id}`)).status).toBe(404);

@@ -19,13 +19,14 @@ const today = () => {
 watch(() => props.modelValue, async open => {
   if (!open) return;
   error.value = '';
+  f.value = { material_id: null, printed_at: today(), successful: true, notes: '' };
   const list = await api('/api/materials').catch(() => []);
   materials.value = (list || []).map(m => ({ title: `${m.name}${m.is_preset ? '' : ' (custom)'}`, value: m.id, name: m.name }));
   // Settings > Materials keeps the material picked first.
   let preferred = 'PLA';
   try { preferred = localStorage.getItem('gv_default_material') || 'PLA'; } catch (e) { /* stays PLA */ }
-  const first = materials.value.find(m => String(m.value) === preferred || m.name === preferred) || materials.value[0];
-  f.value = { material_id: first ? first.value : null, printed_at: today(), successful: true, notes: '' };
+  const first = materials.value.find(m => String(m.value) === preferred || m.name.toLowerCase() === preferred.toLowerCase()) || materials.value[0];
+  if (f.value.material_id == null && first) f.value.material_id = first.value;
 });
 
 async function save() {
