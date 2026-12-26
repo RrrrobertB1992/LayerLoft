@@ -159,6 +159,8 @@ test.describe('on a computer', () => {
   });
 
   test('a 3MF shows its project info, and each 3D file shows which printers it fits on', async ({ page }) => {
+    test.setTimeout(120000);
+    page.setDefaultTimeout(20000);
     const id = await createModel(page, { name: 'E2E Next Model Fit', files: ['cube.stl', 'cube-info.3mf'], variant: 'next-fit' });
     const before = (await api(page, 'GET', '/api/me/printers')).body.printers;
     try {
@@ -181,6 +183,8 @@ test.describe('on a computer', () => {
 
   test('a G-code file can be uploaded, previewed layer by layer and deleted, and a 3D file made the preview', async ({ page }) => {
     test.setTimeout(120000);
+    // A step that fails fails soon, so the printer saved for it is always taken off again.
+    page.setDefaultTimeout(20000);
     const id = await createModel(page, { name: 'E2E Next Model Files', files: ['cube.stl', 'cube.3mf'], variant: 'next-files' });
     const before = (await api(page, 'GET', '/api/me/printers')).body.printers;
     try {
@@ -214,11 +218,12 @@ test.describe('on a computer', () => {
         await expect(dialog(page, 'send-to-printer')).toHaveCount(0);
       });
 
-      await test.step('make the STL the 3D preview', async () => {
-        const stl = (await api(page, 'GET', `/api/models/${id}`)).body.files.find(f => f.file_type === 'stl');
-        await page.locator(`[data-test="model-file-preview-${stl.id}"]`).click();
-        await expect(page.locator(`[data-test="model-file-${stl.id}"]`)).toContainText('3D preview');
-        await expect(page.locator(`[data-test="model-file-slicer-${stl.id}"]`)).toBeVisible();
+      await test.step('make the other 3D file the 3D preview', async () => {
+        const other = (await api(page, 'GET', `/api/models/${id}`)).body.files.find(f => ['stl', '3mf'].includes(f.file_type) && !f.is_preview);
+        await page.locator(`[data-test="model-file-preview-${other.id}"]`).click();
+        await expect(page.locator(`[data-test="model-file-${other.id}"]`)).toContainText('3D preview');
+        await expect(page.locator(`[data-test="model-file-slicer-${other.id}"]`)).toBeVisible();
+        expect((await api(page, 'GET', `/api/models/${id}`)).body.preview_file_id).toBe(other.id);
       });
 
       await test.step('delete the G-code file', async () => {
