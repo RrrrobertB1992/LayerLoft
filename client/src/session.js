@@ -1,25 +1,50 @@
-// Who is logged in, and the categories and collections the sidebar lists. Loaded
-// once when LayerLoft opens; pages can call loadSession() again after a change.
+// Who is logged in, their look, and the categories and collections the sidebar lists.
+// Loaded once when LayerLoft opens; pages can call loadSession() again after a change.
 import { reactive } from 'vue';
 import { api } from './api.js';
+import { applyLook } from './look.js';
 
 export const session = reactive({
   loaded: false,
   user: null,
+  look: {},
   categories: [],
   collections: []
 });
 
-export async function loadSession() {
-  const [user, categories] = await Promise.all([
-    api('/api/auth/me').catch(() => null),
-    api('/api/categories').catch(() => [])
-  ]);
-  session.user = user;
-  session.categories = Array.isArray(categories) ? categories : [];
-  // Collections need a login.
-  session.collections = user
-    ? await api('/api/projects').then(list => (Array.isArray(list) ? list : [])).catch(() => [])
-    : [];
-  session.loaded = true;
+let loading = null;
+
+export function loadSession() {
+  loading = (async () => {
+    const [user, categories, look] = await Promise.all([
+      api('/api/auth/me').catch(() => null),
+      api('/api/categories').catch(() => []),
+      api('/api/me/look').catch(() => null)
+    ]);
+    session.user = user;
+    session.categories = Array.isArray(categories) ? categories : [];
+    if (look && look.look) {
+      session.look = look.look;
+      applyLook(look.look);
+    }
+    // Collections need a login.
+    session.collections = user
+      ? await api('/api/projects').then(list => (Array.isArray(list) ? list : [])).catch(() => [])
+      : [];
+    session.loaded = true;
+  })();
+  return loading;
+}
+
+/** Waits for the session that is loading, or loads it. */
+export function sessionReady() {
+  return loading || loadSession();
+}
+
+/** Whether the person logged in may do this (a permission key from server/utils/roles.js). */
+export function can(permission) {
+  const user = session.user;
+  if (!user) return false;
+  if (user.role === 'owner') return true;
+  return Array.isArray(user.permissions) && user.permissions.includes(permission);
 }

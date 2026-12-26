@@ -305,7 +305,8 @@ async function runClientChecks() {
   await check('Every page is its own file, loaded only when it is opened', () => {
     const router = fs.readFileSync(path.join(clientDir, 'src', 'router.js'), 'utf8');
     assert(!/^\s*import\s[^;]*['"]\.\/pages\//m.test(router), 'router.js imports a page directly; use component: () => import(\'./pages/Name.vue\') so one page can\'t break the others');
-    const pages = fs.readdirSync(path.join(clientDir, 'src', 'pages')).filter(f => f.endsWith('.vue'));
+    // Pages in folders too, like pages/settings/LookSettings.vue.
+    const pages = fs.readdirSync(path.join(clientDir, 'src', 'pages'), { recursive: true }).map(f => String(f).split(path.sep).join('/')).filter(f => f.endsWith('.vue'));
     for (const page of pages) {
       assert(router.includes(`import('./pages/${page}')`), `${page} is in client/src/pages but router.js doesn't load it with import('./pages/${page}')`);
     }

@@ -3,6 +3,8 @@
 // LayerLoft keeps working (components/PageBoundary.vue).
 import { createRouter, createWebHashHistory } from 'vue-router';
 import { ref } from 'vue';
+import { session, sessionReady } from './session.js';
+import { startPath } from './look.js';
 
 /** The last page that couldn't be loaded, for PageBoundary to show. Cleared on the next page change. */
 export const pageLoadError = ref(null);
@@ -10,12 +12,18 @@ export const pageLoadError = ref(null);
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: '/dashboard' },
+    // The page that opens first is part of each person's look (#67).
+    { path: '/', name: 'start', component: () => import('./pages/StartPage.vue'), beforeEnter: async () => { await sessionReady(); return startPath(session.look); } },
     { path: '/dashboard', name: 'dashboard', component: () => import('./pages/DashboardPage.vue'), meta: { title: 'Dashboard' } },
     { path: '/models', name: 'models', component: () => import('./pages/ModelsPage.vue'), meta: { title: 'Models' } },
     { path: '/collections', name: 'collections', component: () => import('./pages/CollectionsPage.vue'), meta: { title: 'Collections' } },
     { path: '/collections/:id', name: 'collection', component: () => import('./pages/CollectionPage.vue'), meta: { title: 'Collection' } },
     { path: '/settings', name: 'settings', component: () => import('./pages/SettingsPage.vue'), meta: { title: 'Settings' } },
+    // Each part of Settings is a page of its own (#67).
+    { path: '/settings/look', name: 'settings-look', component: () => import('./pages/settings/LookSettings.vue'), meta: { title: 'Look' } },
+    { path: '/settings/printers', name: 'settings-printers', component: () => import('./pages/settings/PrinterSettings.vue'), meta: { title: 'My printers' } },
+    { path: '/settings/ai', name: 'settings-ai', component: () => import('./pages/settings/AiSettings.vue'), meta: { title: 'My AI providers' } },
+    { path: '/settings/model-sites', name: 'settings-model-sites', component: () => import('./pages/settings/ModelSiteSettings.vue'), meta: { title: 'My model site token' } },
     { path: '/:rest(.*)*', name: 'not-found', component: () => import('./pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }
   ]
 });
