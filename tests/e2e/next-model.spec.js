@@ -189,10 +189,13 @@ test.describe('on a computer', () => {
     test.setTimeout(120000);
     page.setDefaultTimeout(20000);
     const id = await createModel(page, { name: 'E2E Next Model Fit', files: ['cube.stl', 'cube-info.3mf'], variant: 'next-fit' });
-    const before = (await api(page, 'GET', '/api/me/printers')).body.printers;
     try {
-      // A printer with a bed size and no Moonraker address, so nothing connects to it.
-      await api(page, 'PUT', '/api/me/printers', { printers: [...before, { id: 'e2e-next-fit', name: 'E2E Fit Printer', url: '', bed_width: 220, bed_depth: 220, bed_height: 250 }] });
+      // A printer with a bed size, added to what this page is told and saved nowhere, so
+      // the tests that run beside this one never see it.
+      await page.route('**/api/printers', async route => {
+        const list = await (await route.fetch()).json();
+        await route.fulfill({ json: [...(Array.isArray(list) ? list : []), { id: 'e2e-next-fit', name: 'E2E Fit Printer', bed_width: 220, bed_depth: 220, bed_height: 250 }] });
+      });
       await page.goto(`/next/#/models/${id}`);
       await expectDrawn(page);
       await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Info Cube');
@@ -203,7 +206,6 @@ test.describe('on a computer', () => {
       await expect.poll(async () => (await api(page, 'GET', `/api/models/${id}`)).body.files.filter(f => f.size).length, { timeout: 20000 }).toBe(2);
       expectNoBrowserErrors(page);
     } finally {
-      await api(page, 'PUT', '/api/me/printers', { printers: before });
       await api(page, 'DELETE', `/api/models/${id}`);
     }
   });
@@ -231,11 +233,15 @@ test.describe('on a computer', () => {
     // A step that fails fails soon, so the printer saved for it is always taken off again.
     page.setDefaultTimeout(20000);
     const id = await createModel(page, { name: 'E2E Next Model Files', files: ['cube.stl', 'cube.3mf'], variant: 'next-files' });
-    const before = (await api(page, 'GET', '/api/me/printers')).body.printers;
     try {
-      // A printer with a Moonraker address, so the G-code file can be sent to it. Only the
-      // new pages are opened while it is saved: today's pages would try to connect to it.
-      await api(page, 'PUT', '/api/me/printers', { printers: [...before, { id: 'e2e-next-send', name: 'E2E Send Printer', url: 'http://127.0.0.1:9' }] });
+      // A printer with a Moonraker address, so the G-code file can be sent to it. It is
+      // added to what this page is told and saved nowhere: a saved one would reach the
+      // tests that run beside this one, and today's pages there would connect to it.
+      await page.route('**/api/me/printers', async route => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const body = await (await route.fetch()).json();
+        await route.fulfill({ json: { ...body, printers: [...(body.printers || []), { id: 'e2e-next-send', name: 'E2E Send Printer', url: 'http://127.0.0.1:9' }] } });
+      });
       await page.goto(`/next/#/models/${id}`);
       await expectDrawn(page);
 
@@ -282,7 +288,6 @@ test.describe('on a computer', () => {
       });
       expectNoBrowserErrors(page);
     } finally {
-      await api(page, 'PUT', '/api/me/printers', { printers: before });
       await api(page, 'DELETE', `/api/models/${id}`);
     }
   });
