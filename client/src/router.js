@@ -16,6 +16,7 @@ const router = createRouter({
     { path: '/', name: 'start', component: () => import('./pages/StartPage.vue'), beforeEnter: async () => { await sessionReady(); return startPath(session.look); } },
     { path: '/dashboard', name: 'dashboard', component: () => import('./pages/DashboardPage.vue'), meta: { title: 'Dashboard' } },
     { path: '/models', name: 'models', component: () => import('./pages/ModelsPage.vue'), meta: { title: 'Models' } },
+    { path: '/models/:id(\\d+)', name: 'model', component: () => import('./pages/ModelPage.vue'), meta: { title: 'Model' } },
     { path: '/collections', name: 'collections', component: () => import('./pages/CollectionsPage.vue'), meta: { title: 'Collections' } },
     { path: '/collections/:id', name: 'collection', component: () => import('./pages/CollectionPage.vue'), meta: { title: 'Collection' } },
     { path: '/settings', name: 'settings', component: () => import('./pages/SettingsPage.vue'), meta: { title: 'Settings' } },

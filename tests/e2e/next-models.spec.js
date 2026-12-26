@@ -37,7 +37,7 @@ test.describe('on a computer', () => {
       await expect(grid.locator(`[data-test="model-card-${made.beta.id}"]`)).toBeVisible();
       await expect(page.locator('[data-test="models-count"]')).toHaveText('2 models');
       await expect(grid.locator(`[data-test="model-card-${made.alpha.id}"]`)).toContainText('E2E Grid Category');
-      await expect(grid.locator(`[data-test="model-card-${made.alpha.id}"]`)).toHaveAttribute('href', `/#/models/${made.alpha.id}`);
+      await expect(grid.locator(`[data-test="model-card-${made.alpha.id}"]`)).toHaveAttribute('href', `#/models/${made.alpha.id}`);
 
       // Ordered by name, Alpha comes first.
       await pick(page, page.locator('[data-test="models-sort"]'), 'Name');
