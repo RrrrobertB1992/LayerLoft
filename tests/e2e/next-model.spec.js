@@ -18,7 +18,7 @@ test.describe('on a computer', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test('a model page shows the model in 3D, its details and its files, and another file can be shown', async ({ page }) => {
-    const id = await createModel(page, { name: 'E2E Next Model Page', files: ['cube.stl', 'cube.glb'], newTags: ['e2e-next-tag'] });
+    const id = await createModel(page, { name: 'E2E Next Model Page', files: ['cube.stl', 'cube.glb'], variant: 'next-page', newTags: ['e2e-next-tag'] });
     try {
       // From the Models page, a card opens the new model page.
       await page.goto('/next/#/models?search=E2E%20Next%20Model%20Page');
@@ -31,8 +31,8 @@ test.describe('on a computer', () => {
 
       const files = page.locator('[data-test="model-files"] .v-list-item');
       await expect(files).toHaveCount(2);
-      const glb = files.filter({ hasText: 'cube.glb' });
-      await expect(glb.getByRole('link', { name: 'Download cube.glb' })).toHaveAttribute('href', /\/api\/files\/\d+\/download$/);
+      const glb = files.filter({ hasText: 'cube-next-page.glb' });
+      await expect(glb.getByRole('link', { name: 'Download cube-next-page.glb' })).toHaveAttribute('href', /\/api\/files\/\d+\/download$/);
       await glb.getByRole('button', { name: 'Show' }).click();
       await expectDrawn(page);
       await page.locator('[data-test="viewer-fit"]').click();
@@ -53,7 +53,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
 
   test('the model page fits the screen, with the viewer on top', async ({ page }) => {
-    const id = await createModel(page, { name: 'E2E Next Phone Model', files: ['cube.stl'] });
+    const id = await createModel(page, { name: 'E2E Next Phone Model', files: ['cube.stl'], variant: 'next-phone' });
     try {
       await page.goto(`/next/#/models/${id}`);
       await expectDrawn(page);
