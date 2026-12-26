@@ -42,6 +42,7 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@fontsource/roboto": "^6.0.0",
     "@mdi/js": "^7.4.47",
     "@vitejs/plugin-vue": "^6.1.2",
     "adm-zip": "^0.6.1",

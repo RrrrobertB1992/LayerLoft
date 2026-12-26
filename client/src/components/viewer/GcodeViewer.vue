@@ -125,6 +125,7 @@ onBeforeUnmount(() => {
   <div class="gcode" data-test="gcode-viewer" :data-state="state" :data-layers="layerCount">
     <div class="gcode__stage">
       <div ref="host" class="gcode__canvas" />
+      <span class="gcode__chip">{{ props.file.original_name || props.file.filename }}</span>
       <div v-if="state === 'loading'" class="gcode__overlay"><v-progress-circular indeterminate color="primary" aria-label="Loading the G-code preview" /></div>
       <div v-else-if="state === 'error'" class="gcode__overlay gcode__overlay--error" data-test="viewer-error">{{ message }}</div>
       <v-btn v-if="state === 'ready'" icon size="small" variant="tonal" class="gcode__fit" aria-label="Fit the print in view" @click="fit()"><v-icon :icon="mdiFitToScreenOutline" /></v-btn>
@@ -134,7 +135,6 @@ onBeforeUnmount(() => {
       <v-slider v-model="layer" :min="1" :max="Math.max(1, layerCount)" :step="1" hide-details color="primary" class="gcode__slider" aria-label="Layer" data-test="gcode-slider" />
       <span class="gcode__z">{{ zText }}</span>
     </div>
-    <div class="gcode__footer"><v-chip size="x-small" label>G-CODE</v-chip>{{ props.file.original_name || props.file.filename }}</div>
   </div>
 </template>
 
@@ -146,7 +146,20 @@ onBeforeUnmount(() => {
   height: 100%;
   border-radius: var(--ll-radius-lg);
   overflow: hidden;
-  background: rgb(var(--v-theme-surface-variant));
+  background: rgb(var(--v-theme-media));
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), 0 1px 10px rgba(0, 0, 0, 0.3);
+}
+.gcode__chip {
+  position: absolute;
+  top: var(--ll-space-3);
+  left: var(--ll-space-3);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: var(--ll-text-xs);
+  font-weight: 600;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.55);
+  overflow-wrap: anywhere;
 }
 .gcode__stage {
   position: relative;
@@ -181,6 +194,7 @@ onBeforeUnmount(() => {
   bottom: var(--ll-space-2);
 }
 .gcode__bar {
+  color: #e5e7eb;
   display: flex;
   align-items: center;
   gap: var(--ll-space-3);
@@ -193,19 +207,9 @@ onBeforeUnmount(() => {
 .gcode__slider {
   flex: 1;
 }
-.gcode__z,
-.gcode__footer {
+.gcode__z {
   font-size: var(--ll-text-xs);
-  color: rgb(var(--v-theme-on-surface-variant));
+  color: #cbd5e1;
   white-space: nowrap;
-}
-.gcode__footer {
-  display: flex;
-  align-items: center;
-  gap: var(--ll-space-1);
-  padding: var(--ll-space-2) var(--ll-space-3);
-  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 </style>

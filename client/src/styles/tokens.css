@@ -28,6 +28,13 @@
   --ll-touch-target: 44px;
 }
 
+/* The mockup's main buttons: capital letters, spaced out (Add to collection, Send to printer). */
+.ll-caps {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 500;
+}
+
 /* LayerLoft's own copy of Inter (public/fonts), the default themes' font. */
 @font-face {
   font-family: 'Inter';

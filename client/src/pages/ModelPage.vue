@@ -11,14 +11,14 @@ import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useDisplay } from 'vuetify';
 import {
-  mdiPackageDown, mdiShareVariantOutline, mdiFolderMultipleOutline, mdiSourceBranchPlus, mdiPencilOutline,
-  mdiAccountSwitchOutline, mdiDeleteOutline, mdiDotsVertical, mdiCubeOutline, mdiPrinter3dNozzle, mdiOpenInNew,
-  mdiTagOutline, mdiTextBoxOutline, mdiLightbulbOutline, mdiAlertCircleOutline, mdiChevronRight
+  mdiShareVariantOutline, mdiFolderMultipleOutline, mdiSourceBranchPlus, mdiPencilOutline, mdiPrinter3d,
+  mdiAccountSwitchOutline, mdiDeleteOutline, mdiDotsVertical, mdiCubeOutline, mdiOpenInNew, mdiAlertCircleOutline, mdiDownload
 } from '@mdi/js';
 import { api } from '../api.js';
 import { can, canDeleteModel, canEditModel, session, sessionReady } from '../session.js';
 import { renderMarkdown, safeUrl } from '../markdown.js';
-import { dateText } from '../format.js';
+import { dateText, sizeText, countOf } from '../format.js';
+import { BedCheck } from '../bedCheck.js';
 import { canView } from '../viewer/fileTypes.js';
 import CategoryDot from '../components/CategoryDot.vue';
 import ModelViewer from '../components/viewer/ModelViewer.vue';
@@ -54,6 +54,8 @@ const printers = ref([]); // your own printers that can be sent files
 const open = ref({}); // which window is open
 const deleting = ref({ kind: 'model', id: null, name: '' });
 const sending = ref(null);
+const tab = ref('details');
+const beds = ref([]); // your printers' beds, for the size line in the viewer
 
 async function load({ quiet = false } = {}) {
   if (!quiet) { loading.value = true; model.value = null; }
@@ -79,10 +81,11 @@ async function load({ quiet = false } = {}) {
 }
 watch(() => route.params.id, () => load(), { immediate: true });
 
-// Your own printers with a Moonraker address, for Send to printer.
+// Your own printers with a Moonraker address, for Send to printer, and their beds.
 sessionReady().then(() => {
   if (!session.user) return;
   api('/api/me/printers').then(r => { printers.value = ((r && r.printers) || []).filter(p => p && p.url); }).catch(() => {});
+  api('/api/printers').then(r => { beds.value = (Array.isArray(r) ? r : []).filter(p => BedCheck.bedOf(p)); }).catch(() => {});
 });
 
 const files = computed(() => (model.value ? model.value.files || [] : []));
@@ -92,7 +95,6 @@ const threeMfs = computed(() => files.value.filter(f => f.file_type === '3mf'));
 const shownGcode = computed(() => gcodes.value.find(f => f.id === shown.value) || null);
 const editable = computed(() => canEditModel(model.value));
 const deletable = computed(() => canDeleteModel(model.value));
-const printed = computed(() => Boolean(model.value && (model.value.has_printed || (model.value.prints || []).length)));
 const picture = computed(() => {
   const t = model.value && model.value.thumbnail_url;
   return typeof t === 'string' && t.startsWith('/') && !t.startsWith('//') ? t : null;
@@ -104,39 +106,89 @@ const customFields = computed(() => {
   return Object.entries(meta && typeof meta === 'object' ? meta : {}).filter(([k]) => k);
 });
 const credits = computed(() => (model.value ? [['creator', 'Creator', model.value.creator], ['license', 'License', model.value.license]].filter(c => c[2]) : []));
+const hasAbout = computed(() => Boolean(model.value && (model.value.description || (model.value.tags || []).length || sourceUrl.value || credits.value.length || customFields.value.length || (model.value.projects || []).length)));
 const creditSearch = (key, value) => ({ path: '/models', query: { search: `${key}:"${String(value).replace(/"/g, '')}"` } });
-const hasLinks = computed(() => Boolean(model.value && ((model.value.tags || []).length || sourceUrl.value || credits.value.length || customFields.value.length)));
 
-const actions = computed(() => {
+const metaOf = f => {
+  if (f && f.metadata && typeof f.metadata === 'object') return f.metadata;
+  try { return JSON.parse((f && f.metadata) || '{}') || {}; } catch (e) { return {}; }
+};
+const shownFile = computed(() => files.value.find(f => f.id === shown.value) || null);
+
+/** Where the model came from: "From Thingiverse", from its source address. */
+const origin = computed(() => {
+  const url = sourceUrl.value;
+  if (!/^https?:/i.test(url)) return '';
+  let host = '';
+  try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; }
+  const known = { 'thingiverse.com': 'Thingiverse', 'printables.com': 'Printables', 'makerworld.com': 'MakerWorld', 'thangs.com': 'Thangs', 'cults3d.com': 'Cults', 'myminifactory.com': 'MyMiniFactory' };
+  return `From ${known[host] || host}`;
+});
+
+/** The facts box: size, material, print time, filament, prints and owner. */
+const facts = computed(() => {
   const m = model.value;
   if (!m) return [];
   const list = [];
-  if (session.user && files.value.length) list.push({ id: 'download', label: 'Download all', icon: mdiPackageDown, href: `/api/models/${Number(m.id)}/download` });
+  const sized = (shownFile.value && BedCheck.cleanSize(shownFile.value.size)) ? shownFile.value : files.value.find(f => BedCheck.cleanSize(f.size));
+  if (sized) list.push({ label: 'Size', value: BedCheck.sizeText(BedCheck.cleanSize(sized.size)), test: 'fact-size' });
+  const g = gcodes.value.map(metaOf).find(x => x.filamentType || x.printTime || x.weight) || {};
+  const prints = m.prints || [];
+  const material = g.filamentType || (prints[0] && prints[0].material_name);
+  if (material) list.push({ label: 'Material', value: String(material) });
+  if (g.printTime) list.push({ label: 'Print time', value: String(g.printTime) });
+  if (g.weight) list.push({ label: 'Filament', value: `${g.weight} g` });
+  list.push({ label: 'Printed', value: prints.length ? `${prints.length === 1 ? 'Once' : `${prints.length} times`}, last ${dateText(prints[0].printed_at)}` : (m.has_printed ? 'Yes' : 'Never printed'), test: 'model-printed' });
+  if (m.uploader_name) list.push({ label: 'Owner', value: m.uploader_name });
+  list.push({ label: 'Files', value: countOf(files.value.length, 'file') });
+  return list;
+});
+
+/** "fits both your printers", for the size in the viewer. */
+const fitText = computed(() => {
+  const f = shownFile.value;
+  const size = f && BedCheck.cleanSize(f.size);
+  if (!size || !beds.value.length) return '';
+  const fits = beds.value.filter(p => ['fits', 'batches'].includes(BedCheck.fileFit(size, p).status));
+  if (!fits.length) return beds.value.length === 1 ? `doesn't fit ${beds.value[0].name}` : "doesn't fit your printers";
+  if (fits.length === beds.value.length) return beds.value.length === 1 ? `fits ${fits[0].name}` : beds.value.length === 2 ? 'fits both your printers' : 'fits all your printers';
+  return `fits ${fits.map(p => p.name).join(' and ')}`;
+});
+
+/** The tiles under the viewer: each 3D and G-code file, and all 3D files on the plate together. */
+const tiles = computed(() => {
+  const list = viewable.value.map(f => ({ id: f.id, name: f.original_name || f.filename, info: `${String(f.file_type || '').toUpperCase()} · ${sizeText(f.file_size)}` }));
+  if (viewable.value.length > 1) list.push({ id: 'all', name: 'All on the plate', info: countOf(viewable.value.length, 'file') });
+  gcodes.value.forEach(f => list.push({ id: f.id, name: f.original_name || f.filename, info: `G-code · ${sizeText(f.file_size)}` }));
+  return list;
+});
+
+const canSend = computed(() => gcodes.value.length > 0 && printers.value.length > 0);
+const more = computed(() => {
+  const list = [];
   if (editable.value) {
+    if (phone.value) list.push({ id: 'collections', label: 'Add to collection', icon: mdiFolderMultipleOutline });
     list.push({ id: 'share', label: 'Share', icon: mdiShareVariantOutline });
-    list.push({ id: 'collections', label: 'Collections', icon: mdiFolderMultipleOutline });
     list.push({ id: 'version', label: 'New version', icon: mdiSourceBranchPlus });
-    list.push({ id: 'edit', label: 'Edit', icon: mdiPencilOutline });
     if (can('changeModelOwner')) list.push({ id: 'owner', label: 'Change owner', icon: mdiAccountSwitchOutline });
   }
+  if (phone.value && canSend.value) list.push({ id: 'send', label: 'Send to printer', icon: mdiPrinter3d });
   if (deletable.value) list.push({ id: 'delete', label: 'Delete', icon: mdiDeleteOutline, danger: true });
   return list;
 });
-// On a phone, Download all and Edit stay out and the rest go under More.
-const outside = computed(() => (phone.value ? actions.value.filter(a => a.id === 'download' || a.id === 'edit') : actions.value));
-const underMore = computed(() => (phone.value ? actions.value.filter(a => a.id !== 'download' && a.id !== 'edit') : []));
 
-function act(a) {
-  if (a.href) return;
-  if (a.id === 'delete') {
+function act(id) {
+  if (id === 'delete') {
     deleting.value = { kind: 'model', id: model.value.id, name: model.value.name };
     open.value.delete = true;
     return;
   }
-  open.value[a.id] = true;
+  if (id === 'send') { sending.value = shownGcode.value || gcodes.value[0] || null; open.value.send = true; return; }
+  open.value[id] = true;
 }
 
 function showFile(f) { shown.value = f.id; window.scrollTo({ top: 0, behavior: 'smooth' }); }
+function pickTile(t) { shown.value = t.id; }
 function deleteFile(f) { deleting.value = { kind: 'file', id: f.id, name: f.original_name || f.filename }; open.value.delete = true; }
 function afterDelete() { if (deleting.value.kind === 'model') router.push('/models'); else load({ quiet: true }); }
 function sendFile(f) { sending.value = f; open.value.send = true; }
@@ -158,16 +210,16 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
 
     <template v-if="model">
       <nav class="model__crumbs" aria-label="Where this model is">
-        <RouterLink to="/models">Library</RouterLink>
-        <v-icon :icon="mdiChevronRight" size="16" />
+        <RouterLink to="/models">Models</RouterLink>
         <template v-if="model.category_id">
+          <span aria-hidden="true">/</span>
           <RouterLink :to="{ path: '/models', query: { category: model.category_id } }">{{ model.category_name }}</RouterLink>
-          <v-icon :icon="mdiChevronRight" size="16" />
         </template>
+        <span aria-hidden="true">/</span>
         <span class="model__crumb-here">{{ model.name }}</span>
       </nav>
 
-      <v-alert v-if="!model.is_latest_version && model.latest_version" type="info" variant="tonal" :icon="mdiAlertCircleOutline" class="model__older" data-test="older-version">
+      <v-alert v-if="!model.is_latest_version && model.latest_version" type="info" variant="tonal" :icon="mdiAlertCircleOutline" data-test="older-version">
         <div class="model__older-row">
           <div><strong>You're looking at an older version of this model.</strong><br>A newer version is here: {{ model.latest_version.name }} ({{ dateText(model.latest_version.created_at) }}).</div>
           <v-btn color="primary" variant="flat" size="small" :to="`/models/${Number(model.latest_version.id)}`">Open the latest version</v-btn>
@@ -177,62 +229,89 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
       <header class="model__head">
         <div class="model__heading">
           <h1 class="model__title" data-test="model-title">{{ model.name }}</h1>
-          <div class="model__facts">
-            <v-chip v-if="model.category_name" size="small" variant="tonal" :to="{ path: '/models', query: { category: model.category_id } }" data-test="model-category"><CategoryDot :color="model.category_color || ''" class="model__dot" />{{ model.category_name }}</v-chip>
-            <v-chip v-for="p in model.projects || []" :key="p.id" size="small" variant="outlined" :prepend-icon="mdiFolderMultipleOutline" :to="`/collections/${Number(p.id)}`" :data-test="`model-collection-${p.id}`">{{ p.name }}</v-chip>
-            <v-chip size="small" :color="printed ? 'success' : undefined" variant="tonal" :prepend-icon="mdiPrinter3dNozzle" data-test="model-printed">{{ printed ? 'Printed' : 'Not printed' }}</v-chip>
+          <div class="model__sub">
+            <template v-if="origin"><span>{{ origin }}</span><span aria-hidden="true">·</span></template>
+            <span>Added {{ dateText(model.created_at) }}<template v-if="model.uploader_name"> by {{ model.uploader_name }}</template></span>
+            <template v-if="model.category_name">
+              <span aria-hidden="true">·</span>
+              <RouterLink :to="{ path: '/models', query: { category: model.category_id } }" class="model__category" data-test="model-category"><CategoryDot :color="model.category_color || ''" />{{ model.category_name }}</RouterLink>
+            </template>
           </div>
         </div>
-        <div v-if="actions.length" class="model__actions" data-test="model-actions">
-          <v-btn v-for="a in outside" :key="a.id" :variant="a.id === 'download' ? 'flat' : 'tonal'" :color="a.danger ? 'error' : a.id === 'download' ? 'primary' : undefined" :prepend-icon="a.icon" :href="a.href" class="model__action" :data-test="`model-action-${a.id}`" @click="act(a)">{{ a.label }}</v-btn>
-          <v-menu v-if="underMore.length">
+        <div class="model__actions" data-test="model-actions">
+          <v-menu v-if="more.length">
             <template #activator="{ props: menu }">
-              <v-btn v-bind="menu" variant="tonal" :prepend-icon="mdiDotsVertical" class="model__action" data-test="model-action-more">More</v-btn>
+              <v-btn v-bind="menu" icon variant="outlined" class="model__more" aria-label="More" data-test="model-action-more"><v-icon :icon="mdiDotsVertical" /></v-btn>
             </template>
             <v-list density="comfortable">
-              <v-list-item v-for="a in underMore" :key="a.id" :prepend-icon="a.icon" :title="a.label" :base-color="a.danger ? 'error' : undefined" :data-test="`model-action-${a.id}`" @click="act(a)" />
+              <v-list-item v-for="a in more" :key="a.id" :prepend-icon="a.icon" :title="a.label" :base-color="a.danger ? 'error' : undefined" :data-test="`model-action-${a.id}`" @click="act(a.id)" />
             </v-list>
           </v-menu>
+          <v-btn v-if="editable" variant="outlined" :prepend-icon="phone ? mdiPencilOutline : undefined" class="model__action ll-caps" data-test="model-action-edit" @click="act('edit')">Edit</v-btn>
+          <v-btn v-if="editable && !phone" variant="outlined" class="model__action ll-caps" data-test="model-action-collections" @click="act('collections')">Add to collection</v-btn>
+          <v-btn v-if="session.user && files.length" variant="outlined" :prepend-icon="phone ? mdiDownload : undefined" class="model__action ll-caps" :href="`/api/models/${Number(model.id)}/download`" title="Download every file as a .zip" data-test="model-action-download">Download</v-btn>
+          <v-btn v-if="canSend && !phone" color="primary" variant="flat" :prepend-icon="mdiPrinter3d" class="model__action ll-caps" data-test="model-action-send" @click="act('send')">Send to printer</v-btn>
         </div>
       </header>
 
       <div class="model__layout">
-        <div class="model__main">
-          <section class="model__view">
-            <GcodeViewer v-if="shownGcode" :key="`g${shownGcode.id}`" :file="shownGcode" :printer-model="(shownGcode.metadata && shownGcode.metadata.printerModel) || ''" />
-            <ModelViewer v-else-if="viewable.length && shown" v-model:shown="shown" :files="viewable" :model-id="model.id" :can-edit="editable" :auto-cover="!model.thumbnail_url && !model.thumbnail" @upright="onUpright" @cover-saved="onCover" />
+        <section class="model__main" aria-label="3D viewer">
+          <div class="model__view">
+            <GcodeViewer v-if="shownGcode" :key="`g${shownGcode.id}`" :file="shownGcode" :printer-model="metaOf(shownGcode).printerModel || ''" />
+            <ModelViewer v-else-if="viewable.length && shown" v-model:shown="shown" :files="viewable" :model-id="model.id" :can-edit="editable" :auto-cover="!model.thumbnail_url && !model.thumbnail" :fit-text="fitText" @upright="onUpright" @cover-saved="onCover" />
             <v-img v-else-if="picture" :src="picture" :alt="model.name" class="model__picture" />
             <div v-else class="model__none"><v-icon :icon="mdiCubeOutline" size="56" /><strong>No 3D preview yet</strong><span>Upload an STL, 3MF, STEP or OBJ file to this model to see it in 3D.</span></div>
-          </section>
-
-          <InfoPanel v-if="model.description" title="Description" :icon="mdiTextBoxOutline">
-            <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
-            <div class="markdown" data-test="model-description" v-html="renderMarkdown(model.description)" />
-          </InfoPanel>
-
-          <InfoPanel v-if="hasLinks" title="Tags and links" :icon="mdiTagOutline">
-            <div class="model__chips" data-test="model-tags">
-              <v-chip v-for="[key, label, value] in credits" :key="key" size="small" variant="tonal" :to="creditSearch(key, value)" :data-test="`model-${key}`">{{ label }}: {{ value }}</v-chip>
-              <v-chip v-for="[k, v] in customFields" :key="`f-${k}`" size="small" variant="tonal" data-test="model-custom-field">{{ k }}: {{ v }}</v-chip>
-              <v-chip v-for="t in model.tags || []" :key="t.id" size="small" variant="outlined" :to="{ path: '/models', query: { tag: t.id } }">{{ t.name }}</v-chip>
-              <v-chip v-if="sourceUrl" size="small" variant="tonal" color="primary" :href="sourceUrl" target="_blank" rel="noopener noreferrer" :append-icon="mdiOpenInNew" data-test="model-source">Source</v-chip>
-            </div>
-          </InfoPanel>
-
-          <AiPanel v-if="editable" :model-id="model.id" @changed="load({ quiet: true })" />
-        </div>
+          </div>
+          <div v-if="tiles.length > 1" class="model__strip" data-test="viewer-tiles">
+            <button v-for="t in tiles" :key="t.id" type="button" class="model__tile" :class="{ 'model__tile--on': t.id === shown }" :aria-pressed="t.id === shown" :data-test="`viewer-tile-${t.id}`" @click="pickTile(t)">
+              <span class="model__tile-name">{{ t.name }}</span><span class="model__tile-info">{{ t.info }}</span>
+            </button>
+          </div>
+        </section>
 
         <aside class="model__side">
-          <GcodePanel v-if="gcodes.length" :files="gcodes" :can-send="printers.length > 0" @preview="showFile" @send="sendFile" />
-          <ThreeMfPanel v-if="threeMfs.length" :files="threeMfs" />
-          <BedCheckPanel :files="files" :can-edit="editable" @measured="onMeasured" />
-          <PrintHistoryPanel :prints="model.prints || []" :can-edit="editable" @log="open.print = true" @changed="load({ quiet: true })" />
-          <FilesPanel :model="model" :can-edit="editable" :shown-id="shown" @show="showFile" @delete="deleteFile" @upload="open.upload = true" @changed="load({ quiet: true })" />
-          <VersionsPanel v-if="(model.versions || []).length" :versions="model.versions" />
-          <InfoPanel v-if="model.print_tips" title="Print tips" :icon="mdiLightbulbOutline">
-            <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
-            <div class="markdown" data-test="model-tips" v-html="renderMarkdown(model.print_tips)" />
-          </InfoPanel>
+          <v-tabs v-model="tab" color="primary" class="model__tabs" data-test="model-tabs">
+            <v-tab value="details" data-test="tab-details">Details</v-tab>
+            <v-tab value="files" data-test="tab-files">Files ({{ files.length }})</v-tab>
+            <v-tab value="prints" data-test="tab-prints">Print history ({{ (model.prints || []).length }})</v-tab>
+          </v-tabs>
+
+          <div v-if="tab === 'details'" class="model__panels">
+            <InfoPanel v-if="hasAbout" :title="model.description ? 'Description' : 'Tags and links'">
+              <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
+              <div v-if="model.description" class="markdown model__description" data-test="model-description" v-html="renderMarkdown(model.description)" />
+              <div class="model__chips" data-test="model-tags">
+                <v-chip v-for="t in model.tags || []" :key="t.id" size="small" variant="outlined" :to="{ path: '/models', query: { tag: t.id } }">{{ t.name }}</v-chip>
+                <v-chip v-for="[key, label, value] in credits" :key="key" size="small" variant="tonal" :to="creditSearch(key, value)" :data-test="`model-${key}`">{{ label }}: {{ value }}</v-chip>
+                <v-chip v-for="[k, v] in customFields" :key="`f-${k}`" size="small" variant="tonal" data-test="model-custom-field">{{ k }}: {{ v }}</v-chip>
+                <v-chip v-for="p in model.projects || []" :key="`c-${p.id}`" size="small" variant="tonal" :prepend-icon="mdiFolderMultipleOutline" :to="`/collections/${Number(p.id)}`" :data-test="`model-collection-${p.id}`">{{ p.name }}</v-chip>
+                <v-chip v-if="sourceUrl" size="small" variant="tonal" color="primary" :href="sourceUrl" target="_blank" rel="noopener noreferrer" :append-icon="mdiOpenInNew" data-test="model-source">Source</v-chip>
+              </div>
+            </InfoPanel>
+
+            <v-card elevation="2" class="model__facts" data-test="model-facts">
+              <div v-for="f in facts" :key="f.label" class="model__fact">
+                <span class="model__fact-label">{{ f.label }}</span>
+                <span class="model__fact-value" :data-test="f.test">{{ f.value }}</span>
+              </div>
+            </v-card>
+
+            <InfoPanel v-if="model.print_tips" title="Print tips">
+              <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
+              <div class="markdown" data-test="model-tips" v-html="renderMarkdown(model.print_tips)" />
+            </InfoPanel>
+            <AiPanel v-if="editable" :model-id="model.id" @changed="load({ quiet: true })" />
+            <GcodePanel v-if="gcodes.length" :files="gcodes" :can-send="printers.length > 0" @preview="showFile" @send="sendFile" />
+            <ThreeMfPanel v-if="threeMfs.length" :files="threeMfs" />
+            <BedCheckPanel :files="files" :can-edit="editable" @measured="onMeasured" />
+            <VersionsPanel v-if="(model.versions || []).length" :versions="model.versions" />
+          </div>
+          <div v-else-if="tab === 'files'" class="model__panels">
+            <FilesPanel :model="model" :can-edit="editable" :shown-id="shown" @show="showFile" @delete="deleteFile" @upload="open.upload = true" @changed="load({ quiet: true })" />
+          </div>
+          <div v-else class="model__panels">
+            <PrintHistoryPanel :prints="model.prints || []" :can-edit="editable" @log="open.print = true" @changed="load({ quiet: true })" />
+          </div>
         </aside>
       </div>
 
@@ -244,7 +323,7 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
       <ChangeOwnerDialog v-model="open.owner" :model="model" @saved="load({ quiet: true })" />
       <DeleteDialog v-model="open.delete" :kind="deleting.kind" :id="deleting.id" :name="deleting.name" @deleted="afterDelete" />
       <LogPrintDialog v-model="open.print" :model-id="model.id" @saved="load({ quiet: true })" />
-      <SendToPrinterDialog v-model="open.send" :file="sending" :printers="printers" />
+      <SendToPrinterDialog v-model="open.send" :file="sending" :files="gcodes" :printers="printers" />
     </template>
   </div>
 </template>
@@ -253,24 +332,25 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
 .model {
   max-width: var(--ll-page-max-width);
   margin: 0 auto;
-  padding: var(--ll-space-3) var(--ll-space-4) var(--ll-space-6);
+  padding: var(--ll-space-5) var(--ll-space-6) var(--ll-space-7);
   display: flex;
   flex-direction: column;
-  gap: var(--ll-space-3);
+  gap: 18px;
 }
 .model__crumbs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--ll-space-1);
-  font-size: var(--ll-text-sm);
+  gap: var(--ll-space-2);
+  font-size: 13px;
+  color: rgb(var(--v-theme-on-surface-variant));
 }
 .model__crumbs a {
   color: rgb(var(--v-theme-primary));
   text-decoration: none;
 }
 .model__crumb-here {
-  color: rgb(var(--v-theme-on-surface-variant));
+  color: rgb(var(--v-theme-on-surface));
   overflow-wrap: anywhere;
 }
 .model__older-row {
@@ -283,56 +363,74 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
 .model__head {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: flex-start;
-  gap: var(--ll-space-3);
+  gap: var(--ll-space-4);
 }
 .model__heading {
+  flex: 1 1 360px;
   min-width: 0;
-  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .model__title {
-  margin: 0 0 var(--ll-space-2);
-  font-size: var(--ll-text-xl);
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
-.model__facts,
-.model__chips,
-.model__actions {
+.model__sub {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ll-space-2);
+  color: rgb(var(--v-theme-on-surface-variant));
 }
-.model__dot {
-  margin-right: var(--ll-space-1);
+.model__category {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgb(var(--v-theme-on-surface));
+  text-decoration: none;
+}
+.model__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 .model__action {
-  min-height: var(--ll-touch-target);
+  min-height: 42px;
+}
+.model__more {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--ll-radius-md);
 }
 .model__layout {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
-  gap: var(--ll-space-4);
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
 }
-.model__main,
-.model__side {
+.model__main {
+  flex: 999 1 520px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--ll-space-4);
-  min-width: 0;
+  gap: var(--ll-space-3);
 }
 .model__view {
-  height: min(70vh, 620px);
-  min-height: 360px;
+  height: 520px;
 }
 .model__picture,
 .model__none {
   width: 100%;
   height: 100%;
   border-radius: var(--ll-radius-lg);
-  background: rgb(var(--v-theme-surface-variant));
+  background: rgb(var(--v-theme-media));
 }
 .model__none {
   display: flex;
@@ -342,7 +440,88 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
   gap: var(--ll-space-2);
   padding: var(--ll-space-4);
   text-align: center;
+  color: #cbd5e1;
+}
+.model__strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+.model__tile {
+  min-height: 76px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: var(--ll-space-2) 10px;
+  text-align: left;
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-border-color), 0.12);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  min-width: 0;
+}
+.model__tile--on {
+  border-color: rgb(var(--v-theme-primary));
+}
+.model__tile-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.model__tile-info {
+  font-size: var(--ll-text-xs);
   color: rgb(var(--v-theme-on-surface-variant));
+}
+.model__side {
+  flex: 1 1 340px;
+  max-width: 440px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ll-space-4);
+}
+.model__tabs {
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
+}
+.model__panels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ll-space-4);
+}
+.model__description {
+  margin-bottom: var(--ll-space-3);
+  line-height: 1.55;
+  color: rgba(var(--v-theme-on-surface), 0.87);
+}
+.model__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.model__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ll-space-3) var(--ll-space-4);
+  padding: var(--ll-space-4);
+  border-radius: var(--ll-radius-lg);
+  background: rgb(var(--v-theme-surface));
+}
+.model__fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.model__fact-label {
+  font-size: var(--ll-text-xs);
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+.model__fact-value {
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 .markdown {
   overflow-wrap: anywhere;
@@ -363,22 +542,27 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
 .markdown :deep(a) {
   color: rgb(var(--v-theme-primary));
 }
-@media (max-width: 959px) {
-  .model__layout {
-    grid-template-columns: 1fr;
-  }
-  .model__view {
-    height: auto;
-    aspect-ratio: 1;
-    min-height: 0;
+@media (max-width: 1099px) {
+  .model__side {
+    max-width: none;
   }
 }
 @media (max-width: 599px) {
   .model {
-    padding: var(--ll-space-2) var(--ll-space-3) var(--ll-space-6);
+    padding: var(--ll-space-3) var(--ll-space-3) var(--ll-space-6);
+  }
+  .model__title {
+    font-size: 24px;
   }
   .model__view {
+    height: auto;
     aspect-ratio: 4 / 5;
+  }
+  .model__strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .model__actions {
+    width: 100%;
   }
 }
 </style>

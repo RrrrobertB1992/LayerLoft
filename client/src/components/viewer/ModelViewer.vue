@@ -10,7 +10,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useTheme } from 'vuetify';
-import { mdiFitToScreenOutline, mdiRotate3dVariant, mdiLayersOutline, mdiCameraOutline, mdiArrowUpBold, mdiFullscreen, mdiFullscreenExit, mdiGrid, mdiEye, mdiEyeOff, mdiRulerSquare } from '@mdi/js';
+import { mdiRestore, mdiRotate3dVariant, mdiLayersOutline, mdiCameraOutline, mdiArrowUpBold, mdiFullscreen, mdiFullscreenExit, mdiEye, mdiEyeOff, mdiCubeOutline, mdiTuneVariant, mdiRuler } from '@mdi/js';
 import { api } from '../../api.js';
 import { notify } from '../../notice.js';
 import { defaultUpAxis, typeOf, upAxisOf } from '../../viewer/fileTypes.js';
@@ -22,7 +22,9 @@ const props = defineProps({
   modelId: { type: Number, default: null },
   canEdit: { type: Boolean, default: false },
   // Takes the cover picture by itself once the file is drawn (a model with none yet).
-  autoCover: { type: Boolean, default: false }
+  autoCover: { type: Boolean, default: false },
+  // Which of your printers the file shown fits on, after its size ("fits both your printers").
+  fitText: { type: String, default: '' }
 });
 const emit = defineEmits(['update:shown', 'upright', 'cover-saved']);
 
@@ -57,10 +59,13 @@ const busy = ref(false);
 const choice = computed({ get: () => props.shown, set: v => emit('update:shown', v) });
 const single = computed(() => (choice.value === 'all' ? null : props.files.find(f => f.id === choice.value) || null));
 const accent = computed(() => theme.current.value.colors.primary);
-const partChoices = computed(() => [
-  { title: `All ${props.files.length} files on the plate`, value: 'all' },
-  ...props.files.map(f => ({ title: f.original_name || f.filename, value: f.id }))
-]);
+const sizeShown = ref(true);
+const toolsOpen = ref(false);
+const position = computed(() => {
+  if (choice.value === 'all') return `All ${props.files.length} files on the plate`;
+  const i = props.files.findIndex(f => f.id === choice.value);
+  return props.files.length > 1 && i >= 0 ? `File ${i + 1} of ${props.files.length}` : '';
+});
 
 let THREE = null;
 let loaders = null;
@@ -394,74 +399,81 @@ defineExpose({ takeCover });
 
 <template>
   <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)">
-    <div class="viewer__stage">
-      <div ref="host" class="viewer__canvas" />
+    <div ref="host" class="viewer__canvas" />
 
-      <div class="viewer__top">
-        <div class="viewer__left">
-          <span v-if="state === 'ready' && dims" class="viewer__pill" data-test="viewer-size"><v-icon :icon="mdiRulerSquare" size="14" />{{ dims }}</span>
-          <v-select v-if="props.files.length > 1" v-model="choice" :items="partChoices" density="compact" variant="solo-filled" hide-details flat class="viewer__parts-select" aria-label="Which file to show" data-test="viewer-file-select" />
-        </div>
-        <div class="viewer__tools">
-          <v-btn size="small" :variant="spinning ? 'flat' : 'tonal'" :color="spinning ? 'primary' : undefined" :prepend-icon="mdiRotate3dVariant" :aria-pressed="spinning" data-test="viewer-spin" @click="spinning = !spinning">Spin</v-btn>
-          <v-btn v-if="parts.length" size="small" :variant="partsOpen ? 'flat' : 'tonal'" :color="partsOpen ? 'primary' : undefined" :prepend-icon="mdiLayersOutline" data-test="viewer-parts" @click="partsOpen = !partsOpen">Parts</v-btn>
-          <v-btn v-if="props.modelId && props.canEdit && state === 'ready'" size="small" variant="tonal" :prepend-icon="mdiCameraOutline" :loading="busy" title="Make this view the model's cover picture" data-test="viewer-cover" @click="takeCover()">Cover</v-btn>
-          <v-btn v-if="props.canEdit && single && state !== 'loading'" size="small" variant="tonal" :prepend-icon="mdiArrowUpBold" :disabled="busy" title="Lying on its side? Turn this file the other way up. LayerLoft remembers it; the file itself isn't changed." data-test="viewer-upright" @click="upright">Upright</v-btn>
-          <v-btn icon size="small" variant="tonal" :aria-label="fullscreen ? 'Leave full screen' : 'Full screen'" data-test="viewer-fullscreen" @click="toggleFullscreen"><v-icon :icon="fullscreen ? mdiFullscreenExit : mdiFullscreen" /></v-btn>
-        </div>
-      </div>
-
-      <v-card v-if="partsOpen && parts.length" class="viewer__drawer" data-test="viewer-parts-list">
-        <v-card-subtitle class="viewer__drawer-title">3MF objects · {{ parts.length }} parts</v-card-subtitle>
-        <v-list density="compact" class="viewer__drawer-list">
-          <v-list-item v-for="(p, i) in parts" :key="i" :title="p.name">
-            <template #prepend><ViewerSwatch :color="p.color" :label="p.name" class="viewer__part-dot" /></template>
-            <template #append>
-              <v-btn icon size="x-small" variant="text" :aria-label="p.visible ? `Hide ${p.name}` : `Show ${p.name}`" @click="togglePart(i)"><v-icon :icon="p.visible ? mdiEye : mdiEyeOff" /></v-btn>
-            </template>
-          </v-list-item>
-        </v-list>
-      </v-card>
-
-      <div v-if="state === 'loading'" class="viewer__overlay">
-        <v-progress-circular indeterminate color="primary" aria-label="Loading the 3D view" />
-        <span v-if="progress" class="viewer__progress">{{ progress }}</span>
-      </div>
-      <div v-else-if="state === 'error'" class="viewer__overlay viewer__overlay--error" data-test="viewer-error">{{ message }}</div>
-
-      <div v-if="state === 'ready'" class="viewer__dock" data-test="viewer-dock">
-        <v-btn-toggle v-model="view" mandatory density="compact" variant="tonal" divided class="viewer__group" aria-label="Camera view">
-          <v-btn v-for="[id, label] in VIEWS" :key="id" :value="id" size="small" :data-test="`viewer-view-${id}`" @click="setView(id)">{{ label }}</v-btn>
-        </v-btn-toggle>
-        <v-btn-toggle v-model="shading" mandatory density="compact" variant="tonal" divided class="viewer__group" aria-label="Shading">
-          <v-btn v-for="[id, label] in SHADINGS" :key="id" :value="id" size="small" :data-test="`viewer-shading-${id}`">{{ label }}</v-btn>
-        </v-btn-toggle>
-        <div class="viewer__swatches" role="group" aria-label="Model color">
-          <ViewerSwatch v-if="hasOriginal" color="original" label="The file's own colors" :picked="color === 'original'" @pick="color = 'original'" />
-          <ViewerSwatch :color="accent" label="Accent color" :picked="color === 'accent'" @pick="color = 'accent'" />
-          <ViewerSwatch v-for="c in COLORS" :key="c.color" :color="c.color" :label="c.label" :picked="color === c.color" @pick="color = c.color" />
-        </div>
-        <v-btn icon size="small" :variant="gridShown ? 'flat' : 'tonal'" :color="gridShown ? 'primary' : undefined" :aria-pressed="gridShown" aria-label="Floor grid" data-test="viewer-grid" @click="gridShown = !gridShown"><v-icon :icon="mdiGrid" /></v-btn>
-        <v-btn icon size="small" variant="tonal" aria-label="Fit the model in view" data-test="viewer-fit" @click="fitView()"><v-icon :icon="mdiFitToScreenOutline" /></v-btn>
-      </div>
+    <div class="viewer__chips">
+      <span v-if="single" class="viewer__chip viewer__chip--strong" data-test="viewer-file">{{ single.original_name || single.filename }}</span>
+      <span v-if="position" class="viewer__chip" data-test="viewer-position">{{ position }}</span>
     </div>
-    <div class="viewer__footer">
-      <span v-if="single" class="viewer__file"><v-chip size="x-small" label>{{ String(single.file_type || '').toUpperCase() }}</v-chip>{{ single.original_name || single.filename }}</span>
-      <span v-if="state === 'ready'">{{ Math.round(triangles).toLocaleString() }} triangles</span>
-      <span class="viewer__hint">Drag to turn · Pinch or scroll to zoom · Two fingers or right-drag to move</span>
+
+    <div class="viewer__tools" role="toolbar" aria-label="Viewer tools">
+      <button type="button" class="viewer__tool" aria-label="Reset the view" title="Reset the view" data-test="viewer-fit" @click="fitView()"><v-icon :icon="mdiRestore" size="20" /></button>
+      <button type="button" class="viewer__tool" :class="{ 'viewer__tool--on': sizeShown }" :aria-pressed="sizeShown" aria-label="Size" title="Size" data-test="viewer-measure" @click="sizeShown = !sizeShown"><v-icon :icon="mdiRuler" size="20" /></button>
+      <button type="button" class="viewer__tool" :class="{ 'viewer__tool--on': shading === 'wireframe' }" :aria-pressed="shading === 'wireframe'" aria-label="Wireframe" title="Wireframe" data-test="viewer-wireframe" @click="shading = shading === 'wireframe' ? 'solid' : 'wireframe'"><v-icon :icon="mdiCubeOutline" size="20" /></button>
+      <button type="button" class="viewer__tool" :class="{ 'viewer__tool--on': spinning }" :aria-pressed="spinning" aria-label="Spin" title="Spin" data-test="viewer-spin" @click="spinning = !spinning"><v-icon :icon="mdiRotate3dVariant" size="20" /></button>
+      <button v-if="parts.length" type="button" class="viewer__tool" :class="{ 'viewer__tool--on': partsOpen }" :aria-pressed="partsOpen" aria-label="Parts" title="Parts" data-test="viewer-parts" @click="partsOpen = !partsOpen"><v-icon :icon="mdiLayersOutline" size="20" /></button>
+      <v-menu v-model="toolsOpen" location="start top" :close-on-content-click="false" :attach="fullscreen ? frame : undefined">
+        <template #activator="{ props: menu }">
+          <button v-bind="menu" type="button" class="viewer__tool" aria-label="More viewer tools" title="More viewer tools" data-test="viewer-more"><v-icon :icon="mdiTuneVariant" size="20" /></button>
+        </template>
+        <v-card class="viewer__menu" data-test="viewer-menu">
+          <div class="viewer__menu-label">View</div>
+          <v-btn-toggle v-model="view" mandatory density="compact" variant="tonal" divided>
+            <v-btn v-for="[id, label] in VIEWS" :key="id" :value="id" size="small" :data-test="`viewer-view-${id}`" @click="setView(id)">{{ label }}</v-btn>
+          </v-btn-toggle>
+          <div class="viewer__menu-label">Shading</div>
+          <v-btn-toggle v-model="shading" mandatory density="compact" variant="tonal" divided>
+            <v-btn v-for="[id, label] in SHADINGS" :key="id" :value="id" size="small" :data-test="`viewer-shading-${id}`">{{ label }}</v-btn>
+          </v-btn-toggle>
+          <div class="viewer__menu-label">Color</div>
+          <div class="viewer__swatches" role="group" aria-label="Model color">
+            <ViewerSwatch v-if="hasOriginal" color="original" label="The file's own colors" :picked="color === 'original'" @pick="color = 'original'" />
+            <ViewerSwatch :color="accent" label="Accent color" :picked="color === 'accent'" @pick="color = 'accent'" />
+            <ViewerSwatch v-for="c in COLORS" :key="c.color" :color="c.color" :label="c.label" :picked="color === c.color" @pick="color = c.color" />
+          </div>
+          <v-switch v-model="gridShown" label="Floor grid" density="compact" hide-details color="primary" data-test="viewer-grid" />
+          <div class="viewer__menu-actions">
+            <v-btn v-if="props.modelId && props.canEdit && state === 'ready'" size="small" variant="tonal" :prepend-icon="mdiCameraOutline" :loading="busy" title="Make this view the model's cover picture" data-test="viewer-cover" @click="takeCover()">Make cover</v-btn>
+            <v-btn v-if="props.canEdit && single && state !== 'loading'" size="small" variant="tonal" :prepend-icon="mdiArrowUpBold" :disabled="busy" title="Lying on its side? Turn this file the other way up. LayerLoft remembers it; the file itself isn't changed." data-test="viewer-upright" @click="upright">Upright</v-btn>
+          </div>
+          <div v-if="state === 'ready'" class="viewer__menu-label viewer__menu-count">{{ Math.round(triangles).toLocaleString() }} triangles</div>
+        </v-card>
+      </v-menu>
+      <button type="button" class="viewer__tool" :aria-label="fullscreen ? 'Leave full screen' : 'Full screen'" :title="fullscreen ? 'Leave full screen' : 'Full screen'" data-test="viewer-fullscreen" @click="toggleFullscreen"><v-icon :icon="fullscreen ? mdiFullscreenExit : mdiFullscreen" size="20" /></button>
     </div>
+
+    <v-card v-if="partsOpen && parts.length" class="viewer__drawer" data-test="viewer-parts-list">
+      <v-card-subtitle class="viewer__drawer-title">3MF objects · {{ parts.length }} parts</v-card-subtitle>
+      <v-list density="compact" class="viewer__drawer-list">
+        <v-list-item v-for="(p, i) in parts" :key="i" :title="p.name">
+          <template #prepend><ViewerSwatch :color="p.color" :label="p.name" class="viewer__part-dot" /></template>
+          <template #append>
+            <v-btn icon size="x-small" variant="text" :aria-label="p.visible ? `Hide ${p.name}` : `Show ${p.name}`" @click="togglePart(i)"><v-icon :icon="p.visible ? mdiEye : mdiEyeOff" /></v-btn>
+          </template>
+        </v-list-item>
+      </v-list>
+    </v-card>
+
+    <div v-if="state === 'loading'" class="viewer__overlay">
+      <v-progress-circular indeterminate color="primary" aria-label="Loading the 3D view" />
+      <span v-if="progress" class="viewer__progress">{{ progress }}</span>
+    </div>
+    <div v-else-if="state === 'error'" class="viewer__overlay viewer__overlay--error" data-test="viewer-error">{{ message }}</div>
+
+    <span v-if="state === 'ready' && dims && sizeShown" class="viewer__chip viewer__size" data-test="viewer-size">{{ dims }}<template v-if="props.fitText"> · {{ props.fitText }}</template></span>
   </div>
 </template>
 
 <style scoped>
 .viewer {
-  display: flex;
-  flex-direction: column;
+  position: relative;
   width: 100%;
   height: 100%;
+  min-height: 280px;
   border-radius: var(--ll-radius-lg);
   overflow: hidden;
-  background: rgb(var(--v-theme-surface-variant));
+  background: rgb(var(--v-theme-media));
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), 0 1px 10px rgba(0, 0, 0, 0.3);
 }
 .viewer--full,
 .viewer:fullscreen {
@@ -469,11 +481,6 @@ defineExpose({ takeCover });
   inset: 0;
   z-index: 3000;
   border-radius: 0;
-}
-.viewer__stage {
-  position: relative;
-  flex: 1;
-  min-height: 280px;
 }
 .viewer__canvas {
   position: absolute;
@@ -485,49 +492,84 @@ defineExpose({ takeCover });
   width: 100%;
   height: 100%;
 }
-.viewer__top {
+.viewer__chips {
   position: absolute;
-  top: var(--ll-space-2);
-  left: var(--ll-space-2);
-  right: var(--ll-space-2);
+  top: var(--ll-space-3);
+  left: var(--ll-space-3);
+  right: 72px;
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--ll-space-2);
   flex-wrap: wrap;
+  gap: 6px;
   pointer-events: none;
 }
-.viewer__top > * {
-  pointer-events: auto;
+.viewer__chip {
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: var(--ll-text-xs);
+  color: #cbd5e1;
+  background: rgba(0, 0, 0, 0.55);
+  overflow-wrap: anywhere;
 }
-.viewer__left,
+.viewer__chip--strong {
+  font-weight: 600;
+  color: #ffffff;
+}
+.viewer__size {
+  position: absolute;
+  left: var(--ll-space-3);
+  bottom: var(--ll-space-3);
+  max-width: calc(100% - 24px);
+}
 .viewer__tools {
+  position: absolute;
+  top: var(--ll-space-3);
+  right: var(--ll-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.viewer__tool {
+  width: var(--ll-touch-target);
+  height: var(--ll-touch-target);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: rgba(18, 18, 30, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--ll-radius-md);
+  cursor: pointer;
+}
+.viewer__tool--on {
+  background: rgb(var(--v-theme-primary));
+  border-color: rgb(var(--v-theme-primary));
+}
+.viewer__menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ll-space-2);
+  padding: var(--ll-space-3);
+  max-width: 320px;
+}
+.viewer__menu-label {
+  font-size: var(--ll-text-xs);
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+.viewer__menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ll-space-2);
+}
+.viewer__swatches {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--ll-space-1);
-}
-.viewer__tools {
-  justify-content: flex-end;
-}
-.viewer__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ll-space-1);
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: var(--ll-text-xs);
-  font-weight: 600;
-  background: rgba(var(--v-theme-surface), 0.85);
-}
-.viewer__parts-select {
-  max-width: 260px;
-  min-width: 180px;
+  gap: 6px;
 }
 .viewer__drawer {
   position: absolute;
-  top: 52px;
-  left: var(--ll-space-2);
+  top: 56px;
+  left: var(--ll-space-3);
   width: 250px;
   max-height: 60%;
   overflow-y: auto;
@@ -549,57 +591,11 @@ defineExpose({ takeCover });
   align-items: center;
   justify-content: center;
   gap: var(--ll-space-2);
-  padding: var(--ll-space-4);
+  padding: var(--ll-space-4) 72px;
   text-align: center;
 }
 .viewer__progress,
 .viewer__overlay--error {
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-.viewer__dock {
-  position: absolute;
-  left: var(--ll-space-2);
-  right: var(--ll-space-2);
-  bottom: var(--ll-space-2);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: var(--ll-space-2);
-  padding: var(--ll-space-1) var(--ll-space-2);
-  border-radius: var(--ll-radius-md);
-  background: rgba(var(--v-theme-surface), 0.85);
-}
-.viewer__swatches {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.viewer__footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ll-space-1) var(--ll-space-3);
-  padding: var(--ll-space-2) var(--ll-space-3);
-  font-size: var(--ll-text-xs);
-  color: rgb(var(--v-theme-on-surface-variant));
-  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-}
-.viewer__file {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ll-space-1);
-  overflow-wrap: anywhere;
-}
-.viewer__hint {
-  margin-left: auto;
-}
-@media (max-width: 599px) {
-  .viewer__tools :deep(.v-btn__prepend) {
-    margin-inline-end: 0;
-  }
-  .viewer__hint {
-    display: none;
-  }
+  color: #cbd5e1;
 }
 </style>

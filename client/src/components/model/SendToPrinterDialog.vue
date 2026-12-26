@@ -9,22 +9,26 @@ import { api } from '../../api.js';
 import { notify } from '../../notice.js';
 import ModelDialog from './ModelDialog.vue';
 
-const props = defineProps({ modelValue: Boolean, file: { type: Object, default: null }, printers: { type: Array, default: () => [] } });
+const props = defineProps({ modelValue: Boolean, file: { type: Object, default: null }, files: { type: Array, default: () => [] }, printers: { type: Array, default: () => [] } });
 const emit = defineEmits(['update:modelValue']);
 const picked = ref(null);
+const fileId = ref(null);
+const chosen = computed(() => props.files.find(f => f.id === fileId.value) || props.file);
+const fileChoices = computed(() => props.files.map(f => ({ title: f.original_name || f.filename, value: f.id })));
 const start = ref(false);
 const busy = ref(false);
 const error = ref('');
 const choices = computed(() => props.printers.map(p => ({ title: `${p.name} (${p.url})`, value: p.id })));
-watch(() => props.modelValue, open => { if (open) { picked.value = props.printers[0] ? props.printers[0].id : null; start.value = false; error.value = ''; } });
+watch(() => props.modelValue, open => { if (open) { picked.value = props.printers[0] ? props.printers[0].id : null; fileId.value = props.file ? props.file.id : (props.files[0] ? props.files[0].id : null); start.value = false; error.value = ''; } });
 
 async function send() {
   const printer = props.printers.find(p => p.id === picked.value);
-  if (!printer || !props.file) return;
+  const file = chosen.value;
+  if (!printer || !file) return;
   busy.value = true;
   error.value = '';
   try {
-    const res = await api(`/api/files/${Number(props.file.id)}/send-to-printer`, { method: 'POST', body: JSON.stringify({ printer_id: printer.id, start_print: start.value }) });
+    const res = await api(`/api/files/${Number(file.id)}/send-to-printer`, { method: 'POST', body: JSON.stringify({ printer_id: printer.id, start_print: start.value }) });
     emit('update:modelValue', false);
     if (res && res.message) notify(res.message, 'info');
     else notify(res && res.started ? `Sent to ${printer.name}, and it started printing` : `Sent to ${printer.name}`);
@@ -38,7 +42,8 @@ async function send() {
 
 <template>
   <ModelDialog :model-value="props.modelValue" title="Send to Printer" @update:model-value="emit('update:modelValue', $event)">
-    <p v-if="props.file"><strong>{{ props.file.original_name || props.file.filename }}</strong></p>
+    <v-select v-if="props.files.length > 1" v-model="fileId" :items="fileChoices" label="G-code file" data-test="send-file" />
+    <p v-else-if="chosen"><strong>{{ chosen.original_name || chosen.filename }}</strong></p>
     <div v-if="props.printers.length === 1" class="send__one"><span class="send__label">Printer</span>{{ props.printers[0].name }}</div>
     <v-select v-else v-model="picked" :items="choices" label="Printer" data-test="send-printer" />
     <v-checkbox v-model="start" label="Start printing right away" hide-details data-test="send-start" />

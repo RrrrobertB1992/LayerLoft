@@ -4,9 +4,9 @@ const props = defineProps({ title: { type: String, required: true }, icon: { typ
 </script>
 
 <template>
-  <v-card class="panel" variant="flat" border>
+  <v-card class="panel" elevation="2">
     <div class="panel__head">
-      <h2 class="panel__title"><v-icon v-if="props.icon" :icon="props.icon" size="18" />{{ props.title }}</h2>
+      <h2 class="panel__title">{{ props.title }}<slot name="badge" /></h2>
       <div v-if="$slots.actions" class="panel__actions"><slot name="actions" /></div>
     </div>
     <div class="panel__body" :class="{ 'panel__body--flush': props.flush }"><slot /></div>
@@ -16,6 +16,7 @@ const props = defineProps({ title: { type: String, required: true }, icon: { typ
 <style scoped>
 .panel {
   border-radius: var(--ll-radius-lg);
+  background: rgb(var(--v-theme-surface));
 }
 .panel__head {
   display: flex;
@@ -23,14 +24,14 @@ const props = defineProps({ title: { type: String, required: true }, icon: { typ
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--ll-space-2);
-  padding: var(--ll-space-3) var(--ll-space-4) var(--ll-space-2);
+  padding: var(--ll-space-4) var(--ll-space-4) var(--ll-space-2);
 }
 .panel__title {
   display: flex;
   align-items: center;
   gap: var(--ll-space-2);
   margin: 0;
-  font-size: var(--ll-text-md);
+  font-size: 15px;
   font-weight: 600;
 }
 .panel__actions {

@@ -10,6 +10,14 @@ const viewer = page => page.locator('[data-test="model-viewer"]');
 const notice = page => page.locator('.v-snackbar');
 const dialog = (page, name) => page.locator(`[data-test="dialog-${name}"]`);
 
+/** Opens the viewer's More tools menu, unless it is open. */
+async function viewerMenu(page) {
+  const menu = page.locator('[data-test="viewer-menu"]');
+  if (!(await menu.isVisible())) await page.locator('[data-test="viewer-more"]').click();
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
 async function expectDrawn(page) {
   await expect(viewer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30000 });
   expect(Number(await viewer(page).getAttribute('data-triangles'))).toBeGreaterThan(0);
@@ -42,44 +50,59 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="model-title"]')).toHaveText('E2E Next Model Page');
       await expect(page).toHaveTitle('E2E Next Model Page · LayerLoft');
       await expect(page.locator('[data-test="model-tags"]')).toContainText('e2e-next-tag');
-      await expect(page.locator('[data-test="model-printed"]')).toHaveText('Not printed');
+      await expect(page.locator('[data-test="model-printed"]')).toHaveText('Never printed');
       await expectDrawn(page);
       await expect(page.locator('[data-test="viewer-size"]')).toContainText('mm');
+      await expect(page.locator('[data-test="viewer-file"]')).toBeVisible();
 
-      // Every tool of the bar.
-      for (const v of ['top', 'front', 'side', 'iso']) await page.locator(`[data-test="viewer-view-${v}"]`).click();
-      for (const s of ['wireframe', 'xray', 'solid']) await page.locator(`[data-test="viewer-shading-${s}"]`).click();
-      await viewer(page).getByRole('button', { name: 'Orange' }).click();
-      await expect(viewer(page).getByRole('button', { name: 'Orange' })).toHaveAttribute('aria-pressed', 'true');
-      await page.locator('[data-test="viewer-grid"]').click();
-      await expect(page.locator('[data-test="viewer-grid"]')).toHaveAttribute('aria-pressed', 'false');
+      // The tools down the side of the viewer.
+      await page.locator('[data-test="viewer-measure"]').click();
+      await expect(page.locator('[data-test="viewer-size"]')).toHaveCount(0);
+      await page.locator('[data-test="viewer-measure"]').click();
+      await expect(page.locator('[data-test="viewer-size"]')).toBeVisible();
+      await page.locator('[data-test="viewer-wireframe"]').click();
+      await expect(page.locator('[data-test="viewer-wireframe"]')).toHaveAttribute('aria-pressed', 'true');
       await page.locator('[data-test="viewer-spin"]').click();
       await expect(page.locator('[data-test="viewer-spin"]')).toHaveAttribute('aria-pressed', 'false');
       await page.locator('[data-test="viewer-fit"]').click();
 
-      // Both files on the plate, then the other file alone.
-      await page.locator('[data-test="viewer-file-select"]').click();
-      await page.getByRole('option', { name: 'All 2 files on the plate' }).click();
+      // And the ones in its More tools menu.
+      const menu = await viewerMenu(page);
+      for (const v of ['top', 'front', 'side', 'iso']) await menu.locator(`[data-test="viewer-view-${v}"]`).click();
+      for (const sh of ['xray', 'solid']) await menu.locator(`[data-test="viewer-shading-${sh}"]`).click();
+      await expect(page.locator('[data-test="viewer-wireframe"]')).toHaveAttribute('aria-pressed', 'false');
+      await menu.getByRole('button', { name: 'Orange' }).click();
+      await expect(menu.getByRole('button', { name: 'Orange' })).toHaveAttribute('aria-pressed', 'true');
+      await menu.locator('[data-test="viewer-grid"] input').uncheck();
+      await expect(menu).toContainText('triangles');
+      await page.keyboard.press('Escape');
+
+      // Both files on the plate, then the other file alone, from the tiles under the viewer.
+      const glbFile = (await api(page, 'GET', `/api/models/${id}`)).body.files.find(f => f.original_name === 'cube-next-page.glb');
+      await page.locator('[data-test="viewer-tile-all"]').click();
+      await expect(page.locator('[data-test="viewer-position"]')).toHaveText('All 2 files on the plate');
       await expectDrawn(page);
       await expect(page.locator('[data-test="viewer-size"]')).toContainText('on the plate');
-      const files = page.locator('[data-test="model-files"]');
-      const glb = files.locator('[data-test^="model-file-"]').filter({ hasText: 'cube-next-page.glb' }).first();
-      await expect(glb.getByRole('link', { name: 'Download cube-next-page.glb' })).toHaveAttribute('href', /\/api\/files\/\d+\/download$/);
-      await glb.getByRole('button', { name: 'Show cube-next-page.glb' }).click();
+      await page.locator(`[data-test="viewer-tile-${glbFile.id}"]`).click();
+      await expect(page.locator('[data-test="viewer-file"]')).toHaveText('cube-next-page.glb');
       await expectDrawn(page);
+
+      // The Files tab lists the files, with a download for each.
+      await page.locator('[data-test="tab-files"]').click();
+      const glbRow = page.locator(`[data-test="model-file-${glbFile.id}"]`);
+      await expect(glbRow.getByRole('link', { name: 'Download cube-next-page.glb' })).toHaveAttribute('href', /\/api\/files\/\d+\/download$/);
+      await page.locator('[data-test="tab-details"]').click();
 
       // Upright turns the file the other way up and remembers it.
-      await page.locator('[data-test="viewer-upright"]').click();
+      await (await viewerMenu(page)).locator('[data-test="viewer-upright"]').click();
       await expect(notice(page)).toContainText('is turned Z-up now');
       await expectDrawn(page);
-      const glbFile = (await api(page, 'GET', `/api/models/${id}`)).body.files.find(f => f.original_name === 'cube-next-page.glb');
-      expect(glbFile.up_axis).toBe('z');
+      expect((await api(page, 'GET', `/api/models/${id}`)).body.files.find(f => f.id === glbFile.id).up_axis).toBe('z');
 
-      // Cover saves this view as the model's picture.
-      await page.locator('[data-test="viewer-cover"]').click();
+      // Make cover saves this view as the model's picture.
+      await (await viewerMenu(page)).locator('[data-test="viewer-cover"]').click();
       await expect(notice(page)).toContainText('cover picture now');
       expect((await api(page, 'GET', `/api/models/${id}`)).body.thumbnail_url).toBeTruthy();
-
       expectNoBrowserErrors(page);
     } finally {
       await api(page, 'DELETE', `/api/models/${id}`);
@@ -119,14 +142,16 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="model-tips"]')).toContainText('Print it flat');
 
       // Log print, then delete it.
+      await page.locator('[data-test="tab-prints"]').click();
       await page.locator('[data-test="log-print"]').click();
       await page.locator('[data-test="print-notes"] textarea').fill('E2E first print');
       await page.locator('[data-test="print-save"]').click();
       await expect(page.locator('[data-test="print-history"]')).toContainText('E2E first print');
-      await expect(page.locator('[data-test="model-printed"]')).toHaveText('Printed');
+      await expect(page.locator('[data-test="tab-prints"]')).toContainText('Print history (1)');
       page.once('dialog', d => d.accept());
       await page.locator('[data-test="print-history"]').getByRole('button', { name: /Delete the print/ }).click();
       await expect(page.locator('[data-test="print-history"]')).toContainText('No prints written down yet');
+      await page.locator('[data-test="tab-details"]').click();
 
       // Collections.
       await page.locator('[data-test="model-action-collections"]').click();
@@ -135,12 +160,14 @@ test.describe('on a computer', () => {
       await expect(page.locator(`[data-test="model-collection-${collection.id}"]`)).toContainText('E2E Next Model Collection');
 
       // Share makes a public link.
+      await page.locator('[data-test="model-action-more"]').click();
       await page.locator('[data-test="model-action-share"]').click();
       await page.locator('[data-test="share-make"]').click();
       await expect(page.locator('[data-test="share-link"] input')).toHaveValue(/\/#\/share\/.+/);
       await page.keyboard.press('Escape');
 
       // New version opens the new one; the old one then says a newer one is there.
+      await page.locator('[data-test="model-action-more"]').click();
       await page.locator('[data-test="model-action-version"]').click();
       await expect(page.locator('[data-test="version-name"] input')).toHaveValue('E2E Next Model Edited (v2)');
       await page.locator('[data-test="version-save"]').click();
@@ -195,6 +222,7 @@ test.describe('on a computer', () => {
       await expectDrawn(page);
 
       await test.step('upload a G-code file', async () => {
+        await page.locator('[data-test="tab-files"]').click();
         await page.locator('[data-test="upload-files"]').click();
         await page.locator('[data-test="upload-input"]').setInputFiles(gcodeFile('e2e-next-square.gcode'));
         await expect(notice(page)).toContainText('1 file uploaded');
@@ -203,6 +231,7 @@ test.describe('on a computer', () => {
       expect(gcode, 'the G-code file is in the model').toBeTruthy();
 
       await test.step('see its details and preview it layer by layer', async () => {
+        await page.locator('[data-test="tab-details"]').click();
         await expect(page.locator(`[data-test="gcode-file-${gcode.id}"]`)).toContainText('e2e-next-square.gcode');
         await page.locator(`[data-test="gcode-preview-${gcode.id}"]`).click();
         await expect(page.locator('[data-test="gcode-viewer"]')).toHaveAttribute('data-state', 'ready', { timeout: 20000 });
@@ -211,7 +240,7 @@ test.describe('on a computer', () => {
       });
 
       await test.step('open Send to printer', async () => {
-        await page.locator(`[data-test="gcode-send-${gcode.id}"]`).click();
+        await page.locator('[data-test="model-action-send"]').click();
         await expect(dialog(page, 'send-to-printer')).toContainText('E2E Send Printer');
         await expect(dialog(page, 'send-to-printer')).toContainText('e2e-next-square.gcode');
         await dialog(page, 'send-to-printer').getByRole('button', { name: 'Cancel' }).click();
@@ -219,6 +248,7 @@ test.describe('on a computer', () => {
       });
 
       await test.step('make the other 3D file the 3D preview', async () => {
+        await page.locator('[data-test="tab-files"]').click();
         const other = (await api(page, 'GET', `/api/models/${id}`)).body.files.find(f => ['stl', '3mf'].includes(f.file_type) && !f.is_preview);
         await page.locator(`[data-test="model-file-preview-${other.id}"]`).click();
         await expect(page.locator(`[data-test="model-file-${other.id}"]`)).toContainText('3D preview');
@@ -242,6 +272,7 @@ test.describe('on a computer', () => {
   test('Delete takes the model away and opens the Models page', async ({ page }) => {
     const id = await createModel(page, { name: 'E2E Next Model Delete', files: ['cube.stl'], variant: 'next-delete' });
     await page.goto(`/next/#/models/${id}`);
+    await page.locator('[data-test="model-action-more"]').click();
     await page.locator('[data-test="model-action-delete"]').click();
     await expect(dialog(page, 'delete-model')).toContainText('E2E Next Model Delete');
     await page.locator('[data-test="delete-confirm"]').click();
