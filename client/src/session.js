@@ -48,3 +48,23 @@ export function can(permission) {
   if (user.role === 'owner') return true;
   return Array.isArray(user.permissions) && user.permissions.includes(permission);
 }
+
+const mine = item => Boolean(session.user && item && item.user_id != null && Number(item.user_id) === Number(session.user.id));
+
+/** Whether the person logged in may change this model (as canEditModel on the server). */
+export function canEditModel(model) {
+  if (!session.user || !model) return false;
+  return can('editAnyModel') || (can('editOwnModels') && mine(model));
+}
+
+/** Whether the person logged in may delete this model. */
+export function canDeleteModel(model) {
+  if (!session.user || !model) return false;
+  return can('deleteAnyModel') || (can('deleteOwnModels') && mine(model));
+}
+
+/** Whether the person logged in may change this collection. */
+export function canEditCollection(collection) {
+  if (!session.user || !collection) return false;
+  return can('manageAllCollections') || (can('createCollections') && mine(collection));
+}

@@ -12,6 +12,7 @@ import PageBoundary from './components/PageBoundary.vue';
 import AppNavigation from './components/AppNavigation.vue';
 import PhoneTabBar from './components/PhoneTabBar.vue';
 import { sessionReady } from './session.js';
+import { notice } from './notice.js';
 
 const { width } = useDisplay();
 // Phone under 600 px wide, tablet up to 1279 px, computer from 1280 px.
@@ -68,6 +69,7 @@ onMounted(() => { sessionReady(); });
     </v-main>
 
     <PhoneTabBar v-if="size === 'phone'" @more="phoneOpen = true" />
+    <v-snackbar v-model="notice.shown" :color="notice.color" :timeout="notice.color === 'error' ? 6000 : 3000" location="bottom" data-test="notice">{{ notice.text }}</v-snackbar>
   </v-app>
 </template>
 

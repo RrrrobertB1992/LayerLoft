@@ -1,0 +1,605 @@
+<!--
+  The 3D viewer (issue #67): a model's 3D files, drawn with three.js from npm, used
+  plainly in this one part. It has everything today's viewer has: the size, every
+  file or all of them on the plate together, spin, a 3MF's parts to show or hide,
+  taking the cover picture, Upright, full screen, top, front, side and angled views,
+  solid, wire and X-ray, colors (with the file's own), and the floor grid. three.js
+  is loaded only when a viewer opens, so the other pages stay small, and it draws
+  only while something moves, which saves a phone's battery.
+-->
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useTheme } from 'vuetify';
+import { mdiFitToScreenOutline, mdiRotate3dVariant, mdiLayersOutline, mdiCameraOutline, mdiArrowUpBold, mdiFullscreen, mdiFullscreenExit, mdiGrid, mdiEye, mdiEyeOff, mdiRulerSquare } from '@mdi/js';
+import { api } from '../../api.js';
+import { notify } from '../../notice.js';
+import { defaultUpAxis, typeOf, upAxisOf } from '../../viewer/fileTypes.js';
+import ViewerSwatch from './ViewerSwatch.vue';
+
+const props = defineProps({
+  files: { type: Array, required: true },
+  shown: { type: [Number, String], default: null },
+  modelId: { type: Number, default: null },
+  canEdit: { type: Boolean, default: false },
+  // Takes the cover picture by itself once the file is drawn (a model with none yet).
+  autoCover: { type: Boolean, default: false }
+});
+const emit = defineEmits(['update:shown', 'upright', 'cover-saved']);
+
+const COLORS = [
+  { color: '#00ccee', label: 'Cyan' }, { color: '#f97316', label: 'Orange' }, { color: '#10b981', label: 'Green' },
+  { color: '#8b5cf6', label: 'Purple' }, { color: '#eab308', label: 'Gold' }, { color: '#f1f5f9', label: 'White' },
+  { color: '#475569', label: 'Slate black' }
+];
+const PART_COLORS = [0x00ccee, 0xf97316, 0x10b981, 0x8b5cf6, 0xeab308, 0xec4899, 0x38bdf8, 0xa855f7];
+const VIEWS = [['iso', 'Angled'], ['top', 'Top'], ['front', 'Front'], ['side', 'Side']];
+const SHADINGS = [['solid', 'Solid'], ['wireframe', 'Wire'], ['xray', 'X-Ray']];
+
+const theme = useTheme();
+const frame = ref(null);
+const host = ref(null);
+const state = ref('loading'); // loading, ready, error
+const message = ref('');
+const progress = ref('');
+const triangles = ref(0);
+const dims = ref('');
+const spinning = ref(true);
+const gridShown = ref(true);
+const shading = ref('solid');
+const view = ref('iso');
+const color = ref('accent');
+const hasOriginal = ref(false);
+const parts = ref([]); // a 3MF's objects: { name, color, visible }
+const partsOpen = ref(false);
+const fullscreen = ref(false);
+const busy = ref(false);
+
+const choice = computed({ get: () => props.shown, set: v => emit('update:shown', v) });
+const single = computed(() => (choice.value === 'all' ? null : props.files.find(f => f.id === choice.value) || null));
+const accent = computed(() => theme.current.value.colors.primary);
+const partChoices = computed(() => [
+  { title: `All ${props.files.length} files on the plate`, value: 'all' },
+  ...props.files.map(f => ({ title: f.original_name || f.filename, value: f.id }))
+]);
+
+let THREE = null;
+let loaders = null;
+let renderer = null;
+let scene = null;
+let camera = null;
+let controls = null;
+let floor = null;
+let content = null;
+let meshes = [];
+let resizer = null;
+let frameId = null;
+let destroyed = false;
+let loadSeq = 0;
+let span = 1;
+let coverTaken = false;
+
+function draw() {
+  if (renderer && scene && camera) renderer.render(scene, camera);
+}
+
+/** Draws while it spins; otherwise only when something changes. */
+function loop() {
+  frameId = null;
+  if (destroyed || !controls) return;
+  controls.update();
+  draw();
+  if (spinning.value && !document.hidden) frameId = requestAnimationFrame(loop);
+}
+function startLoop() { if (frameId == null) frameId = requestAnimationFrame(loop); }
+
+function colorHex() {
+  return new THREE.Color(color.value === 'accent' || color.value === 'original' ? accent.value : color.value).getHex();
+}
+
+/** Puts the shading and color picked on every part. */
+function paint() {
+  if (!THREE) return;
+  const hex = colorHex();
+  for (const m of meshes) {
+    const own = m.userData.original;
+    const useOwn = color.value === 'original' && own;
+    if (useOwn) {
+      if (m.userData.painted) {
+        m.material = Array.isArray(own) ? own.map(x => x.clone()) : own.clone();
+        m.userData.painted = false;
+      }
+    } else {
+      const base = m.userData.partColor != null && color.value === 'accent' ? m.userData.partColor : hex;
+      (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => {
+        if (mat.map) mat.map = null;
+        mat.vertexColors = false;
+        if (mat.color) mat.color.setHex(base);
+        mat.needsUpdate = true;
+      });
+      m.userData.painted = true;
+    }
+    (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => {
+      if (!('wireframe' in mat)) return;
+      if (mat.userData.baseOpacity == null) mat.userData.baseOpacity = mat.opacity;
+      const base = useOwn ? mat.userData.baseOpacity : 1;
+      mat.wireframe = shading.value === 'wireframe';
+      mat.opacity = shading.value === 'xray' ? 0.35 * base : base;
+      mat.transparent = mat.opacity < 1;
+      mat.depthWrite = shading.value !== 'xray';
+      mat.needsUpdate = true;
+    });
+  }
+  draw();
+}
+
+function setView(which) {
+  view.value = which;
+  if (!camera || !content) return;
+  const box = new THREE.Box3().setFromObject(content);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const d = Math.max(size.x, size.y, size.z, 1) * 1.9;
+  const at = { iso: [0.8, 0.7, 1], top: [0, 1, 0.0001], front: [0, 0.15, 1], side: [1, 0.15, 0] }[which];
+  const dir = new THREE.Vector3(...at).normalize().multiplyScalar(d);
+  camera.position.copy(center).add(dir);
+  camera.near = d / 200;
+  camera.far = d * 50;
+  camera.updateProjectionMatrix();
+  controls.target.copy(center);
+  controls.update();
+  draw();
+}
+
+const fitView = () => setView(view.value);
+
+function sizeText(s) {
+  const n = v => (Math.round(v * 10) / 10).toFixed(1);
+  return `${n(s.x)} × ${n(s.y)} × ${n(s.z)} mm`;
+}
+
+function clearContent() {
+  if (content) {
+    scene.remove(content);
+    loaders.disposeObject(content);
+  }
+  content = null;
+  meshes = [];
+  parts.value = [];
+  partsOpen.value = false;
+}
+
+/** Sets an object on the floor in the middle. */
+function setOnFloor(object) {
+  object.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(object);
+  object.position.y -= box.min.y;
+}
+
+async function show() {
+  const seq = ++loadSeq;
+  state.value = 'loading';
+  message.value = '';
+  progress.value = '';
+  try {
+    const list = choice.value === 'all' ? props.files : single.value ? [single.value] : [];
+    if (!list.length) throw new Error('No 3D file to show');
+    const loaded = [];
+    for (let i = 0; i < list.length; i++) {
+      const part = list.length > 1 ? PART_COLORS[i % PART_COLORS.length] : colorHex();
+      try {
+        loaded.push({ file: list[i], part: list.length > 1 ? part : null, ...(await loaders.loadFile(list[i], part, t => { if (seq === loadSeq) progress.value = t; })) });
+      } catch (e) {
+        if (list.length === 1) throw e;
+      }
+      if (destroyed || seq !== loadSeq) return;
+    }
+    if (!loaded.length) throw new Error('None of these files could be drawn');
+    clearContent();
+    content = new THREE.Group();
+    let footprint = { x: 0, y: 0, z: 0 };
+    if (loaded.length === 1) {
+      const one = loaded[0];
+      setOnFloor(one.object);
+      content.add(one.object);
+      footprint = one.rawSize;
+    } else {
+      // All of them on the plate in rows, 14 mm apart, each on the floor.
+      const cols = Math.ceil(Math.sqrt(loaded.length));
+      const boxes = loaded.map(l => new THREE.Box3().setFromObject(l.object).getSize(new THREE.Vector3()));
+      const cell = Math.max(...boxes.map(b => Math.max(b.x, b.z))) + 14;
+      loaded.forEach((l, i) => {
+        const wrap = new THREE.Group();
+        wrap.add(l.object);
+        setOnFloor(l.object);
+        wrap.position.set((i % cols - (cols - 1) / 2) * cell, 0, (Math.floor(i / cols) - (Math.ceil(loaded.length / cols) - 1) / 2) * cell);
+        content.add(wrap);
+      });
+      content.updateMatrixWorld(true);
+      const all = new THREE.Box3().setFromObject(content).getSize(new THREE.Vector3());
+      footprint = { x: all.x, y: all.z, z: all.y };
+    }
+    meshes = loaded.flatMap(l => l.meshes.map(m => { m.userData.partColor = l.part; return m; }));
+    hasOriginal.value = loaded.some(l => l.nativeColors);
+    color.value = hasOriginal.value ? 'original' : (COLORS.some(c => c.color === color.value) ? color.value : 'accent');
+    scene.add(content);
+    triangles.value = meshes.reduce((n, m) => {
+      const g = m.geometry;
+      if (!m.isMesh || !g) return n;
+      return n + (g.index ? g.index.count : g.attributes.position.count) / 3;
+    }, 0);
+    dims.value = sizeText(footprint) + (loaded.length > 1 ? ' (on the plate)' : '');
+    // A 3MF with several objects lists them, to show or hide each.
+    const one = loaded.length === 1 ? loaded[0] : null;
+    parts.value = one && one.is3MF && one.meshes.length > 1
+      ? one.meshes.map((m, i) => ({ name: m.name || `Object ${i + 1}`, color: `#${(Array.isArray(m.material) ? m.material[0] : m.material).color.getHexString()}`, visible: true }))
+      : [];
+
+    const size = new THREE.Box3().setFromObject(content).getSize(new THREE.Vector3());
+    span = Math.max(size.x, size.z, size.y, 1);
+    if (floor) { scene.remove(floor); floor.geometry.dispose(); floor.material.dispose(); }
+    const line = new THREE.Color(theme.current.value.colors['on-surface-variant'] || '#888888');
+    floor = new THREE.GridHelper(Math.ceil(span * 2.4 / 10) * 10, 24, line, line);
+    floor.material.transparent = true;
+    floor.material.opacity = 0.3;
+    floor.visible = gridShown.value;
+    scene.add(floor);
+    paint();
+    setView(view.value);
+    state.value = 'ready';
+    startLoop();
+    if (props.autoCover && props.canEdit && !coverTaken) {
+      coverTaken = true;
+      setTimeout(() => { if (!destroyed && state.value === 'ready') takeCover(true); }, 2500);
+    }
+  } catch (e) {
+    if (destroyed || seq !== loadSeq) return;
+    clearContent();
+    draw();
+    state.value = 'error';
+    message.value = e && e.message ? e.message : 'This file could not be shown';
+  }
+}
+
+function togglePart(i) {
+  const p = parts.value[i];
+  p.visible = !p.visible;
+  if (meshes[i]) meshes[i].visible = p.visible;
+  draw();
+}
+
+/** Saves what the viewer shows now as the model's cover picture. */
+async function takeCover(quiet = false) {
+  if (!renderer || !props.modelId) return;
+  busy.value = true;
+  try {
+    draw();
+    const blob = await new Promise(resolve => renderer.domElement.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('The picture could not be made');
+    const form = new FormData();
+    form.append('thumbnail', new File([blob], `thumb_${props.modelId}.png`, { type: 'image/png' }));
+    const headers = {};
+    const csrf = localStorage.getItem('pv_csrf_token');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+    const res = await fetch(`/api/models/${Number(props.modelId)}/thumbnail`, { method: 'POST', body: form, headers, credentials: 'same-origin' });
+    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) || 'The cover picture could not be saved');
+    if (!quiet) notify('This view is the cover picture now.');
+    emit('cover-saved');
+  } catch (e) {
+    if (!quiet) notify(e.message, 'error');
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** Turns the file shown the other way up (Y-up or Z-up) and saves that for it. */
+async function upright() {
+  const f = single.value;
+  if (!f) return;
+  const next = upAxisOf(f) === 'y' ? 'z' : 'y';
+  // The type's own default is saved as no setting.
+  const saved = next === defaultUpAxis(typeOf(f)) ? null : next;
+  busy.value = true;
+  try {
+    await api(`/api/files/${Number(f.id)}/up-axis`, { method: 'PUT', body: JSON.stringify({ up_axis: saved }) });
+    emit('upright', f.id, saved);
+    notify(`${f.original_name || 'The file'} is turned ${next === 'y' ? 'Y' : 'Z'}-up now.`);
+  } catch (e) {
+    notify(e.message, 'error');
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function toggleFullscreen() {
+  if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
+  if (frame.value && frame.value.requestFullscreen) {
+    try { await frame.value.requestFullscreen(); return; } catch (e) { /* falls back to filling the window */ }
+  }
+  fullscreen.value = !fullscreen.value;
+}
+const onFullscreen = () => { fullscreen.value = Boolean(document.fullscreenElement); };
+const onVisible = () => { if (!document.hidden && spinning.value) startLoop(); };
+
+onMounted(async () => {
+  try {
+    const [three, { OrbitControls }, l] = await Promise.all([
+      import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('../../viewer/loaders.js')
+    ]);
+    if (destroyed) return;
+    THREE = three;
+    loaders = l;
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    host.value.appendChild(renderer.domElement);
+    scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 2);
+    sun.position.set(1, 2, 1.5);
+    scene.add(sun);
+    const back = new THREE.DirectionalLight(0xffffff, 0.8);
+    back.position.set(-1, 1, -1.5);
+    scene.add(back);
+    camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1000);
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.autoRotate = spinning.value;
+    controls.autoRotateSpeed = 1.2;
+    controls.addEventListener('change', () => { if (!spinning.value) draw(); });
+    // Turning it by hand stops the spin.
+    controls.addEventListener('start', () => { if (spinning.value) { spinning.value = false; } });
+    const resize = () => {
+      if (!host.value) return;
+      const w = host.value.clientWidth;
+      const h = host.value.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      draw();
+    };
+    resizer = new ResizeObserver(resize);
+    resizer.observe(host.value);
+    resize();
+    document.addEventListener('fullscreenchange', onFullscreen);
+    document.addEventListener('visibilitychange', onVisible);
+    await show();
+  } catch (e) {
+    state.value = 'error';
+    message.value = 'The 3D viewer could not start on this device.';
+  }
+});
+
+watch(() => [choice.value, single.value && single.value.up_axis], () => { if (THREE) show(); });
+watch(spinning, v => { if (controls) { controls.autoRotate = v; if (v) startLoop(); } });
+watch(gridShown, v => { if (floor) { floor.visible = v; draw(); } });
+watch([shading, color], paint);
+watch(accent, () => paint());
+
+onBeforeUnmount(() => {
+  destroyed = true;
+  if (frameId != null) cancelAnimationFrame(frameId);
+  document.removeEventListener('fullscreenchange', onFullscreen);
+  document.removeEventListener('visibilitychange', onVisible);
+  if (resizer) resizer.disconnect();
+  if (controls) controls.dispose();
+  if (content && loaders) loaders.disposeObject(content);
+  if (renderer) {
+    renderer.dispose();
+    renderer.forceContextLoss();
+    renderer.domElement.remove();
+  }
+});
+
+defineExpose({ takeCover });
+</script>
+
+<template>
+  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)">
+    <div class="viewer__stage">
+      <div ref="host" class="viewer__canvas" />
+
+      <div class="viewer__top">
+        <div class="viewer__left">
+          <span v-if="state === 'ready' && dims" class="viewer__pill" data-test="viewer-size"><v-icon :icon="mdiRulerSquare" size="14" />{{ dims }}</span>
+          <v-select v-if="props.files.length > 1" v-model="choice" :items="partChoices" density="compact" variant="solo-filled" hide-details flat class="viewer__parts-select" aria-label="Which file to show" data-test="viewer-file-select" />
+        </div>
+        <div class="viewer__tools">
+          <v-btn size="small" :variant="spinning ? 'flat' : 'tonal'" :color="spinning ? 'primary' : undefined" :prepend-icon="mdiRotate3dVariant" :aria-pressed="spinning" data-test="viewer-spin" @click="spinning = !spinning">Spin</v-btn>
+          <v-btn v-if="parts.length" size="small" :variant="partsOpen ? 'flat' : 'tonal'" :color="partsOpen ? 'primary' : undefined" :prepend-icon="mdiLayersOutline" data-test="viewer-parts" @click="partsOpen = !partsOpen">Parts</v-btn>
+          <v-btn v-if="props.modelId && props.canEdit && state === 'ready'" size="small" variant="tonal" :prepend-icon="mdiCameraOutline" :loading="busy" title="Make this view the model's cover picture" data-test="viewer-cover" @click="takeCover()">Cover</v-btn>
+          <v-btn v-if="props.canEdit && single && state !== 'loading'" size="small" variant="tonal" :prepend-icon="mdiArrowUpBold" :disabled="busy" title="Lying on its side? Turn this file the other way up. LayerLoft remembers it; the file itself isn't changed." data-test="viewer-upright" @click="upright">Upright</v-btn>
+          <v-btn icon size="small" variant="tonal" :aria-label="fullscreen ? 'Leave full screen' : 'Full screen'" data-test="viewer-fullscreen" @click="toggleFullscreen"><v-icon :icon="fullscreen ? mdiFullscreenExit : mdiFullscreen" /></v-btn>
+        </div>
+      </div>
+
+      <v-card v-if="partsOpen && parts.length" class="viewer__drawer" data-test="viewer-parts-list">
+        <v-card-subtitle class="viewer__drawer-title">3MF objects · {{ parts.length }} parts</v-card-subtitle>
+        <v-list density="compact" class="viewer__drawer-list">
+          <v-list-item v-for="(p, i) in parts" :key="i" :title="p.name">
+            <template #prepend><ViewerSwatch :color="p.color" :label="p.name" class="viewer__part-dot" /></template>
+            <template #append>
+              <v-btn icon size="x-small" variant="text" :aria-label="p.visible ? `Hide ${p.name}` : `Show ${p.name}`" @click="togglePart(i)"><v-icon :icon="p.visible ? mdiEye : mdiEyeOff" /></v-btn>
+            </template>
+          </v-list-item>
+        </v-list>
+      </v-card>
+
+      <div v-if="state === 'loading'" class="viewer__overlay">
+        <v-progress-circular indeterminate color="primary" aria-label="Loading the 3D view" />
+        <span v-if="progress" class="viewer__progress">{{ progress }}</span>
+      </div>
+      <div v-else-if="state === 'error'" class="viewer__overlay viewer__overlay--error" data-test="viewer-error">{{ message }}</div>
+
+      <div v-if="state === 'ready'" class="viewer__dock" data-test="viewer-dock">
+        <v-btn-toggle v-model="view" mandatory density="compact" variant="tonal" divided class="viewer__group" aria-label="Camera view">
+          <v-btn v-for="[id, label] in VIEWS" :key="id" :value="id" size="small" :data-test="`viewer-view-${id}`" @click="setView(id)">{{ label }}</v-btn>
+        </v-btn-toggle>
+        <v-btn-toggle v-model="shading" mandatory density="compact" variant="tonal" divided class="viewer__group" aria-label="Shading">
+          <v-btn v-for="[id, label] in SHADINGS" :key="id" :value="id" size="small" :data-test="`viewer-shading-${id}`">{{ label }}</v-btn>
+        </v-btn-toggle>
+        <div class="viewer__swatches" role="group" aria-label="Model color">
+          <ViewerSwatch v-if="hasOriginal" color="original" label="The file's own colors" :picked="color === 'original'" @pick="color = 'original'" />
+          <ViewerSwatch :color="accent" label="Accent color" :picked="color === 'accent'" @pick="color = 'accent'" />
+          <ViewerSwatch v-for="c in COLORS" :key="c.color" :color="c.color" :label="c.label" :picked="color === c.color" @pick="color = c.color" />
+        </div>
+        <v-btn icon size="small" :variant="gridShown ? 'flat' : 'tonal'" :color="gridShown ? 'primary' : undefined" :aria-pressed="gridShown" aria-label="Floor grid" data-test="viewer-grid" @click="gridShown = !gridShown"><v-icon :icon="mdiGrid" /></v-btn>
+        <v-btn icon size="small" variant="tonal" aria-label="Fit the model in view" data-test="viewer-fit" @click="fitView()"><v-icon :icon="mdiFitToScreenOutline" /></v-btn>
+      </div>
+    </div>
+    <div class="viewer__footer">
+      <span v-if="single" class="viewer__file"><v-chip size="x-small" label>{{ String(single.file_type || '').toUpperCase() }}</v-chip>{{ single.original_name || single.filename }}</span>
+      <span v-if="state === 'ready'">{{ Math.round(triangles).toLocaleString() }} triangles</span>
+      <span class="viewer__hint">Drag to turn · Pinch or scroll to zoom · Two fingers or right-drag to move</span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.viewer {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--ll-radius-lg);
+  overflow: hidden;
+  background: rgb(var(--v-theme-surface-variant));
+}
+.viewer--full,
+.viewer:fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  border-radius: 0;
+}
+.viewer__stage {
+  position: relative;
+  flex: 1;
+  min-height: 280px;
+}
+.viewer__canvas {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.viewer__canvas :deep(canvas) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.viewer__top {
+  position: absolute;
+  top: var(--ll-space-2);
+  left: var(--ll-space-2);
+  right: var(--ll-space-2);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--ll-space-2);
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.viewer__top > * {
+  pointer-events: auto;
+}
+.viewer__left,
+.viewer__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ll-space-1);
+}
+.viewer__tools {
+  justify-content: flex-end;
+}
+.viewer__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ll-space-1);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: var(--ll-text-xs);
+  font-weight: 600;
+  background: rgba(var(--v-theme-surface), 0.85);
+}
+.viewer__parts-select {
+  max-width: 260px;
+  min-width: 180px;
+}
+.viewer__drawer {
+  position: absolute;
+  top: 52px;
+  left: var(--ll-space-2);
+  width: 250px;
+  max-height: 60%;
+  overflow-y: auto;
+  z-index: 2;
+}
+.viewer__drawer-title {
+  padding-top: var(--ll-space-2);
+}
+.viewer__part-dot {
+  width: 12px;
+  height: 12px;
+  margin-right: var(--ll-space-2);
+}
+.viewer__overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ll-space-2);
+  padding: var(--ll-space-4);
+  text-align: center;
+}
+.viewer__progress,
+.viewer__overlay--error {
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+.viewer__dock {
+  position: absolute;
+  left: var(--ll-space-2);
+  right: var(--ll-space-2);
+  bottom: var(--ll-space-2);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--ll-space-2);
+  padding: var(--ll-space-1) var(--ll-space-2);
+  border-radius: var(--ll-radius-md);
+  background: rgba(var(--v-theme-surface), 0.85);
+}
+.viewer__swatches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.viewer__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ll-space-1) var(--ll-space-3);
+  padding: var(--ll-space-2) var(--ll-space-3);
+  font-size: var(--ll-text-xs);
+  color: rgb(var(--v-theme-on-surface-variant));
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+.viewer__file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ll-space-1);
+  overflow-wrap: anywhere;
+}
+.viewer__hint {
+  margin-left: auto;
+}
+@media (max-width: 599px) {
+  .viewer__tools :deep(.v-btn__prepend) {
+    margin-inline-end: 0;
+  }
+  .viewer__hint {
+    display: none;
+  }
+}
+</style>
