@@ -11,7 +11,7 @@ import { mdiMenu, mdiMenuOpen } from '@mdi/js';
 import PageBoundary from './components/PageBoundary.vue';
 import AppNavigation from './components/AppNavigation.vue';
 import PhoneTabBar from './components/PhoneTabBar.vue';
-import { loadSession } from './session.js';
+import { sessionReady } from './session.js';
 
 const { width } = useDisplay();
 // Phone under 600 px wide, tablet up to 1279 px, computer from 1280 px.
@@ -30,7 +30,7 @@ const drawerOpen = computed({
   set: v => { if (size.value === 'phone') phoneOpen.value = v; }
 });
 
-onMounted(() => { loadSession(); });
+onMounted(() => { sessionReady(); });
 </script>
 
 <template>
