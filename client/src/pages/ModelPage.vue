@@ -300,7 +300,7 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
           <v-tab value="details" data-test="tab-details">Details</v-tab>
           <v-tab value="files" data-test="tab-files">Files ({{ files.length }})</v-tab>
           <v-tab value="prints" data-test="tab-prints">Print history ({{ (model.prints || []).length }})</v-tab>
-          <v-tab v-if="showAi" value="ai" data-test="tab-ai">AI suggestions</v-tab>
+          <v-tab v-if="showAi" value="ai" data-test="tab-ai">{{ phone ? 'AI' : 'AI suggestions' }}</v-tab>
         </v-tabs>
 
         <div v-if="tab === 'details'" class="model__panels">

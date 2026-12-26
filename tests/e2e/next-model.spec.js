@@ -357,10 +357,19 @@ test.describe('on a phone', () => {
   test('the model page fits the screen, with the viewer on top and the rest under More', async ({ page }) => {
     const id = await createModel(page, { name: 'E2E Next Phone Model', files: ['cube.stl'], variant: 'next-phone' });
     try {
+      // One of your AI providers on (answered for this page only), so the AI tab shows.
+      await page.route('**/api/ai/status', route => route.fulfill({ json: { available: true, suggest_new_uploads: false, providers: [] } }));
+      await page.route(`**/api/ai/models/${id}/suggestions`, route => route.fulfill({ json: { available: true, providers: [], tags: [], category: null, description: null, status: 'ready' } }));
       await page.goto(`/next/#/models/${id}`);
       await expectDrawn(page);
       const box = await viewer(page).boundingBox();
       expect(box.width).toBeGreaterThan(300);
+      // Stacked in the computer's order: the viewer, the model's facts, then the tabs.
+      const facts = await page.locator('[data-test="model-facts"]').boundingBox();
+      const tabsBox = await page.locator('[data-test="model-tabs"]').boundingBox();
+      expect(facts.y).toBeGreaterThan(box.y + box.height - 1);
+      expect(tabsBox.y).toBeGreaterThan(facts.y + facts.height - 1);
+      await expect(page.locator('[data-test="tab-ai"]')).toHaveText('AI');
       await expect(page.locator('[data-test="model-action-download"]')).toBeVisible();
       await expect(page.locator('[data-test="model-action-edit"]')).toBeVisible();
       await page.locator('[data-test="model-action-more"]').click();
