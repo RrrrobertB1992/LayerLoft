@@ -93,6 +93,19 @@ test.describe('on a computer', () => {
       const dockBox = await dock.boundingBox();
       const viewBox = await viewer(page).boundingBox();
       expect(dockBox.y + dockBox.height).toBeGreaterThan(viewBox.y + viewBox.height - 30);
+      // It spans the viewer, 8 px in from each side.
+      expect(Math.abs(dockBox.x - (viewBox.x + 8))).toBeLessThan(2);
+      expect(Math.abs(dockBox.x + dockBox.width - (viewBox.x + viewBox.width - 8))).toBeLessThan(2);
+      // Zoom to fit brings the whole model back into view after zooming in.
+      await dock.locator('[data-test="viewer-zoom-fit"]').click();
+      await expect(viewer(page)).toHaveAttribute('data-fit-distance', /\d/);
+      const fitted = await viewer(page).getAttribute('data-fit-distance');
+      await page.mouse.move(viewBox.x + viewBox.width / 2, viewBox.y + viewBox.height / 2);
+      await page.mouse.wheel(0, -600);
+      // Zooming by hand leaves the fit.
+      await expect(viewer(page)).not.toHaveAttribute('data-fit-distance', /./);
+      await dock.locator('[data-test="viewer-zoom-fit"]').click();
+      await expect(viewer(page)).toHaveAttribute('data-fit-distance', fitted);
       for (const v of ['top', 'front', 'side', 'iso']) {
         await dock.locator(`[data-test="viewer-view-${v}"]`).click();
         await expect(dock.locator(`[data-test="viewer-view-${v}"]`)).toHaveAttribute('aria-pressed', 'true');
@@ -443,7 +456,7 @@ test.describe('on a phone', () => {
         expect(b.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.d.right);
         expect(b.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.screen);
       }
-      expect(fit.buttons).toHaveLength(7);
+      expect(fit.buttons).toHaveLength(8);
       const btn = await dock.locator('[data-test="viewer-shading-xray"]').boundingBox();
       expect(btn.height).toBeGreaterThanOrEqual(40);
       await dock.locator('[data-test="viewer-shading-xray"]').tap();

@@ -10,7 +10,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useTheme } from 'vuetify';
-import { mdiRestore, mdiRotate3dVariant, mdiLayersOutline, mdiCameraOutline, mdiArrowUpBold, mdiFullscreen, mdiFullscreenExit, mdiEye, mdiEyeOff, mdiTuneVariant, mdiRuler } from '@mdi/js';
+import { mdiRestore, mdiRotate3dVariant, mdiLayersOutline, mdiCameraOutline, mdiArrowUpBold, mdiFullscreen, mdiFullscreenExit, mdiEye, mdiEyeOff, mdiTuneVariant, mdiRuler, mdiFitToScreenOutline } from '@mdi/js';
 import { api } from '../../api.js';
 import { notify } from '../../notice.js';
 import { defaultUpAxis, typeOf, upAxisOf } from '../../viewer/fileTypes.js';
@@ -162,6 +162,28 @@ function setView(which) {
 }
 
 const fitView = () => setView(view.value);
+
+// Zoom to fit: the whole model fills the view, seen from where you turned it to.
+const fitDistance = ref(0);
+function zoomToFit() {
+  if (!camera || !content || !controls) return;
+  const sphere = new THREE.Box3().setFromObject(content).getBoundingSphere(new THREE.Sphere());
+  const radius = Math.max(sphere.radius, 0.5);
+  const vertical = THREE.MathUtils.degToRad(camera.fov) / 2;
+  const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
+  const d = (radius / Math.sin(Math.min(vertical, horizontal))) * 1.05;
+  const dir = camera.position.clone().sub(controls.target);
+  if (dir.lengthSq() < 1e-9) dir.set(0.8, 0.7, 1);
+  dir.normalize();
+  camera.position.copy(sphere.center).add(dir.multiplyScalar(d));
+  camera.near = d / 200;
+  camera.far = d * 50;
+  camera.updateProjectionMatrix();
+  controls.target.copy(sphere.center);
+  controls.update();
+  fitDistance.value = Math.round(d * 10) / 10;
+  draw();
+}
 
 function sizeText(s) {
   const n = v => (Math.round(v * 10) / 10).toFixed(1);
@@ -356,7 +378,7 @@ onMounted(async () => {
     controls.autoRotateSpeed = 1.2;
     controls.addEventListener('change', () => { if (!spinning.value) draw(); });
     // Turning it by hand stops the spin.
-    controls.addEventListener('start', () => { if (spinning.value) { spinning.value = false; } });
+    controls.addEventListener('start', () => { fitDistance.value = 0; if (spinning.value) { spinning.value = false; } });
     const resize = () => {
       if (!host.value) return;
       const w = host.value.clientWidth;
@@ -404,7 +426,7 @@ defineExpose({ takeCover });
 </script>
 
 <template>
-  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'" :data-drawn-shading="drawnShading">
+  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'" :data-drawn-shading="drawnShading" :data-fit-distance="fitDistance || undefined">
     <div ref="host" class="viewer__canvas" />
 
     <div class="viewer__chips">
@@ -444,6 +466,8 @@ defineExpose({ takeCover });
       <button v-for="[id, label, title] in VIEWS" :key="id" type="button" class="viewer__dock-btn" :class="{ 'viewer__dock-btn--on': view === id }" :aria-pressed="view === id" :title="title" :data-test="`viewer-view-${id}`" @click="view = id; setView(id)">{{ label }}</button>
       <span class="viewer__dock-sep" aria-hidden="true" />
       <button v-for="[id, label] in SHADINGS" :key="id" type="button" class="viewer__dock-btn" :class="{ 'viewer__dock-btn--on': shading === id }" :aria-pressed="shading === id" :data-test="`viewer-shading-${id}`" @click="shading = id">{{ label }}</button>
+      <span class="viewer__dock-sep" aria-hidden="true" />
+      <button type="button" class="viewer__dock-btn viewer__dock-btn--icon" aria-label="Zoom to fit" title="Zoom to fit" data-test="viewer-zoom-fit" @click="zoomToFit"><v-icon :icon="mdiFitToScreenOutline" size="20" /></button>
     </div>
 
     <v-card v-if="partsOpen && parts.length" class="viewer__drawer" data-test="viewer-parts-list">
@@ -525,15 +549,11 @@ defineExpose({ takeCover });
   max-width: calc(100% - 24px);
 }
 .viewer__dock {
-  /* Centered with left, right and auto margins: left: 50% would give it only half the
-     viewer's width to grow in. */
+  /* Across the whole width of the viewer, 8 px in from each side. */
   position: absolute;
   left: 8px;
   right: 8px;
   bottom: var(--ll-space-3);
-  width: max-content;
-  max-width: calc(100% - 16px);
-  margin: 0 auto;
   display: flex;
   align-items: center;
   gap: 1px;
@@ -545,7 +565,12 @@ defineExpose({ takeCover });
   border-radius: var(--ll-radius-md);
 }
 .viewer__dock-btn {
-  flex: none;
+  /* The row spans the viewer, its buttons sharing the width. */
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   min-width: 36px;
   height: 40px;
   padding: 0 7px;
@@ -562,7 +587,11 @@ defineExpose({ takeCover });
   background: rgb(var(--v-theme-primary));
   color: rgb(var(--v-theme-on-primary));
 }
-/* On a phone the seven buttons fit across a 360 px screen. */
+.viewer__dock-btn--icon {
+  flex: 0 0 auto;
+  min-width: 44px;
+}
+/* On a phone the buttons fit across a 360 px screen. */
 @media (max-width: 599px) {
   .viewer__dock-btn {
     min-width: 32px;
