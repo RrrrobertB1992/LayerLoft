@@ -244,8 +244,18 @@ test.describe('on a computer', () => {
       const tabs = page.locator('[data-test="model-tabs"] [role="tab"]');
       await expect(tabs.last()).toHaveText('AI suggestions');
       await expect(page.locator('[data-test="ai-panel"]')).toHaveCount(0);
+      // Scrolled down to the tabs, a shorter tab keeps the page where it is.
+      await page.locator('[data-test="model-tabs"]').evaluate(el => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 8));
+      const body = page.locator('[data-test="model-tab-body"]');
+      const tall = (await body.boundingBox()).height;
+      const scrolled = await page.evaluate(() => window.scrollY);
       await page.locator('[data-test="tab-ai"]').click();
       await expect(page.locator('[data-test="ai-panel"]')).toContainText('e2e-ai-tag');
+      expect((await body.boundingBox()).height).toBeGreaterThanOrEqual(tall - 1);
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+      await page.locator('[data-test="tab-prints"]').click();
+      await expect(page.locator('[data-test="print-history"]')).toBeVisible();
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
       expectNoBrowserErrors(page);
     } finally {
       await api(page, 'DELETE', `/api/models/${id}`);

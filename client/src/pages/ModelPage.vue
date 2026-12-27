@@ -55,6 +55,16 @@ const open = ref({}); // which window is open
 const deleting = ref({ kind: 'model', id: null, name: '' });
 const sending = ref(null);
 const tab = ref('details');
+// The tabs under the viewer keep the height of the tallest one opened so far, so
+// switching from a long tab to a short one doesn't make the page jump up.
+const tabBody = ref(null);
+const tabMin = ref(0);
+const tabMinHeight = computed(() => `${tabMin.value}px`);
+watch(tab, () => {
+  const el = tabBody.value;
+  if (el) tabMin.value = Math.max(tabMin.value, el.offsetHeight);
+});
+watch(() => route.params.id, () => { tabMin.value = 0; });
 const sideTab = ref('model'); // beside the viewer: the model's facts and files, or its 3MF project
 const beds = ref([]); // your printers' beds, for the size line in the viewer
 
@@ -303,6 +313,7 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
           <v-tab v-if="showAi" value="ai" data-test="tab-ai">{{ phone ? 'AI' : 'AI suggestions' }}</v-tab>
         </v-tabs>
 
+        <div ref="tabBody" class="model__tab-body" data-test="model-tab-body">
         <div v-if="tab === 'details'" class="model__panels">
           <InfoPanel v-if="hasAbout" :title="model.description ? 'Description' : 'Tags and links'">
             <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
@@ -333,6 +344,7 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
         </div>
         <div v-else class="model__panels">
           <PrintHistoryPanel :prints="model.prints || []" :can-edit="editable" @log="open.print = true" @changed="load({ quiet: true })" />
+        </div>
         </div>
       </section>
 
@@ -498,6 +510,9 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
   display: flex;
   flex-direction: column;
   gap: var(--ll-space-4);
+}
+.model__tab-body {
+  min-height: v-bind(tabMinHeight);
 }
 .model__grid {
   display: grid;
