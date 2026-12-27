@@ -558,6 +558,13 @@ defineExpose({ takeCover });
   background: rgb(var(--v-theme-primary));
   color: rgb(var(--v-theme-on-primary));
 }
+/* On a phone the seven buttons fit across a 360 px screen. */
+@media (max-width: 599px) {
+  .viewer__dock-btn {
+    min-width: 32px;
+    padding: 0 4px;
+  }
+}
 .viewer__dock-sep {
   flex: none;
   width: 1px;
