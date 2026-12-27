@@ -1,6 +1,10 @@
 // The new LayerLoft front end (issue #67): Vue, Vuetify and one file per page.
 import { createApp } from 'vue';
 import 'vuetify/styles';
+// Roboto, the font of the dark and light themes (the mockup's look), from LayerLoft itself.
+import '@fontsource/roboto/latin-400.css';
+import '@fontsource/roboto/latin-500.css';
+import '@fontsource/roboto/latin-700.css';
 import './styles/tokens.css';
 import App from './App.vue';
 import router from './router.js';

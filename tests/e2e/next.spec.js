@@ -46,7 +46,7 @@ test('themes are data: switching to Light and to a theme made on the spot', asyn
   await openNext(page);
   const app = page.locator('.v-application');
   await expect(app).toHaveClass(/v-theme--layerloftDark/);
-  await expect.poll(() => app.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(17, 18, 21)');
+  await expect.poll(() => app.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(18, 18, 18)');
 
   await page.evaluate(() => window.LayerLoftTheme.apply(window.LayerLoftTheme.builtIn.find(t => t.name === 'layerloftLight')));
   await expect(app).toHaveClass(/v-theme--layerloftLight/);

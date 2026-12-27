@@ -22,7 +22,8 @@ const ACCENT = {
   info: '#0ea5e9'
 };
 
-const DEFAULT_FONT = "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif";
+// The mockup Joey picked (issue #67) is Material's own look: Roboto on dark grey.
+const DEFAULT_FONT = "'Roboto', system-ui, -apple-system, 'Segoe UI', sans-serif";
 
 /** LayerLoft's own themes, taken from the ones it has today (public/css/style.css). */
 export const BUILT_IN_THEMES = [
@@ -32,13 +33,15 @@ export const BUILT_IN_THEMES = [
     dark: true,
     colors: {
       ...ACCENT,
-      background: '#111215',
-      surface: '#16171b',
-      'surface-bright': '#1e2025',
-      'surface-variant': '#1e2025',
+      background: '#121212',
+      surface: '#1e1e1e',
+      'surface-bright': '#2c2c2c',
+      'surface-variant': '#2c2c2c',
       'on-background': '#f3f4f6',
       'on-surface': '#f3f4f6',
-      'on-surface-variant': '#9ca3af'
+      'on-surface-variant': '#9ca3af',
+      // Behind the 3D viewer: dark in every theme, as today's viewer.
+      media: '#161625'
     },
     rounded: 'md',
     density: 'default',
@@ -56,7 +59,8 @@ export const BUILT_IN_THEMES = [
       'surface-variant': '#141414',
       'on-background': '#ffffff',
       'on-surface': '#ffffff',
-      'on-surface-variant': '#aaaaaa'
+      'on-surface-variant': '#aaaaaa',
+      media: '#0a0a0a'
     },
     rounded: 'sm',
     density: 'compact',
@@ -74,7 +78,8 @@ export const BUILT_IN_THEMES = [
       'surface-variant': '#e2e8f0',
       'on-background': '#0f172a',
       'on-surface': '#0f172a',
-      'on-surface-variant': '#475569'
+      'on-surface-variant': '#475569',
+      media: '#161625'
     },
     rounded: 'md',
     density: 'default',

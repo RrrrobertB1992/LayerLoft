@@ -1,7 +1,7 @@
 <!--
   One model on the Models page (issue #67): its picture, name and category, and, as
   each person picks in Settings, Look, its file types, file count and whether it was
-  printed. Opens the model's page (today's, until that page is rebuilt).
+  printed. Opens the model's page.
 -->
 <script setup>
 import { computed } from 'vue';
@@ -19,11 +19,11 @@ const picture = computed(() => {
   return typeof t === 'string' && t.startsWith('/') && !t.startsWith('//') ? t : null;
 });
 const formats = computed(() => (props.model.file_types || []).filter(t => typeof t === 'string').map(t => t.toUpperCase()).slice(0, 4));
-const href = computed(() => `/#/models/${Number(props.model.id)}`);
+const to = computed(() => `/models/${Number(props.model.id)}`);
 </script>
 
 <template>
-  <v-card :href="href" class="card" variant="flat" :data-test="`model-card-${props.model.id}`">
+  <v-card :to="to" class="card" variant="flat" :data-test="`model-card-${props.model.id}`">
     <div class="card__picture">
       <v-img v-if="picture" :src="picture" :alt="props.model.name" cover aspect-ratio="1" class="card__img" />
       <div v-else class="card__none" aria-hidden="true"><v-icon :icon="mdiCubeOutline" size="48" /></div>

@@ -1821,6 +1821,53 @@ async function runStaticAndUiChecks() {
     assert(JSON.stringify(sizeOf(inches)) === '[50.8,50.8,50.8]', `Setting the returned group's scale should keep the unit, got ${sizeOf(inches)}`);
   });
 
+  await check('New viewer: 3MFs read like today\'s viewer, with objects in other files, the unit and slicer colors', async () => {
+    const hadParser = globalThis.DOMParser;
+    globalThis.DOMParser = MiniXmlParser;
+    try {
+      const { ThreeMFLoader } = await import(path.join(ROOT_DIR, 'client/src/viewer/ThreeMFLoader.js'));
+      const { readSlicerProject } = await import(path.join(ROOT_DIR, 'client/src/viewer/slicerColors.js'));
+      const THREE = await import('three');
+      const NS = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"';
+      const rels = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>';
+      const box = (size) => `<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="${size}" y="0" z="0"/><vertex x="0" y="${size}" z="0"/><vertex x="0" y="0" z="${size}"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/><triangle v1="0" v2="1" v3="3"/></triangles></mesh>`;
+      const bytes = (entries) => { const buf = makeZip({ '_rels/.rels': rels, ...entries }); return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length); };
+      const sizeOf = (object) => { const v = new THREE.Vector3(); new THREE.Box3().setFromObject(object).getSize(v); return [v.x, v.y, v.z].map(n => Math.round(n * 100) / 100).join('x'); };
+
+      const twoFiles = new ThreeMFLoader().parse(bytes({
+        '3D/3dmodel.model': `<model ${NS}><resources><object id="3" type="model"><components><component p:path="/3D/Objects/a.model" objectid="1"/></components></object><object id="4" type="model"><components><component p:path="/3D/Objects/b.model" objectid="1"/></components></object></resources><build><item objectid="3"/><item objectid="4" transform="2 0 0 0 2 0 0 0 2 50 0 0"/></build></model>`,
+        '3D/Objects/a.model': `<model ${NS}><resources><object id="1" type="model">${box(10)}</object></resources><build/></model>`,
+        '3D/Objects/b.model': `<model ${NS}><resources><object id="1" type="model">${box(5)}</object></resources><build/></model>`
+      }));
+      assert(twoFiles.children.map(sizeOf).join(' ') === '10x10x10 10x10x10', `Each part should come from its own file: ${twoFiles.children.map(sizeOf).join(' ')}`);
+      const inches = new ThreeMFLoader().parse(bytes({ '3D/3dmodel.model': `<model unit="inch" ${NS}><resources><object id="1" type="model">${box(1)}</object></resources><build><item objectid="1"/></build></model>` }));
+      assert(sizeOf(inches) === '25.4x25.4x25.4', `A 1 inch 3MF should be 25.4 mm: ${sizeOf(inches)}`);
+      const red = new ThreeMFLoader().parse(bytes({ '3D/3dmodel.model': `<model ${NS}><resources><basematerials id="9"><base name="r" displaycolor="#FF8000"/></basematerials><object id="1" type="model" pid="9" pindex="0">${box(10)}</object></resources><build><item objectid="1"/></build></model>` }));
+      let mat = null; red.traverse(o => { if (o.isMesh) mat = o.material; });
+      assert(mat && mat.color.getHexString() === 'ff8000', `A 3MF material color should show as written: ${mat && mat.color.getHexString()}`);
+
+      // An OrcaSlicer project with two filaments: the parts get them, in the slicer's own colors.
+      const project = readSlicerProject(bytes({
+        '3D/3dmodel.model': `<model ${NS}><resources><object id="5" type="model"><components><component p:path="/3D/Objects/part.model" objectid="1"/><component p:path="/3D/Objects/part.model" objectid="2"/></components></object></resources><build><item objectid="5"/></build></model>`,
+        '3D/Objects/part.model': `<model ${NS}><resources><object id="1" type="model">${box(10)}</object><object id="2" type="model">${box(5)}</object></resources><build/></model>`,
+        'Metadata/model_settings.config': '<config><object id="5"><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"/><part id="2" subtype="normal_part"><metadata key="extruder" value="2"/></part></object></config>',
+        'Metadata/project_settings.config': JSON.stringify({ filament_colour: ['#FFC200', '#000000'] })
+      }));
+      assert(project, 'A two-filament OrcaSlicer project was not read with its colors');
+      const seen = new Set();
+      project.traverse(o => {
+        const a = o.isMesh && o.geometry.attributes.color;
+        if (!a) return;
+        for (let i = 0; i < a.count; i++) seen.add(new THREE.Color().setRGB(a.getX(i), a.getY(i), a.getZ(i)).getHexString());
+      });
+      assert([...seen].sort().join(' ') === '000000 ffc200', `The filament colors should show as the slicer lists them: ${[...seen].join(' ')}`);
+      const plain = bytes({ '3D/3dmodel.model': `<model ${NS}><resources><object id="1" type="model">${box(20)}</object></resources><build><item objectid="1"/></build></model>` });
+      assert(readSlicerProject(plain) === null, 'A plain 3MF should be left to the 3MF reader');
+    } finally {
+      globalThis.DOMParser = hadParser;
+    }
+  });
+
   await check('Node.js version: start.sh, package.json and the README ask for at least what every installed package needs', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
     const lock = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package-lock.json'), 'utf8'));
