@@ -1,7 +1,7 @@
 // The new front end's Models page (issue #67): a grid of cards with search, category,
 // tag and order, the card size and card details from each person's look, and Show
 // more. Checked on a computer and on a phone (a Galaxy S26, 360 x 780).
-const { test, expect, expectNoBrowserErrors, api } = require('./support/test');
+const { test, expect, expectNoBrowserErrors, api, createModel } = require('./support/test');
 const { PHONE, expectFitsScreen } = require('./support/phone');
 
 const RESET_LOOK = { grid_size: null, card_file_count: null, card_format_badges: null, card_print_status: null };
@@ -166,7 +166,6 @@ test.describe('on a computer', () => {
       await expect(grid).toHaveClass(/models__grid--list/);
       await page.locator('[data-test="models-view-grid"]').click();
       await expect(grid).not.toHaveClass(/models__grid--list/);
-      await expect(page.locator('[data-test="models-view-folders"]')).toHaveAttribute('href', '/#/browse');
 
       // The card's menu: Quick 3D preview (no 3D file here), Add to collection and Download.
       await alpha.locator('[data-test="card-more"]').click();
@@ -217,6 +216,67 @@ test.describe('on a computer', () => {
     }
   });
 
+  test('the Folders view has today\'s folders, tree, files and actions, and cards with no picture get one drawn', async ({ page }) => {
+    const id = await createModel(page, { name: 'E2E Folders Cube', files: ['cube.stl'], variant: 'next-folders' });
+    try {
+      // A card with no picture gets one drawn from its 3D file (the picture the model
+      // has already is left out of the list here, so the card has none).
+      await page.route('**/api/models?*', async route => {
+        const res = await route.fetch();
+        const body = await res.json();
+        for (const m of body.models || []) if (m.id === id) m.thumbnail = null;
+        await route.fulfill({ response: res, json: body });
+      });
+      await page.goto('/next/#/models?search=E2E%20Folders%20Cube');
+      const card = page.locator(`[data-test="model-card-${id}"]`);
+      await expect(card.locator('[data-test="card-drawn"]')).toBeVisible({ timeout: 30000 });
+      await page.unroute('**/api/models?*');
+
+      // Folders, beside Grid and List: the library's folders with the tree beside them.
+      await page.goto('/next/#/models');
+      await page.locator('[data-test="models-view-folders"]').click();
+      const view = page.locator('[data-test="folders-view"]');
+      await expect(view).toBeVisible();
+      await expect(page.locator('[data-test="folders-tree"]')).toBeVisible();
+      await expect(page.locator('[data-test="folders-crumbs"]')).toContainText('LayerLoft Library');
+      await expect(page.locator('[data-test="folders-new"]')).toBeVisible();
+      await view.locator('[data-test="folder-No category"]').click();
+      await expect(page).toHaveURL(/path=%40store%2F%40none|path=@store\/@none/);
+      await view.locator('[data-test="folder-E2E Folders Cube"]').click();
+      await expect(page.locator('[data-test="folders-model"]')).toHaveAttribute('href', `#/models/${id}`);
+      await expect(page.locator('[data-test="folders-count"]')).toContainText('1 file');
+
+      // A file opens in a window with its preview and Download; a 3D file with no picture gets one drawn.
+      const fileCard = view.locator('[data-test^="file-"]').first();
+      await expect(fileCard.locator('[data-test="file-drawn"]')).toBeVisible({ timeout: 30000 });
+      await fileCard.click();
+      await expect(page.locator('[data-test="file-viewer"]')).toBeVisible();
+      await expect(page.locator('[data-test="file-download"]')).toHaveAttribute('href', /^\/api\/files\/\d+\/download$/);
+      await page.keyboard.press('Escape');
+
+      // Picking items, and Move lists the library's folders to move them to.
+      await page.locator('[data-test="folders-select"]').click();
+      await fileCard.click();
+      await expect(fileCard).toHaveAttribute('data-picked', 'true');
+      await expect(page.locator('[data-test="folders-bulk"]')).toContainText('1 item');
+      await page.locator('[data-test="folders-bulk-move"]').click();
+      await page.locator('[data-test="folder-move-target"]').click();
+      await expect(page.locator('.v-overlay--active .v-list-item').filter({ hasText: 'LayerLoft Library' }).first()).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Cancel' }).click();
+
+      // The way back up, and Grid leaves the Folders view.
+      await page.locator('[data-test="folders-crumbs"]').getByRole('button', { name: 'Home' }).click();
+      await expect(page).not.toHaveURL(/path=/);
+      await page.locator('[data-test="models-view-grid"]').click();
+      await expect(view).toHaveCount(0);
+      expectNoBrowserErrors(page);
+    } finally {
+      await page.evaluate(() => localStorage.removeItem('layerloft_next_models_view'));
+      await api(page, 'DELETE', `/api/models/${id}`);
+    }
+  });
+
   test('the steps that open on today\'s page open there: New Model and Save search', async ({ page }) => {
     await page.goto('/#/models?do=new');
     await expect(page.locator('#modal-title')).toHaveText('New Model');
@@ -254,6 +314,13 @@ test.describe('on a phone', () => {
       const tabs = await page.locator('.v-bottom-navigation').boundingBox();
       expect(bar.y + bar.height).toBeLessThanOrEqual(tabs.y + 1);
       await expectFitsScreen(page, 'Models while picking');
+      // The Folders view fits too, without the tree.
+      await page.locator('[data-test="models-select-done"]').tap();
+      await page.locator('[data-test="models-view-folders"]').tap();
+      await expect(page.locator('[data-test="folders-view"]')).toBeVisible();
+      await expect(page.locator('[data-test="folders-tree"]')).toHaveCount(0);
+      await expectFitsScreen(page, 'Folders');
+      await page.evaluate(() => localStorage.removeItem('layerloft_next_models_view'));
       expectNoBrowserErrors(page);
     } finally {
       await removeModels(page, made);

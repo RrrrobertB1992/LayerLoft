@@ -8,9 +8,10 @@
   view it is a row. It opens the model's newest version.
 -->
 <script setup>
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { mdiCubeOutline, mdiPrinter3dNozzle, mdiFileMultipleOutline, mdiDotsVertical, mdiRotate3dVariant, mdiFolderPlusOutline, mdiDownload } from '@mdi/js';
 import CategoryDot from './CategoryDot.vue';
+import { canEditModel } from '../session.js';
 
 const props = defineProps({
   model: { type: Object, required: true },
@@ -26,11 +27,38 @@ const props = defineProps({
 });
 const emit = defineEmits(['toggle', 'preview', 'collections', 'filter']);
 
-// A picture served by LayerLoft itself, or none.
+// A picture served by LayerLoft itself, or one drawn here from the model's 3D file
+// (as today's cards do), or none.
+const drawn = ref(null);
 const picture = computed(() => {
   const t = props.model.thumbnail;
-  return typeof t === 'string' && t.startsWith('/') && !t.startsWith('//') ? t : null;
+  return typeof t === 'string' && t.startsWith('/') && !t.startsWith('//') ? t : drawn.value;
 });
+const root = ref(null);
+let watcher = null;
+let gone = false;
+function wantDrawn() {
+  const m = props.model;
+  const url = typeof m.stl_file === 'string' && m.stl_file.startsWith('/') && !m.stl_file.startsWith('//') ? m.stl_file : null;
+  if (!url || !m.stl_file_type) return;
+  // Loaded only when a card needs it, so pages without such cards stay small.
+  import('../viewer/cardPictures.js').then(({ cardPicture }) => cardPicture({
+    id: m.id,
+    file: { url, file_type: m.stl_file_type, mtl_files: m.mtl_files || [], gltf_files: m.gltf_files || [], up_axis: m.up_axis },
+    save: canEditModel(m),
+    wanted: () => !gone
+  })).then(p => { if (p && !gone) drawn.value = p; }).catch(() => {});
+}
+onMounted(() => {
+  if (picture.value || !props.model.stl_file) return;
+  const el = root.value && root.value.$el;
+  if (!el || typeof IntersectionObserver === 'undefined') { wantDrawn(); return; }
+  watcher = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting)) { watcher.disconnect(); watcher = null; wantDrawn(); }
+  }, { rootMargin: '200px' });
+  watcher.observe(el);
+});
+onBeforeUnmount(() => { gone = true; if (watcher) watcher.disconnect(); });
 const formats = computed(() => (props.model.file_types || []).filter(t => typeof t === 'string').map(t => t.toLowerCase()).slice(0, 4));
 const to = computed(() => `/models/${Number(props.model.latest_version_id || props.model.id)}`);
 const versions = computed(() => (Number(props.model.version_count) > 0 ? Number(props.model.version_count) + 1 : 0));
@@ -48,9 +76,9 @@ function onClick(e) {
 </script>
 
 <template>
-  <v-card :to="to" class="card" :class="{ 'card--list': props.list, 'card--selected': props.selected }" variant="flat" :data-test="`model-card-${props.model.id}`" :data-selected="props.selected ? 'true' : 'false'" @click.capture="onClick">
+  <v-card ref="root" :to="to" class="card" :class="{ 'card--list': props.list, 'card--selected': props.selected }" variant="flat" :data-test="`model-card-${props.model.id}`" :data-selected="props.selected ? 'true' : 'false'" @click.capture="onClick">
     <div class="card__picture">
-      <v-img v-if="picture" :src="picture" :alt="props.model.name" cover aspect-ratio="1" class="card__img" />
+      <v-img v-if="picture" :src="picture" :alt="props.model.name" cover aspect-ratio="1" class="card__img" :data-test="drawn && picture === drawn ? 'card-drawn' : undefined" />
       <div v-else class="card__none" aria-hidden="true"><v-icon :icon="mdiCubeOutline" :size="props.list ? 24 : 48" /></div>
       <div v-if="props.show.formats && formats.length && !props.list" class="card__badges">
         <button v-for="f in formats" :key="f" type="button" class="card__badge" :title="`Only models with a ${f.toUpperCase()} file`" data-test="card-format" @click.stop.prevent="emit('filter', { format: f })">{{ f.toUpperCase() }}</button>

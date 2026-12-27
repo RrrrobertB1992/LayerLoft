@@ -8,7 +8,9 @@
   to tag, categorize, add to a collection, get tag suggestions for, or delete them;
   Import Folder and Check Library; Save search as smart collection; and the number of
   models and their size. A few steps still open on today's page for now: New model,
-  Add from link, Import Folder, Check Library, Save search, Suggest tags and Folders.
+  Add from link, Import Folder, Check Library, Save search and Suggest tags. The
+  Folders view is in components/folders/, and cards with no picture get one drawn
+  from their 3D file (viewer/cardPictures.js).
   The filters are in the address, so a link (like a category in the menu) opens them.
 -->
 <script>
@@ -35,6 +37,7 @@ import ModelCard from '../components/ModelCard.vue';
 import BulkDialog from '../components/models/BulkDialog.vue';
 import QuickPreview from '../components/models/QuickPreview.vue';
 import CollectionsDialog from '../components/model/CollectionsDialog.vue';
+import FoldersView from '../components/folders/FoldersView.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -67,8 +70,18 @@ const page = ref(1);
 const pages = ref(1);
 const loading = ref(false);
 const error = ref('');
-const view = ref(localStorage.getItem(VIEW) === 'list' ? 'list' : 'grid');
-watch(view, v => localStorage.setItem(VIEW, v));
+// Grid, List or Folders: your last pick, or the Models view in your look.
+const savedView = localStorage.getItem(VIEW);
+const view = ref(['grid', 'list', 'folders'].includes(savedView) ? savedView : 'grid');
+watch(view, v => {
+  localStorage.setItem(VIEW, v);
+  if (v !== 'folders' && route.query.path) setQuery({ path: null });
+});
+// Folders is only for those logged in, when the site has it on (Settings, User interface).
+const foldersOn = ref(true);
+const folders = computed(() => view.value === 'folders' && foldersOn.value && Boolean(session.user));
+// A search or filter shows the models it finds, as today's Folders view does.
+const showFolders = computed(() => folders.value && !filtered.value);
 
 // The filters live in the address, so a link (like a category in the menu) opens them.
 const search = ref(String(route.query.search || ''));
@@ -204,6 +217,8 @@ onMounted(async () => {
     session.user ? api('/api/ai/status').catch(() => null) : Promise.resolve(null)
   ]);
   if (lookAnswer && lookAnswer.look) look.value = lookAnswer.look;
+  if (!savedView && look.value.library_view === 'folder') view.value = 'folders';
+  api('/api/system/public-config').then(c => { foldersOn.value = !(c && (c.enable_browse === false || c.enable_browse === 'false')); }).catch(() => {});
   tags.value = Array.isArray(tagList) ? tagList : [];
   users.value = Array.isArray(userList) ? userList : (userList && userList.users) || [];
   printers.value = (Array.isArray(printerList) ? printerList : []).filter(p => BedCheck.bedOf(p));
@@ -353,11 +368,6 @@ async function measureNow() {
       </div>
     </div>
 
-    <v-alert v-if="look.library_view === 'folder'" type="info" variant="tonal" density="compact" class="models__note">
-      Your Models view is Folders, which comes to the new pages later. Here are the models as a grid.
-      <v-btn variant="text" size="small" href="/#/browse" :prepend-icon="mdiFolderOutline">Open today's Folders</v-btn>
-    </v-alert>
-
     <div class="models__bar">
       <v-text-field ref="searchBox" v-model="search" :prepend-inner-icon="mdiMagnify" :placeholder="phone ? 'Search models' : 'Search models, tags, categories…'" clearable hide-details density="comfortable" variant="solo-filled" flat class="models__search" data-test="models-search" @click:clear="search = ''">
         <template v-if="!phone" #append-inner><kbd class="models__kbd">Ctrl K</kbd></template>
@@ -366,7 +376,7 @@ async function measureNow() {
       <v-btn-toggle :model-value="view" mandatory density="comfortable" variant="outlined" divided class="models__views" data-test="models-view" @update:model-value="v => { if (v) view = v; }">
         <v-btn value="grid" :icon="mdiViewGridOutline" aria-label="Grid" title="Grid" data-test="models-view-grid" />
         <v-btn value="list" :icon="mdiViewListOutline" aria-label="List" title="List" data-test="models-view-list" />
-        <v-btn :icon="mdiFolderOutline" aria-label="Folders, on today's page" title="Folders (on today's page for now)" href="/#/browse" data-test="models-view-folders" />
+        <v-btn v-if="session.user && foldersOn" value="folders" :icon="mdiFolderOutline" aria-label="Folders" title="Folders" data-test="models-view-folders" />
       </v-btn-toggle>
     </div>
 
@@ -393,6 +403,9 @@ async function measureNow() {
       <v-btn v-if="fitsNote.unmeasured && !fitsNote.measuring" size="small" variant="tonal" data-test="models-measure" @click="measureNow">Measure now</v-btn>
     </p>
 
+    <FoldersView v-if="showFolders" :path="String(route.query.path || '')" :sort="route.query.sort ? filters.sort : 'name'" :card-width="cardWidth" @open="p => setQuery({ path: p || null })" />
+
+    <template v-else>
     <div v-if="maySelect && models.length" class="models__select">
       <v-btn v-if="!selecting" variant="text" size="small" :prepend-icon="mdiCheckboxMultipleMarkedOutline" data-test="models-select" @click="selecting = true">Select</v-btn>
       <template v-else>
@@ -423,7 +436,9 @@ async function measureNow() {
       <v-select :model-value="filters.limit" :items="PER_PAGE.map(n => ({ title: `${n} at a time`, value: n }))" hide-details density="compact" variant="plain" data-test="models-limit" @update:model-value="v => setQuery({ limit: v === 48 ? null : v })" />
     </div>
 
-    <div v-if="selected.length" class="models__bulk" role="toolbar" aria-label="Selected models" data-test="models-bulk">
+    </template>
+
+    <div v-if="selected.length && !showFolders" class="models__bulk" role="toolbar" aria-label="Selected models" data-test="models-bulk">
       <span class="models__bulk-count">{{ selectedText }}</span>
       <v-btn v-if="mayEdit" variant="text" :prepend-icon="mdiTagOutline" data-test="bulk-tag" @click="openBulk('tag')">Tag</v-btn>
       <v-btn v-if="mayEdit" variant="text" :prepend-icon="mdiShapeOutline" data-test="bulk-category" @click="openBulk('category')">Category</v-btn>
