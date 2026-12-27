@@ -9,6 +9,7 @@
 -->
 <script setup>
 import { computed, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import {
   mdiLogin, mdiPlus, mdiWeatherNight, mdiWhiteBalanceSunny, mdiCogOutline, mdiChevronDoubleLeft,
   mdiChevronDoubleRight, mdiCoffeeOutline, mdiOpenInNew, mdiArrowUpCircleOutline
@@ -29,7 +30,15 @@ const props = defineProps({
 });
 const emit = defineEmits(['fold']);
 
+const route = useRoute();
 const categories = computed(() => session.categories);
+// A link's own highlight looks only at the page, not at its ?category=, so every
+// category would light up on Models. Only the one picked does, and Models itself
+// when no category is picked (or on a model's page).
+const pickedCategory = computed(() => (route.path === '/models' && route.query.category ? String(route.query.category) : null));
+const linkActive = link => (link.to === '/models'
+  ? route.path.startsWith('/models') && !pickedCategory.value
+  : route.path === link.to || route.path.startsWith(`${link.to}/`));
 const collections = computed(() => session.collections.slice(0, 8));
 const userName = computed(() => (session.user ? session.user.username : 'Guest'));
 const userRole = computed(() => (session.user ? (session.user.roleName || session.user.role) : 'Not logged in'));
@@ -102,13 +111,13 @@ const safeLink = url => (typeof url === 'string' && /^https:\/\/github\.com\//.t
     </div>
 
     <v-list nav density="comfortable" class="app-nav__list">
-      <v-list-item v-for="link in MAIN_LINKS" :key="link.to" :to="link.to" :prepend-icon="link.icon" :title="link.title" :aria-label="props.rail ? link.title : undefined" color="primary" rounded="xl" />
+      <v-list-item v-for="link in MAIN_LINKS" :key="link.to" :to="link.to" :active="linkActive(link)" :prepend-icon="link.icon" :title="link.title" :aria-label="props.rail ? link.title : undefined" color="primary" rounded="xl" :data-test="`nav-link-${link.title}`" />
     </v-list>
 
     <template v-if="!props.rail">
       <v-list v-if="categories.length" nav density="compact" class="app-nav__list">
         <v-list-subheader>CATEGORIES</v-list-subheader>
-        <v-list-item v-for="c in categories" :key="c.id" :to="{ path: '/models', query: { category: c.id } }" :title="c.name" class="app-nav__category" rounded="xl">
+        <v-list-item v-for="c in categories" :key="c.id" :to="{ path: '/models', query: { category: c.id } }" :active="pickedCategory === String(c.id)" color="primary" :title="c.name" class="app-nav__category" rounded="xl" :data-test="`nav-category-${c.id}`">
           <template #prepend>
             <CategoryDot :color="c.color" class="app-nav__dot" />
           </template>
@@ -123,7 +132,7 @@ const safeLink = url => (typeof url === 'string' && /^https:\/\/github\.com\//.t
           <v-list-subheader>COLLECTIONS</v-list-subheader>
           <v-btn icon variant="text" size="x-small" href="/#/collections?new=1" aria-label="New collection" title="New collection" data-test="nav-new-collection"><v-icon :icon="mdiPlus" /></v-btn>
         </div>
-        <v-list-item v-for="c in collections" :key="c.id" :to="`/collections/${c.id}`" :title="c.name" rounded="xl">
+        <v-list-item v-for="c in collections" :key="c.id" :to="`/collections/${c.id}`" :active="route.path === `/collections/${c.id}`" color="primary" :title="c.name" rounded="xl">
           <template #append>
             <span class="app-nav__count">{{ c.model_count }}</span>
           </template>

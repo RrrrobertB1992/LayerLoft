@@ -30,6 +30,24 @@ test.describe('on a computer', () => {
 
     await menu.getByText('E2E Nav Category').click();
     await expect(page).toHaveURL(new RegExp(`#/models\\?category=${category.body.id}$`));
+    // Only the category picked is highlighted, not every one, and not Models.
+    const other = await api(page, 'POST', '/api/categories', { name: 'E2E Nav Other', color: '#f97316' });
+    try {
+      await page.reload();
+      await expect(menu.locator(`[data-test="nav-category-${category.body.id}"]`)).toHaveClass(/v-list-item--active/);
+      await expect(menu.locator(`[data-test="nav-category-${other.body.id}"]`)).not.toHaveClass(/v-list-item--active/);
+      await expect(menu.locator('[data-test="nav-link-Models"]')).not.toHaveClass(/v-list-item--active/);
+      await menu.locator(`[data-test="nav-category-${other.body.id}"]`).click();
+      await expect(menu.locator(`[data-test="nav-category-${other.body.id}"]`)).toHaveClass(/v-list-item--active/);
+      await expect(menu.locator(`[data-test="nav-category-${category.body.id}"]`)).not.toHaveClass(/v-list-item--active/);
+      // All models: Models is highlighted, and no category.
+      await menu.locator('[data-test="nav-link-Models"]').click();
+      await expect(page).toHaveURL(/#\/models$/);
+      await expect(menu.locator('[data-test="nav-link-Models"]')).toHaveClass(/v-list-item--active/);
+      await expect(menu.locator('.app-nav__category.v-list-item--active')).toHaveCount(0);
+    } finally {
+      await api(page, 'DELETE', `/api/categories/${other.body.id}`);
+    }
 
     await menu.getByRole('link', { name: 'Settings' }).click();
     await expect(page).toHaveURL(/#\/settings$/);
