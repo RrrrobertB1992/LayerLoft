@@ -286,10 +286,12 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
             <v-tab value="model" data-test="tab-model">Model</v-tab>
             <v-tab v-if="threeMfs.length" value="project" data-test="tab-project">3MF project</v-tab>
           </v-tabs>
-          <div v-if="sideTab === 'project' && threeMfs.length" class="model__panels">
+          <!-- Both stay on the page and are only hidden, so the 3MF project info is read
+               once and switching tabs doesn't redraw it. -->
+          <div v-if="threeMfs.length" v-show="sideTab === 'project'" class="model__panels" data-test="side-project">
             <ThreeMfPanel :files="threeMfs" />
           </div>
-          <div v-else class="model__panels">
+          <div v-show="sideTab !== 'project' || !threeMfs.length" class="model__panels" data-test="side-model">
             <v-card elevation="2" class="model__facts" data-test="model-facts">
               <div v-for="f in facts" :key="f.label" class="model__fact">
                 <span class="model__fact-label">{{ f.label }}</span>

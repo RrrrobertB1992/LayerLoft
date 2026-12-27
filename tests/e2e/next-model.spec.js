@@ -210,13 +210,21 @@ test.describe('on a computer', () => {
       await page.goto(`/next/#/models/${id}`);
       await expectDrawn(page);
       // The 3MF's project info is in its own tab beside the viewer.
-      await expect(page.locator('[data-test="threemf-panel"]')).toHaveCount(0);
+      await expect(page.locator('[data-test="threemf-panel"]')).toBeHidden();
       await page.locator('[data-test="tab-project"]').click();
       await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Info Cube');
       await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Maker');
       await expect(page.locator('[data-test="threemf-panel"] img')).toHaveCount(1);
       await page.locator('[data-test="tab-model"]').click();
       await expect(page.locator('[data-test="model-facts"]')).toBeVisible();
+      // Going back to it shows the info read before at once: it isn't read again.
+      let infoReads = 0;
+      page.on('request', r => { if (/\/3mf-(info|pictures)/.test(r.url())) infoReads++; });
+      await page.locator('[data-test="tab-project"]').click();
+      await expect(page.locator('[data-test="threemf-panel"]')).toContainText('E2E Info Cube');
+      await expect(page.locator('[data-test="model-facts"]')).toBeHidden();
+      expect(infoReads).toBe(0);
+      await page.locator('[data-test="tab-model"]').click();
       await expect(page.locator('[data-test="bed-check-panel"]')).toContainText('Fits on E2E Fit Printer', { timeout: 30000 });
       // The fit is saved, so the Models page's "Fits on" filter finds the model too.
       await expect.poll(async () => (await api(page, 'GET', `/api/models/${id}`)).body.files.filter(f => f.size).length, { timeout: 20000 }).toBe(2);
