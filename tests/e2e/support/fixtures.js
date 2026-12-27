@@ -232,10 +232,47 @@ function step(variant) {
 }
 
 // Each maker takes the variant, so a variant has different bytes.
+// An OrcaSlicer-style project: the cube in 3D/Objects/, split in two parts that print
+// with two filaments (yellow and black), as OrcaSlicer and Bambu Studio save it.
+function slicerProject(variant) {
+  const zip = new AdmZip();
+  const NS = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"';
+  zip.addFile('[Content_Types].xml', Buffer.from(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>' +
+    '</Types>'));
+  zip.addFile('_rels/.rels', Buffer.from(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>' +
+    '</Relationships>'));
+  const vertices = V.map(v => `<vertex x="${v[0]}" y="${v[1]}" z="${v[2]}"/>`).join('');
+  const half = list => list.map(f => `<triangle v1="${f[0]}" v2="${f[1]}" v3="${f[2]}"/>`).join('');
+  const mesh = list => `<mesh><vertices>${vertices}</vertices><triangles>${half(list)}</triangles></mesh>`;
+  zip.addFile('3D/3dmodel.model', Buffer.from(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" ${NS} requiredextensions="p"><resources>` +
+    '<object id="3" type="model"><components><component p:path="/3D/Objects/cube.model" objectid="1"/><component p:path="/3D/Objects/cube.model" objectid="2"/></components></object>' +
+    '</resources><build><item objectid="3"/></build></model>'));
+  zip.addFile('3D/Objects/cube.model', Buffer.from(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" ${NS}><resources>` +
+    `<object id="1" type="model">${mesh(F.slice(0, 6))}</object><object id="2" type="model">${mesh(F.slice(6))}</object>` +
+    '</resources><build/></model>'));
+  zip.addFile('Metadata/model_settings.config', Buffer.from(
+    '<?xml version="1.0" encoding="UTF-8"?>\n<config><object id="3"><metadata key="name" value="Two color cube"/><metadata key="extruder" value="1"/>' +
+    '<part id="1" subtype="normal_part"><metadata key="name" value="Bottom"/></part>' +
+    '<part id="2" subtype="normal_part"><metadata key="name" value="Top"/><metadata key="extruder" value="2"/></part></object></config>'));
+  zip.addFile('Metadata/project_settings.config', Buffer.from(JSON.stringify({ filament_colour: ['#FFC200', '#000000'] })));
+  if (variant) zip.addFile('Metadata/variant.txt', Buffer.from(variant));
+  return zip.toBuffer();
+}
+
 const MAKERS = {
   'cube.stl': variant => stl(`cube${variant ? '-' + variant : ''}`),
   'cube.3mf': variant => threeMf(variant),
   'cube-picture.3mf': variant => threeMf(variant, true),
+  'cube-colors.3mf': variant => slicerProject(variant),
   'cube.obj': variant => obj('cube.mtl', variant),
   'cube.mtl': () => MTL,
   'cube-pack.zip': variant => zipPack(variant),
