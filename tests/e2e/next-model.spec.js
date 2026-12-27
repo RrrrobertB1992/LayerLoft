@@ -289,6 +289,15 @@ test.describe('on a computer', () => {
       await expect(menu.getByRole('button', { name: 'Orange' })).toHaveAttribute('aria-pressed', 'true');
       await menu.getByRole('button', { name: 'The file\'s own colors' }).click();
       await expect(menu.getByRole('button', { name: 'The file\'s own colors' })).toHaveAttribute('aria-pressed', 'true');
+      // Wire and X-Ray stay on when the colors change, the file's own included.
+      for (const sh of ['xray', 'wireframe']) {
+        await menu.locator(`[data-test="viewer-shading-${sh}"]`).click();
+        await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
+        await menu.getByRole('button', { name: 'Orange' }).click();
+        await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
+        await menu.getByRole('button', { name: 'The file\'s own colors' }).click();
+        await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
+      }
       expectNoBrowserErrors(page);
     } finally {
       await api(page, 'DELETE', `/api/models/${id}`);

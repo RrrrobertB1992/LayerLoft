@@ -51,6 +51,8 @@ const shading = ref('solid');
 const view = ref('iso');
 const color = ref('accent');
 const hasOriginal = ref(false);
+// What the parts are drawn as, read from their materials, for the browser tests.
+const drawnShading = ref('');
 const parts = ref([]); // a 3MF's objects: { name, color, visible }
 const partsOpen = ref(false);
 const fullscreen = ref(false);
@@ -134,6 +136,10 @@ function paint() {
       mat.needsUpdate = true;
     });
   }
+  const mats = meshes.flatMap(m => [].concat(m.material)).filter(mat => mat && 'wireframe' in mat);
+  const seeThrough = mat => !mat.wireframe && mat.transparent && mat.opacity < 1;
+  drawnShading.value = !mats.length ? '' : mats.every(mat => mat.wireframe) ? 'wireframe'
+    : mats.every(seeThrough) ? 'xray' : mats.every(mat => !mat.wireframe && !seeThrough(mat)) ? 'solid' : 'mixed';
   draw();
 }
 
@@ -398,7 +404,7 @@ defineExpose({ takeCover });
 </script>
 
 <template>
-  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'">
+  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'" :data-drawn-shading="drawnShading">
     <div ref="host" class="viewer__canvas" />
 
     <div class="viewer__chips">
