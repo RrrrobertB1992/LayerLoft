@@ -62,7 +62,9 @@ onMounted(() => { sessionReady(); });
 
     <v-main>
       <RouterView v-slot="{ Component, route: current }">
-        <PageBoundary :key="current.fullPath">
+        <!-- A new page starts fresh, but a page whose address only changes its search or
+             filters (like Models) stays, so it doesn't flash or lose what is typed. -->
+        <PageBoundary :key="current.path">
           <component :is="Component" />
         </PageBoundary>
       </RouterView>
