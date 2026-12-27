@@ -158,8 +158,8 @@ function setView(which) {
   camera.updateProjectionMatrix();
   controls.target.copy(center);
   controls.update();
-  viewDistance.value = Math.round(d * 10) / 10;
   fitDistance.value = 0;
+  viewFill.value = fillOf(fitPoints());
   draw();
 }
 
@@ -170,8 +170,17 @@ const fitView = () => setView(view.value);
 // looks and the model centered, by the corners of each part's own box as the camera
 // sees them (a bounding sphere leaves a lot of empty room around a flat model).
 const fitDistance = ref(0);
-// How far the camera is after a view button or Zoom to fit, for the browser tests.
-const viewDistance = ref(0);
+// How much of the view the model fills (1 is edge to edge), for the browser tests.
+const viewFill = ref(0);
+function fillOf(points) {
+  camera.updateMatrixWorld(true);
+  let fill = 0;
+  for (const p of points) {
+    const n = p.clone().project(camera);
+    fill = Math.max(fill, Math.abs(n.x), Math.abs(n.y));
+  }
+  return Math.round(fill * 100) / 100;
+}
 const fitFill = ref(0);
 const FIT_MARGIN = 0.94;
 function fitPoints() {
@@ -223,16 +232,9 @@ function zoomToFit() {
   camera.updateProjectionMatrix();
   controls.target.copy(center);
   controls.update();
-  // How much of the view the model fills now (1 is edge to edge), for the browser tests.
-  camera.updateMatrixWorld(true);
-  let fill = 0;
-  for (const p of points) {
-    const n = p.clone().project(camera);
-    fill = Math.max(fill, Math.abs(n.x), Math.abs(n.y));
-  }
-  fitFill.value = Math.round(fill * 100) / 100;
+  fitFill.value = fillOf(points);
+  viewFill.value = fitFill.value;
   fitDistance.value = Math.round(d * 10) / 10;
-  viewDistance.value = fitDistance.value;
   draw();
 }
 
@@ -477,7 +479,7 @@ defineExpose({ takeCover });
 </script>
 
 <template>
-  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'" :data-drawn-shading="drawnShading" :data-fit-distance="fitDistance || undefined" :data-fit-fill="fitDistance ? fitFill : undefined" :data-view-distance="viewDistance || undefined">
+  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'" :data-drawn-shading="drawnShading" :data-fit-distance="fitDistance || undefined" :data-fit-fill="fitDistance ? fitFill : undefined" :data-view-fill="viewFill || undefined">
     <div ref="host" class="viewer__canvas" />
 
     <div class="viewer__chips">

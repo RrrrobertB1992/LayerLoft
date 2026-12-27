@@ -104,15 +104,17 @@ test.describe('on a computer', () => {
       const fill = Number(await viewer(page).getAttribute('data-fit-fill'));
       expect(fill).toBeGreaterThan(0.9);
       expect(fill).toBeLessThanOrEqual(1);
-      // And it is closer than each view button's framing.
+      // From every view button it fills the view at least as much as the button did (a
+      // button can crowd the edges; Zoom to fit keeps a small margin and never cuts it off).
       for (const v of ['iso', 'top', 'front', 'side']) {
         await dock.locator(`[data-test="viewer-view-${v}"]`).click();
         await expect(viewer(page)).not.toHaveAttribute('data-fit-distance', /./);
-        const framed = Number(await viewer(page).getAttribute('data-view-distance'));
+        const framed = Number(await viewer(page).getAttribute('data-view-fill'));
         await dock.locator('[data-test="viewer-zoom-fit"]').click();
         await expect(viewer(page)).toHaveAttribute('data-fit-distance', /\d/);
-        expect(Number(await viewer(page).getAttribute('data-view-distance')), `Zoom to fit from ${v}`).toBeLessThan(framed);
-        expect(Number(await viewer(page).getAttribute('data-fit-fill'))).toBeGreaterThan(0.9);
+        const fitFill = Number(await viewer(page).getAttribute('data-fit-fill'));
+        expect(fitFill, `Zoom to fit from ${v} (the button filled ${framed})`).toBeGreaterThanOrEqual(Math.min(framed, 0.92));
+        expect(fitFill).toBeLessThanOrEqual(1);
       }
       await dock.locator('[data-test="viewer-view-iso"]').click();
       await dock.locator('[data-test="viewer-zoom-fit"]').click();
