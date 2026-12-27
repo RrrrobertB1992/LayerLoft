@@ -240,9 +240,11 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="folders-tree"]')).toBeVisible();
       await expect(page.locator('[data-test="folders-crumbs"]')).toContainText('LayerLoft Library');
       await expect(page.locator('[data-test="folders-new"]')).toBeVisible();
-      await view.locator('[data-test="folder-No category"]').click();
-      await expect(page).toHaveURL(/path=%40store%2F%40none|path=@store\/@none/);
+      // The filter finds the model's folder across the library (it may be sorted into a category).
+      await page.locator('[data-test="folders-filter"] input').fill('E2E Folders Cube');
       await view.locator('[data-test="folder-E2E Folders Cube"]').click();
+      await expect(page).toHaveURL(/path=/);
+      await expect(page.locator('[data-test="folders-crumbs"]')).toContainText('E2E Folders Cube');
       await expect(page.locator('[data-test="folders-model"]')).toHaveAttribute('href', `#/models/${id}`);
       await expect(page.locator('[data-test="folders-count"]')).toContainText('1 file');
 
@@ -314,8 +316,9 @@ test.describe('on a phone', () => {
       const tabs = await page.locator('.v-bottom-navigation').boundingBox();
       expect(bar.y + bar.height).toBeLessThanOrEqual(tabs.y + 1);
       await expectFitsScreen(page, 'Models while picking');
-      // The Folders view fits too, without the tree.
+      // The Folders view fits too, without the tree (a search shows models, so it goes without one).
       await page.locator('[data-test="models-select-done"]').tap();
+      await page.goto('/next/#/models');
       await page.locator('[data-test="models-view-folders"]').tap();
       await expect(page.locator('[data-test="folders-view"]')).toBeVisible();
       await expect(page.locator('[data-test="folders-tree"]')).toHaveCount(0);
