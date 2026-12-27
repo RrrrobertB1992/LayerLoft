@@ -87,6 +87,15 @@ test.describe('on a computer, like the mockup', () => {
       await expect.poll(async () => (await api(page, 'GET', '/api/me/look')).body.own.theme).toBe('light');
       await account.locator('[data-test="nav-theme"]').click();
       await expect.poll(() => page.evaluate(() => window.LayerLoftTheme.current())).toBe('layerloftDark');
+      // Back from Light it goes to the dark theme you had, Industrial too.
+      await api(page, 'PUT', '/api/me/look', { look: { theme: 'industrial' } });
+      await page.reload();
+      await expect.poll(() => page.evaluate(() => window.LayerLoftTheme.current())).toBe('layerloftIndustrial');
+      await account.locator('[data-test="nav-theme"]').click();
+      await expect.poll(() => page.evaluate(() => window.LayerLoftTheme.current())).toBe('layerloftLight');
+      await account.locator('[data-test="nav-theme"]').click();
+      await expect.poll(() => page.evaluate(() => window.LayerLoftTheme.current())).toBe('layerloftIndustrial');
+      await expect.poll(async () => (await api(page, 'GET', '/api/me/look')).body.own.theme).toBe('industrial');
     } finally {
       await api(page, 'PUT', '/api/me/look', { look: { theme: null } });
     }
@@ -129,6 +138,34 @@ test.describe('on a computer, like the mockup', () => {
     await expect(row).toContainText('10 min left');
     await expect(row.locator('[data-test="nav-printer-temps"]')).toContainText('N: 215°C');
     await expect(row.locator('[data-test="nav-printer-temps"]')).toContainText('B: 60°C');
+    expectNoBrowserErrors(page);
+  });
+
+  test('a printer that is off is tried again, and shows up once it answers', async ({ page }) => {
+    await page.clock.install();
+    await page.goto('/#/dashboard');
+    await page.route('**/api/me/printers', route => route.fulfill({ json: { canAdd: true, printers: [{ id: 'e2e-retry-printer', name: 'E2E Retry Printer', url: 'http://127.0.0.7:9', sidebar_temps: 'first' }] } }));
+    await page.route(/\/next\/$/, async route => {
+      if (route.request().method() !== 'HEAD') return route.fallback();
+      await route.fulfill({ status: 200, headers: { 'content-security-policy': "default-src 'self'; connect-src 'self' ws://127.0.0.7:9" }, body: '' });
+    });
+    // The first try finds the printer off; the next one finds it on.
+    let tries = 0;
+    await page.routeWebSocket('ws://127.0.0.7:9/websocket', ws => {
+      tries += 1;
+      if (tries === 1) { ws.close(); return; }
+      ws.onMessage(message => {
+        const msg = JSON.parse(String(message));
+        if (msg.method === 'printer.objects.subscribe') ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { status: { extruder: { temperature: 25 }, heater_bed: { temperature: 24 } } } }));
+      });
+    });
+    await page.goto('/next/#/dashboard');
+    const row = drawer(page).locator('[data-test="nav-printer-e2e-retry-printer"]');
+    await expect(row).toHaveAttribute('data-state', 'offline');
+    await page.clock.fastForward('00:31');
+    await expect(row).toHaveAttribute('data-state', 'online');
+    await expect(row.locator('[data-test="nav-printer-state"]')).toHaveText('Idle');
+    expect(tries).toBe(2);
     expectNoBrowserErrors(page);
   });
 });
@@ -176,6 +213,8 @@ test.describe('on a phone', () => {
     await tabs.getByRole('link', { name: 'Models' }).tap();
     await expect(page).toHaveURL(/#\/models$/);
     await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible();
+    await expect(tabs.locator('[data-test="tab-Models"]')).toHaveClass(/v-btn--active/);
+    await expect(tabs.locator('[data-test="tab-Dashboard"]')).not.toHaveClass(/v-btn--active/);
     await expectFitsScreen(page, 'Models');
 
     await tabs.locator('[data-test="tab-more"]').tap();
@@ -185,5 +224,13 @@ test.describe('on a phone', () => {
     await expect(drawer(page)).not.toBeInViewport();
     await expectFitsScreen(page, 'Settings');
     expectNoBrowserErrors(page);
+
+    // A model's page is part of Models, and a collection's of Collections. (Neither
+    // exists here, so their pages say so; only the tab bar is looked at.)
+    await page.goto('/next/#/models/999999');
+    await expect(tabs.locator('[data-test="tab-Models"]')).toHaveClass(/v-btn--active/);
+    await page.goto('/next/#/collections/999999');
+    await expect(tabs.locator('[data-test="tab-Collections"]')).toHaveClass(/v-btn--active/);
+    await expect(tabs.locator('[data-test="tab-Models"]')).not.toHaveClass(/v-btn--active/);
   });
 });

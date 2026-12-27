@@ -53,8 +53,14 @@ test.describe('on a computer', () => {
       await expect.poll(() => page.evaluate(() => window.LayerLoftTheme.current())).toBe('layerloftLight');
       await expect.poll(() => page.evaluate(() => window.LayerLoftTheme.primary())).toBe('#10b981');
 
-      // Back to the site's choices.
+      // The menu's theme switch, beside the open Look part, shows in the form too.
       await page.goto('/next/#/settings/look');
+      await expect(page.locator('[data-test="look-theme"]')).toContainText('Light');
+      await page.locator('[data-test="nav-theme"]').click();
+      await expect(page.locator('[data-test="look-theme"]')).toContainText('Dark');
+      await expect.poll(async () => (await api(page, 'GET', '/api/me/look')).body.own.theme).toBe('glass');
+
+      // Back to the site's choices.
       await pick(page, page.locator('[data-test="look-theme"]'), 'As the site');
       await page.locator('[data-test="look-accent-site"]').click();
       await pick(page, page.locator('[data-test="look-start-page"]'), 'As the site');
@@ -75,6 +81,11 @@ test.describe('on a computer', () => {
         if (msg.method === 'printer.objects.list') ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { objects: ['heater_bed', 'extruder', 'extruder1', 'toolhead'] } }));
       });
     });
+    // The page may reach 127.0.0.1:9, as if a printer there had been saved when it loaded.
+    await page.route(/\/next\/$/, async route => {
+      if (route.request().method() !== 'HEAD') return route.fallback();
+      await route.fulfill({ status: 200, headers: { 'content-security-policy': "default-src 'self'; connect-src 'self' ws://127.0.0.1:9" }, body: '' });
+    });
     await page.goto('/next/#/settings/printers');
     const before = (await api(page, 'GET', '/api/me/printers')).body.printers;
     try {
@@ -85,6 +96,10 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="printer-name"] input')).toHaveValue('Snapmaker U1');
       await expect(page.locator('[data-test="printer-bed-width"] input')).toHaveValue('270');
       await page.locator('[data-test="printer-name"] input').fill('E2E Own Printer');
+      // An address the page can't reach yet says what to do, instead of failing as if the printer were off.
+      await page.locator('[data-test="printer-url"] input').fill('http://127.0.0.2:9');
+      await page.locator('[data-test="printer-test"]').click();
+      await expect(page.locator('[data-test="printer-test-result"]')).toContainText('Save the printer, reload the page, then test it.');
       await page.locator('[data-test="printer-url"] input').fill('http://127.0.0.1:9');
       // Test connection asks the printer for its nozzles, and saves nothing.
       await page.locator('[data-test="printer-test"]').click();

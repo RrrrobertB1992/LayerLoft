@@ -10,6 +10,14 @@ import { PrinterInfo } from './printerInfo.js';
 export const printers = reactive({ list: [] });
 
 const sockets = new Map();
+// A printer that goes offline (turned off, or Klipper restarting) is tried again every
+// 30 seconds while it is in the list, so it comes back by itself.
+const RETRY_MS = 30000;
+const retries = new Map();
+function stopRetry(id) {
+  clearTimeout(retries.get(id));
+  retries.delete(id);
+}
 
 // The page may only open websockets to the printer addresses its security policy
 // lists, which the server writes when the page loads. A printer added since then is
@@ -37,6 +45,7 @@ const wsOrigin = url => {
 };
 
 function close(id) {
+  stopRetry(id);
   const ws = sockets.get(id);
   if (!ws) return;
   ws.onclose = null;
@@ -118,9 +127,17 @@ function connect(p, entry) {
     draw();
   };
   ws.onclose = () => {
-    if (sockets.get(entry.id) === ws) sockets.delete(entry.id);
+    if (sockets.get(entry.id) !== ws) return;
+    sockets.delete(entry.id);
     entry.state = 'offline';
     entry.job = null;
+    stopRetry(entry.id);
+    retries.set(entry.id, setTimeout(() => {
+      retries.delete(entry.id);
+      if (!printers.list.includes(entry) || sockets.has(entry.id)) return;
+      entry.state = 'connecting';
+      connect(p, entry);
+    }, RETRY_MS));
   };
 }
 
@@ -143,7 +160,7 @@ export async function loadPrinters() {
     const id = String(p.id);
     const old = keep.get(id);
     const key = `${p.url}|${PrinterInfo.tempsMode(p)}`;
-    if (old && old.key === key && sockets.has(id)) {
+    if (old && old.key === key && (sockets.has(id) || retries.has(id))) {
       old.name = p.name || old.name;
       next.push(old);
       continue;
@@ -154,12 +171,21 @@ export async function loadPrinters() {
     if (origins.has(wsOrigin(p.url))) connect(p, entry);
     else entry.state = 'reload';
   }
-  for (const id of sockets.keys()) if (!next.some(e => e.id === id)) close(id);
+  for (const id of [...sockets.keys(), ...retries.keys()]) if (!next.some(e => e.id === id)) close(id);
   printers.list = next;
+}
+
+/**
+ * Whether this page may open a websocket to a printer address: only to the addresses
+ * of printers saved when the page loaded (its security policy). Anything else needs
+ * the printer saved and the page reloaded first.
+ */
+export async function canReach(url) {
+  return (await allowedOrigins()).has(wsOrigin(url));
 }
 
 /** Closes every printer connection, for when nobody is logged in. */
 export function dropPrinters() {
-  for (const id of [...sockets.keys()]) close(id);
+  for (const id of [...sockets.keys(), ...retries.keys()]) close(id);
   printers.list = [];
 }

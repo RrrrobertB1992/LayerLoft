@@ -11,7 +11,7 @@ import { session, sessionReady } from '../../session.js';
 import SettingsSection from '../../components/SettingsSection.vue';
 import SavedKey from '../../components/SavedKey.vue';
 import { PrinterInfo } from '../../printerInfo.js';
-import { printers as live, loadPrinters } from '../../printers.js';
+import { printers as live, loadPrinters, canReach } from '../../printers.js';
 
 // The preset list (public/js/printer-info.js, shared with today's page), maker by maker;
 // each name starts with its maker, so typing either finds it.
@@ -144,7 +144,9 @@ function strip(p) {
 const test = reactive({ state: '', text: '' });
 let testSocket = null;
 let testTimer = null;
+let testRun = 0;
 function stopTest() {
+  testRun += 1;
   clearTimeout(testTimer);
   if (testSocket) {
     testSocket.onopen = testSocket.onmessage = testSocket.onerror = testSocket.onclose = null;
@@ -154,11 +156,21 @@ function stopTest() {
   test.state = '';
   test.text = '';
 }
-function testConnection() {
+async function testConnection() {
   stopTest();
   const show = (state, text) => { test.state = state; test.text = text; };
   const address = form.url.trim().replace(/\/+$/, '');
   if (!/^https?:\/\/[^\s/]+/i.test(address)) { show('error', 'Type an address that starts with http:// or https:// first.'); return; }
+  // The browser only lets this page reach the printers saved when it loaded, so a new
+  // address would always fail as if the printer were off.
+  show('pending', 'Connecting…');
+  const run = testRun;
+  const reachable = await canReach(address);
+  if (run !== testRun) return;
+  if (!reachable) {
+    show('error', 'Your browser can only reach printers that were saved when this page loaded. Save the printer, reload the page, then test it.');
+    return;
+  }
   let ws;
   try {
     const u = new URL('/websocket', address);

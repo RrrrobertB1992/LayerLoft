@@ -20,7 +20,7 @@ import { applyLook } from '../look.js';
 import { notify } from '../notice.js';
 import { renderMarkdown } from '../markdown.js';
 import { printers } from '../printers.js';
-import { MAIN_LINKS, SETTINGS_LINK as settingsLink } from '../navigation.js';
+import { MAIN_LINKS, SETTINGS_LINK as settingsLink, linkActive } from '../navigation.js';
 import CategoryDot from './CategoryDot.vue';
 
 const props = defineProps({
@@ -36,9 +36,7 @@ const categories = computed(() => session.categories);
 // category would light up on Models. Only the one picked does, and Models itself
 // when no category is picked (or on a model's page).
 const pickedCategory = computed(() => (route.path === '/models' && route.query.category ? String(route.query.category) : null));
-const linkActive = link => (link.to === '/models'
-  ? route.path.startsWith('/models') && !pickedCategory.value
-  : route.path === link.to || route.path.startsWith(`${link.to}/`));
+
 const collections = computed(() => session.collections.slice(0, 8));
 const userName = computed(() => (session.user ? session.user.username : 'Guest'));
 const userRole = computed(() => (session.user ? (session.user.roleName || session.user.role) : 'Not logged in'));
@@ -66,8 +64,12 @@ const stateText = p => {
 };
 
 // The theme switch: Dark and Light, saved in your look (Settings, Look has the rest).
+// Back from Light it goes to the dark theme you had (Dark or Industrial).
+const DARK_THEME = 'layerloft_next_dark_theme';
 async function switchTheme() {
-  const theme = dark.value ? 'light' : 'glass';
+  if (dark.value) localStorage.setItem(DARK_THEME, session.look.theme || 'glass');
+  const saved = localStorage.getItem(DARK_THEME);
+  const theme = dark.value ? 'light' : (saved && saved !== 'light' ? saved : 'glass');
   const before = session.look;
   session.look = { ...before, theme };
   applyLook(session.look);
@@ -111,7 +113,7 @@ const safeLink = url => (typeof url === 'string' && /^https:\/\/github\.com\//.t
     </div>
 
     <v-list nav density="comfortable" class="app-nav__list">
-      <v-list-item v-for="link in MAIN_LINKS" :key="link.to" :to="link.to" :active="linkActive(link)" :prepend-icon="link.icon" :title="link.title" :aria-label="props.rail ? link.title : undefined" color="primary" rounded="xl" :data-test="`nav-link-${link.title}`" />
+      <v-list-item v-for="link in MAIN_LINKS" :key="link.to" :to="link.to" :active="linkActive(link, route)" :prepend-icon="link.icon" :title="link.title" :aria-label="props.rail ? link.title : undefined" color="primary" rounded="xl" :data-test="`nav-link-${link.title}`" />
     </v-list>
 
     <template v-if="!props.rail">
