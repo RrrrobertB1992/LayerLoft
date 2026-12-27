@@ -525,11 +525,15 @@ defineExpose({ takeCover });
   max-width: calc(100% - 24px);
 }
 .viewer__dock {
+  /* Centered with left, right and auto margins: left: 50% would give it only half the
+     viewer's width to grow in. */
   position: absolute;
-  left: 50%;
+  left: 8px;
+  right: 8px;
   bottom: var(--ll-space-3);
-  transform: translateX(-50%);
+  width: max-content;
   max-width: calc(100% - 16px);
+  margin: 0 auto;
   display: flex;
   align-items: center;
   gap: 1px;
