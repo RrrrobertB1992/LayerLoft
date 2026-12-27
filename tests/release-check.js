@@ -478,9 +478,11 @@ async function runStaticAndUiChecks() {
 
   // The bed check (#59), shared with the server.
   const bedCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/bed-check.js'), 'utf8');
+  // What today's pages and the new pages both know about printers.
+  const printerInfoCode = fs.readFileSync(path.join(ROOT_DIR, 'public/js/printer-info.js'), 'utf8');
 
   vm.createContext(sandbox);
-  vm.runInContext(`${apiCode}\n${bedCode}\n${compCode}\n${appCode}\n${aiCode}\nthis.__API = API; this.__UI = UI; this.__App = App; this.__ColorPicker = ColorPicker;`, sandbox);
+  vm.runInContext(`${apiCode}\n${bedCode}\n${printerInfoCode}\n${compCode}\n${appCode}\n${aiCode}\nthis.__API = API; this.__UI = UI; this.__App = App; this.__ColorPicker = ColorPicker;`, sandbox);
 
   const { __API: API, __UI: UI, __App: App, __ColorPicker: ColorPicker } = sandbox;
   App.currentUser = { id: 1, username: 'admin', email: 'admin@example.com', role: 'admin' };
@@ -9228,7 +9230,7 @@ async function runSavedSecretTests() {
         assert(code.includes(`secretReveal(${secret}`), `No Show button for ${secret}`);
       }
       const ctx = vm.createContext({ console });
-      vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8')}\nthis.UI = UI;`, ctx);
+      vm.runInContext(`${fs.readFileSync(path.join(ROOT_DIR, 'public/js/printer-info.js'), 'utf8')}\n${fs.readFileSync(path.join(ROOT_DIR, 'public/js/components.js'), 'utf8')}\nthis.UI = UI;`, ctx);
       const UI = ctx.UI;
       ctx.App = { currentUser: { id: 1, role: 'owner' } };
       assert(/secret-reveal-btn/.test(UI.secretReveal('smtp', 'password')) && /Show password/.test(UI.secretReveal('smtp', 'password')), 'The Owner should get a Show button');

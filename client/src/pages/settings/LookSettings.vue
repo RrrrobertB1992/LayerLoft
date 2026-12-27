@@ -4,7 +4,7 @@
   site" follows the defaults the Owner sets for everyone. Saved at /api/me/look.
 -->
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { api } from '../../api.js';
 import { session, sessionReady } from '../../session.js';
 import { THEME_CHOICES, ACCENT_CHOICES, START_PAGES, accentColor, applyLook } from '../../look.js';
@@ -38,6 +38,10 @@ onMounted(async () => {
     loaded.value = true;
   }
 });
+
+// The menu's theme switch saves your theme while this page is open beside it, so the
+// form shows it too (and Save doesn't put the old one back).
+watch(() => session.look.theme, theme => { if (loaded.value && theme && preview.value.theme !== theme) form.theme = theme; });
 
 // A look tried but not saved goes away with the page.
 onBeforeUnmount(() => { applyLook(session.look); });
