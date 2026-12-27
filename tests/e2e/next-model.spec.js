@@ -251,7 +251,7 @@ test.describe('on a computer', () => {
       await expectDrawn(page);
       const tabs = page.locator('[data-test="model-tabs"] [role="tab"]');
       await expect(tabs.last()).toHaveText('AI suggestions');
-      await expect(page.locator('[data-test="ai-panel"]')).toHaveCount(0);
+      await expect(page.locator('[data-test="ai-panel"]')).toBeHidden();
       // Scrolled down to the tabs, a shorter tab keeps the page where it is.
       await page.locator('[data-test="model-tabs"]').evaluate(el => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 8));
       const body = page.locator('[data-test="model-tab-body"]');
@@ -264,6 +264,13 @@ test.describe('on a computer', () => {
       await page.locator('[data-test="tab-prints"]').click();
       await expect(page.locator('[data-test="print-history"]')).toBeVisible();
       expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+      // Going back to Details shows it as it was: the printers aren't read again.
+      let printerReads = 0;
+      page.on('request', r => { if (/\/api\/printers$/.test(r.url())) printerReads++; });
+      await page.locator('[data-test="tab-details"]').click();
+      await expect(page.locator('[data-test="bed-check-panel"]')).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(printerReads).toBe(0);
       expectNoBrowserErrors(page);
     } finally {
       await api(page, 'DELETE', `/api/models/${id}`);

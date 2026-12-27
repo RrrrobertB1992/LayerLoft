@@ -111,6 +111,7 @@ const shownGcode = computed(() => gcodes.value.find(f => f.id === shown.value) |
 const editable = computed(() => canEditModel(model.value));
 // AI suggestions change the model, so they are for those who may change it.
 const showAi = computed(() => editable.value && aiOn.value);
+watch(showAi, on => { if (!on && tab.value === 'ai') tab.value = 'details'; });
 const deletable = computed(() => canDeleteModel(model.value));
 const picture = computed(() => {
   const t = model.value && model.value.thumbnail_url;
@@ -316,7 +317,9 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
         </v-tabs>
 
         <div ref="tabBody" class="model__tab-body" data-test="model-tab-body">
-        <div v-if="tab === 'details'" class="model__panels">
+        <!-- The tabs stay on the page and are only hidden, so going back to one shows it
+             as it was, without reading the printers or measuring the files again. -->
+        <div v-show="tab === 'details'" class="model__panels" data-test="tab-body-details">
           <InfoPanel v-if="hasAbout" :title="model.description ? 'Description' : 'Tags and links'">
             <!-- eslint-disable-next-line vue/no-v-html -- escaped by renderMarkdown -->
             <div v-if="model.description" class="markdown model__description" data-test="model-description" v-html="renderMarkdown(model.description)" />
@@ -338,13 +341,13 @@ function onCover() { if (model.value) model.value.thumbnail_url = model.value.th
             <VersionsPanel v-if="(model.versions || []).length" :versions="model.versions" />
           </div>
         </div>
-        <div v-else-if="tab === 'ai' && showAi" class="model__panels">
+        <div v-if="showAi" v-show="tab === 'ai'" class="model__panels" data-test="tab-body-ai">
           <AiPanel :model-id="model.id" @changed="load({ quiet: true })" />
         </div>
-        <div v-else-if="tab === 'files'" class="model__panels">
+        <div v-show="tab === 'files'" class="model__panels" data-test="tab-body-files">
           <FilesPanel :model="model" :can-edit="editable" :shown-id="shown" @show="showFile" @delete="deleteFile" @upload="open.upload = true" @changed="load({ quiet: true })" />
         </div>
-        <div v-else class="model__panels">
+        <div v-show="tab === 'prints'" class="model__panels" data-test="tab-body-prints">
           <PrintHistoryPanel :prints="model.prints || []" :can-edit="editable" @log="open.print = true" @changed="load({ quiet: true })" />
         </div>
         </div>
