@@ -10,7 +10,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useTheme } from 'vuetify';
-import { mdiRestore, mdiRotate3dVariant, mdiLayersOutline, mdiCameraOutline, mdiArrowUpBold, mdiFullscreen, mdiFullscreenExit, mdiEye, mdiEyeOff, mdiCubeOutline, mdiTuneVariant, mdiRuler } from '@mdi/js';
+import { mdiRestore, mdiRotate3dVariant, mdiLayersOutline, mdiCameraOutline, mdiArrowUpBold, mdiFullscreen, mdiFullscreenExit, mdiEye, mdiEyeOff, mdiTuneVariant, mdiRuler } from '@mdi/js';
 import { api } from '../../api.js';
 import { notify } from '../../notice.js';
 import { defaultUpAxis, typeOf, upAxisOf } from '../../viewer/fileTypes.js';
@@ -34,7 +34,7 @@ const COLORS = [
   { color: '#475569', label: 'Slate black' }
 ];
 const PART_COLORS = [0x00ccee, 0xf97316, 0x10b981, 0x8b5cf6, 0xeab308, 0xec4899, 0x38bdf8, 0xa855f7];
-const VIEWS = [['iso', 'Angled'], ['top', 'Top'], ['front', 'Front'], ['side', 'Side']];
+const VIEWS = [['iso', 'Iso', 'Angled view'], ['top', 'Top', 'Top view'], ['front', 'Front', 'Front view'], ['side', 'Side', 'Side view']];
 const SHADINGS = [['solid', 'Solid'], ['wireframe', 'Wire'], ['xray', 'X-Ray']];
 
 const theme = useTheme();
@@ -415,7 +415,6 @@ defineExpose({ takeCover });
     <div class="viewer__tools" role="toolbar" aria-label="Viewer tools">
       <button type="button" class="viewer__tool" aria-label="Reset the view" title="Reset the view" data-test="viewer-fit" @click="fitView()"><v-icon :icon="mdiRestore" size="20" /></button>
       <button type="button" class="viewer__tool" :class="{ 'viewer__tool--on': sizeShown }" :aria-pressed="sizeShown" aria-label="Size" title="Size" data-test="viewer-measure" @click="sizeShown = !sizeShown"><v-icon :icon="mdiRuler" size="20" /></button>
-      <button type="button" class="viewer__tool" :class="{ 'viewer__tool--on': shading === 'wireframe' }" :aria-pressed="shading === 'wireframe'" aria-label="Wireframe" title="Wireframe" data-test="viewer-wireframe" @click="shading = shading === 'wireframe' ? 'solid' : 'wireframe'"><v-icon :icon="mdiCubeOutline" size="20" /></button>
       <button type="button" class="viewer__tool" :class="{ 'viewer__tool--on': spinning }" :aria-pressed="spinning" aria-label="Spin" title="Spin" data-test="viewer-spin" @click="spinning = !spinning"><v-icon :icon="mdiRotate3dVariant" size="20" /></button>
       <button v-if="parts.length" type="button" class="viewer__tool" :class="{ 'viewer__tool--on': partsOpen }" :aria-pressed="partsOpen" aria-label="Parts" title="Parts" data-test="viewer-parts" @click="partsOpen = !partsOpen"><v-icon :icon="mdiLayersOutline" size="20" /></button>
       <v-menu v-model="toolsOpen" location="start top" :close-on-content-click="false" :attach="fullscreen ? frame : undefined">
@@ -423,14 +422,6 @@ defineExpose({ takeCover });
           <button v-bind="menu" type="button" class="viewer__tool" aria-label="More viewer tools" title="More viewer tools" data-test="viewer-more"><v-icon :icon="mdiTuneVariant" size="20" /></button>
         </template>
         <v-card class="viewer__menu" data-test="viewer-menu">
-          <div class="viewer__menu-label">View</div>
-          <v-btn-toggle v-model="view" mandatory density="compact" variant="tonal" divided>
-            <v-btn v-for="[id, label] in VIEWS" :key="id" :value="id" size="small" :data-test="`viewer-view-${id}`" @click="setView(id)">{{ label }}</v-btn>
-          </v-btn-toggle>
-          <div class="viewer__menu-label">Shading</div>
-          <v-btn-toggle v-model="shading" mandatory density="compact" variant="tonal" divided>
-            <v-btn v-for="[id, label] in SHADINGS" :key="id" :value="id" size="small" :data-test="`viewer-shading-${id}`">{{ label }}</v-btn>
-          </v-btn-toggle>
           <div class="viewer__menu-label">Color</div>
           <div class="viewer__swatches" role="group" aria-label="Model color">
             <ViewerSwatch v-if="hasOriginal" color="original" label="The file's own colors" :picked="color === 'original'" @pick="color = 'original'" />
@@ -446,6 +437,13 @@ defineExpose({ takeCover });
         </v-card>
       </v-menu>
       <button type="button" class="viewer__tool" :aria-label="fullscreen ? 'Leave full screen' : 'Full screen'" :title="fullscreen ? 'Leave full screen' : 'Full screen'" data-test="viewer-fullscreen" @click="toggleFullscreen"><v-icon :icon="fullscreen ? mdiFullscreenExit : mdiFullscreen" size="20" /></button>
+    </div>
+
+    <!-- The views and the shading along the bottom, as on today's viewer. -->
+    <div class="viewer__dock" role="toolbar" aria-label="Views and shading" data-test="viewer-dock">
+      <button v-for="[id, label, title] in VIEWS" :key="id" type="button" class="viewer__dock-btn" :class="{ 'viewer__dock-btn--on': view === id }" :aria-pressed="view === id" :title="title" :data-test="`viewer-view-${id}`" @click="view = id; setView(id)">{{ label }}</button>
+      <span class="viewer__dock-sep" aria-hidden="true" />
+      <button v-for="[id, label] in SHADINGS" :key="id" type="button" class="viewer__dock-btn" :class="{ 'viewer__dock-btn--on': shading === id }" :aria-pressed="shading === id" :data-test="`viewer-shading-${id}`" @click="shading = id">{{ label }}</button>
     </div>
 
     <v-card v-if="partsOpen && parts.length" class="viewer__drawer" data-test="viewer-parts-list">
@@ -523,8 +521,49 @@ defineExpose({ takeCover });
 .viewer__size {
   position: absolute;
   left: var(--ll-space-3);
-  bottom: var(--ll-space-3);
+  bottom: 64px;
   max-width: calc(100% - 24px);
+}
+.viewer__dock {
+  position: absolute;
+  left: 50%;
+  bottom: var(--ll-space-3);
+  transform: translateX(-50%);
+  max-width: calc(100% - 16px);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: rgba(18, 18, 30, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--ll-radius-md);
+}
+.viewer__dock-btn {
+  flex: none;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #cbd5e1;
+  font: inherit;
+  font-size: var(--ll-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.viewer__dock-btn--on {
+  background: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-on-primary));
+}
+.viewer__dock-sep {
+  flex: none;
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.18);
 }
 .viewer__tools {
   position: absolute;

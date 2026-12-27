@@ -71,17 +71,27 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="viewer-size"]')).toHaveCount(0);
       await page.locator('[data-test="viewer-measure"]').click();
       await expect(page.locator('[data-test="viewer-size"]')).toBeVisible();
-      await page.locator('[data-test="viewer-wireframe"]').click();
-      await expect(page.locator('[data-test="viewer-wireframe"]')).toHaveAttribute('aria-pressed', 'true');
       await page.locator('[data-test="viewer-spin"]').click();
       await expect(page.locator('[data-test="viewer-spin"]')).toHaveAttribute('aria-pressed', 'false');
       await page.locator('[data-test="viewer-fit"]').click();
 
+      // The views and the shading in a row along the bottom, as on today's viewer.
+      const dock = page.locator('[data-test="viewer-dock"]');
+      const dockBox = await dock.boundingBox();
+      const viewBox = await viewer(page).boundingBox();
+      expect(dockBox.y + dockBox.height).toBeGreaterThan(viewBox.y + viewBox.height - 30);
+      for (const v of ['top', 'front', 'side', 'iso']) {
+        await dock.locator(`[data-test="viewer-view-${v}"]`).click();
+        await expect(dock.locator(`[data-test="viewer-view-${v}"]`)).toHaveAttribute('aria-pressed', 'true');
+      }
+      for (const sh of ['wireframe', 'xray', 'solid']) {
+        await dock.locator(`[data-test="viewer-shading-${sh}"]`).click();
+        await expect(dock.locator(`[data-test="viewer-shading-${sh}"]`)).toHaveAttribute('aria-pressed', 'true');
+        await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
+      }
+
       // And the ones in its More tools menu.
       const menu = await viewerMenu(page);
-      for (const v of ['top', 'front', 'side', 'iso']) await menu.locator(`[data-test="viewer-view-${v}"]`).click();
-      for (const sh of ['xray', 'solid']) await menu.locator(`[data-test="viewer-shading-${sh}"]`).click();
-      await expect(page.locator('[data-test="viewer-wireframe"]')).toHaveAttribute('aria-pressed', 'false');
       await menu.getByRole('button', { name: 'Orange' }).click();
       await expect(menu.getByRole('button', { name: 'Orange' })).toHaveAttribute('aria-pressed', 'true');
       await menu.locator('[data-test="viewer-grid"] input').uncheck();
@@ -291,7 +301,9 @@ test.describe('on a computer', () => {
       await expect(menu.getByRole('button', { name: 'The file\'s own colors' })).toHaveAttribute('aria-pressed', 'true');
       // Wire and X-Ray stay on when the colors change, the file's own included.
       for (const sh of ['xray', 'wireframe']) {
-        await menu.locator(`[data-test="viewer-shading-${sh}"]`).click();
+        await page.keyboard.press('Escape');
+        await viewer(page).locator(`[data-test="viewer-shading-${sh}"]`).click();
+        await viewerMenu(page);
         await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
         await menu.getByRole('button', { name: 'Orange' }).click();
         await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
@@ -398,6 +410,18 @@ test.describe('on a phone', () => {
       await expectDrawn(page);
       const box = await viewer(page).boundingBox();
       expect(box.width).toBeGreaterThan(300);
+      // The row of views and shading along the bottom fits inside the viewer, every button in sight.
+      const dock = page.locator('[data-test="viewer-dock"]');
+      const dockBox = await dock.boundingBox();
+      expect(dockBox.x).toBeGreaterThanOrEqual(box.x);
+      expect(dockBox.x + dockBox.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
+      for (const id of ['view-iso', 'view-top', 'view-front', 'view-side', 'shading-solid', 'shading-wireframe', 'shading-xray']) {
+        await expect(dock.locator(`[data-test="viewer-${id}"]`)).toBeInViewport({ ratio: 1 });
+      }
+      const btn = await dock.locator('[data-test="viewer-shading-xray"]').boundingBox();
+      expect(btn.height).toBeGreaterThanOrEqual(40);
+      await dock.locator('[data-test="viewer-shading-xray"]').tap();
+      await expect(viewer(page)).toHaveAttribute('data-drawn-shading', 'xray');
       // Stacked in the computer's order: the viewer, the model's facts, then the tabs.
       const facts = await page.locator('[data-test="model-facts"]').boundingBox();
       const tabsBox = await page.locator('[data-test="model-tabs"]').boundingBox();
