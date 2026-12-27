@@ -4,6 +4,12 @@
   person's own look (Settings, Look). The list comes from /api/models a page at a
   time; Show more adds the next page.
 -->
+<script>
+// What the page showed last, so Back from a model shows the same cards (Show more
+// included) where they were, instead of an empty page that loads again.
+let kept = null;
+</script>
+
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -60,31 +66,57 @@ function setQuery(change) {
 let searchTimer = null;
 watch(search, value => {
   clearTimeout(searchTimer);
+  if (value.trim() === filters.value.search) return;
   searchTimer = setTimeout(() => setQuery({ search: value.trim() || null }), 300);
 });
+// A link that changes the search (or clears it, like a category in the menu) shows in the box.
+watch(() => filters.value.search, value => {
+  if (search.value.trim() !== value) { clearTimeout(searchTimer); search.value = value; }
+});
 
-async function load(more = false) {
+const keyOf = f => JSON.stringify(f);
+let asked = 0;
+
+// more: the next 48 after those shown. pagesShown: read again as many as are shown
+// (after Back), in one go, so the cards stay where they are.
+async function load(more = false, pagesShown = 0) {
+  const mine = ++asked;
   loading.value = true;
   error.value = '';
   try {
     const f = filters.value;
-    const params = new URLSearchParams({ sort: f.sort, page: String(more ? page.value + 1 : 1), limit: String(PAGE_SIZE) });
+    const limit = pagesShown ? Math.min(500, pagesShown * PAGE_SIZE) : PAGE_SIZE;
+    const params = new URLSearchParams({ sort: f.sort, page: String(more ? page.value + 1 : 1), limit: String(limit) });
     if (f.search) params.set('search', f.search);
     if (f.category) params.set('category', f.category);
     if (f.tag) params.set('tag', f.tag);
     const r = await api(`/api/models?${params}`);
+    // An answer to an older search that came late is left out.
+    if (mine !== asked) return;
     models.value = more ? [...models.value, ...(r.models || [])] : (r.models || []);
     total.value = r.totalItems || 0;
-    page.value = r.currentPage || 1;
-    pages.value = r.totalPages || 1;
+    page.value = pagesShown ? Math.ceil(models.value.length / PAGE_SIZE) || 1 : r.currentPage || 1;
+    pages.value = Math.max(1, Math.ceil(total.value / PAGE_SIZE));
+    kept = { key: keyOf(f), look: look.value, tags: tags.value, models: models.value, total: total.value, page: page.value, pages: pages.value };
   } catch (e) {
-    error.value = e.message;
+    if (mine === asked) error.value = e.message;
   } finally {
-    loading.value = false;
+    if (mine === asked) loading.value = false;
   }
 }
 
-watch(filters, () => load(false));
+// Only while the Models page is open: leaving it changes the address too.
+watch(filters, () => { if (route.name === 'models') load(false); });
+
+const restored = kept && kept.key === keyOf(filters.value) ? kept : null;
+if (restored) {
+  look.value = restored.look;
+  tags.value = restored.tags;
+  models.value = restored.models;
+  total.value = restored.total;
+  page.value = restored.page;
+  pages.value = restored.pages;
+}
 
 onMounted(async () => {
   const [lookAnswer, tagList] = await Promise.all([
@@ -93,7 +125,8 @@ onMounted(async () => {
   ]);
   if (lookAnswer && lookAnswer.look) look.value = lookAnswer.look;
   tags.value = Array.isArray(tagList) ? tagList : [];
-  await load(false);
+  // Back from a model: the same cards are shown at once and only read again quietly.
+  await load(false, restored ? restored.page : 0);
 });
 
 const title = computed(() => {

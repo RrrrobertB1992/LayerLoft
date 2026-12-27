@@ -49,6 +49,29 @@ test.describe('on a computer', () => {
       await expect(page).toHaveURL(/search=E2E(\+|%20)Grid(\+|%20)Beta/);
       await expect(page.locator('[data-test="models-count"]')).toHaveText('1 model');
       await expect(grid.locator(`[data-test="model-card-${made.alpha.id}"]`)).toHaveCount(0);
+      // The page stays while the search changes: the box keeps what is typed and the
+      // cursor, and the cards aren't emptied and read again from nothing.
+      await expect(page.locator('[data-test="models-search"] input')).toBeFocused();
+      await page.locator('[data-test="models-search"] input').pressSequentially(' x');
+      await expect(page).toHaveURL(/search=E2E(\+|%20)Grid(\+|%20)Beta(\+|%20)x/);
+      await expect(page.locator('[data-test="models-search"] input')).toBeFocused();
+      await expect(page.locator('[data-test="models-search"] input')).toHaveValue('E2E Grid Beta x');
+      await page.locator('[data-test="models-search"] input').fill('E2E Grid Beta');
+      await expect(page.locator('[data-test="models-count"]')).toHaveText('1 model');
+
+      // A category in the menu shows its models: the search box empties with it.
+      await page.locator('.app-nav__category').filter({ hasText: 'E2E Grid Category' }).click();
+      await expect(page).toHaveURL(new RegExp(`category=${made.category.id}$`));
+      await expect(page.locator('[data-test="models-search"] input')).toHaveValue('');
+      await expect(grid.locator(`[data-test="model-card-${made.alpha.id}"]`)).toBeVisible();
+
+      // Back from another page shows the same cards at once, before they are read again.
+      await page.goto('/next/#/settings');
+      await page.route('**/api/models?*', async route => { await new Promise(r => setTimeout(r, 1500)); await route.fallback(); });
+      await page.goBack();
+      await expect(grid.locator(`[data-test="model-card-${made.alpha.id}"]`)).toBeVisible({ timeout: 1000 });
+      await expect(page.locator('[data-test="page-loading"]')).toHaveCount(0);
+      await page.unroute('**/api/models?*');
 
       // A category from the menu's link opens with its name as the title.
       await page.goto(`/next/#/models?category=${made.category.id}`);
