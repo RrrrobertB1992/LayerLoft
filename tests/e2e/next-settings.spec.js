@@ -80,7 +80,8 @@ test.describe('on a computer', () => {
     try {
       await page.locator('[data-test="printer-add"]').click();
       // A preset fills in the name and the bed size, as on today's page.
-      await pick(page, page.locator('[data-test="printer-preset"]'), 'Snapmaker U1');
+      await page.locator('[data-test="printer-preset"] input').fill('Snapmaker');
+      await page.locator('.v-overlay--active .v-list-item').filter({ hasText: 'Snapmaker U1' }).first().click();
       await expect(page.locator('[data-test="printer-name"] input')).toHaveValue('Snapmaker U1');
       await expect(page.locator('[data-test="printer-bed-width"] input')).toHaveValue('270');
       await page.locator('[data-test="printer-name"] input').fill('E2E Own Printer');

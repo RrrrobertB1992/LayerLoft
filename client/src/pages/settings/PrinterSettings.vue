@@ -13,16 +13,9 @@ import SavedKey from '../../components/SavedKey.vue';
 import { PrinterInfo } from '../../printerInfo.js';
 import { printers as live, loadPrinters } from '../../printers.js';
 
-// The preset list, one group per maker (public/js/printer-info.js, shared with today's page).
-const presetItems = computed(() => {
-  const items = [];
-  let maker = null;
-  PrinterInfo.PRESETS.forEach((p, i) => {
-    if (p.maker !== maker) { maker = p.maker; items.push({ type: 'subheader', title: maker }); }
-    items.push({ title: `${p.name} (${PrinterInfo.bedText(p)})`, value: i });
-  });
-  return items;
-});
+// The preset list (public/js/printer-info.js, shared with today's page), maker by maker;
+// each name starts with its maker, so typing either finds it.
+const presetItems = computed(() => PrinterInfo.PRESETS.map((p, i) => ({ title: `${p.name} (${PrinterInfo.bedText(p)})`, value: i })));
 const TEMPS = [
   { value: 'first', title: 'First nozzle and the bed (N, B)' },
   { value: 'all', title: 'Every nozzle and the bed (N1, N2…, B)' },
@@ -238,7 +231,7 @@ async function remove(p) {
     <v-dialog v-model="dialog" max-width="520" scrollable>
       <v-card :title="editingId ? 'Edit printer' : 'Add printer'">
         <v-card-text class="printers__form">
-          <v-select v-model="preset" :items="presetItems" label="Preset (fills in the bed size)" clearable hide-details class="printers__preset" data-test="printer-preset" @update:model-value="usePreset" />
+          <v-autocomplete v-model="preset" :items="presetItems" label="Preset (fills in the bed size)" placeholder="Type a maker or a printer" clearable hide-details class="printers__preset" data-test="printer-preset" @update:model-value="usePreset" />
           <v-text-field v-model="form.name" label="Name" maxlength="80" data-test="printer-name" />
           <v-text-field v-model="form.url" label="Moonraker address (optional)" placeholder="http://192.168.1.50:7125" hint="Leave it empty for a printer used only for the bed check." persistent-hint inputmode="url" data-test="printer-url" />
           <v-text-field v-model="form.api_key" type="password" autocomplete="off" :label="editing() && editing().has_api_key ? 'New API key (empty keeps the saved one)' : 'API key (optional)'" :disabled="form.remove_key" data-test="printer-key" />
