@@ -11,6 +11,13 @@ export const pageLoadError = ref(null);
 
 const router = createRouter({
   history: createWebHashHistory(),
+  // A new page opens at its top; Back goes to where you were; a change of only the
+  // search or filters (on Models) keeps the page where it is.
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved;
+    if (to.path === from.path) return false;
+    return { top: 0 };
+  },
   routes: [
     // The page that opens first is part of each person's look (#67).
     { path: '/', name: 'start', component: () => import('./pages/StartPage.vue'), beforeEnter: async () => { await sessionReady(); return startPath(session.look); } },
