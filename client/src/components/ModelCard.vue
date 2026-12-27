@@ -1,45 +1,92 @@
 <!--
-  One model on the Models page (issue #67): its picture, name and category, and, as
-  each person picks in Settings, Look, its file types, file count and whether it was
-  printed. Opens the model's page.
+  One model on the Models page (issue #67), laid out like the mockup: its picture with
+  its file types, its name, creator and category, how many times it was printed and,
+  as each person picks in Settings, Look, its file count and whether it was printed.
+  It has everything today's card has: a box to select it (for the actions on many
+  models), the version count, and Quick 3D preview, Add to collection and Download
+  in its menu. A click on its category or a file type shows only those. In the List
+  view it is a row. It opens the model's newest version.
 -->
 <script setup>
 import { computed } from 'vue';
-import { mdiCubeOutline, mdiPrinter3dNozzle, mdiFileMultipleOutline } from '@mdi/js';
+import { mdiCubeOutline, mdiPrinter3dNozzle, mdiFileMultipleOutline, mdiDotsVertical, mdiRotate3dVariant, mdiFolderPlusOutline, mdiDownload } from '@mdi/js';
 import CategoryDot from './CategoryDot.vue';
 
 const props = defineProps({
   model: { type: Object, required: true },
-  show: { type: Object, default: () => ({ formats: true, fileCount: true, printed: true }) }
+  show: { type: Object, default: () => ({ formats: true, fileCount: true, printed: true }) },
+  list: { type: Boolean, default: false },
+  // Whether this account may select models (to change or delete many at once).
+  selectable: { type: Boolean, default: false },
+  // While picking models, a click selects instead of opening.
+  selecting: { type: Boolean, default: false },
+  selected: { type: Boolean, default: false },
+  canCollect: { type: Boolean, default: false },
+  loggedIn: { type: Boolean, default: false }
 });
+const emit = defineEmits(['toggle', 'preview', 'collections', 'filter']);
 
 // A picture served by LayerLoft itself, or none.
 const picture = computed(() => {
   const t = props.model.thumbnail;
   return typeof t === 'string' && t.startsWith('/') && !t.startsWith('//') ? t : null;
 });
-const formats = computed(() => (props.model.file_types || []).filter(t => typeof t === 'string').map(t => t.toUpperCase()).slice(0, 4));
-const to = computed(() => `/models/${Number(props.model.id)}`);
+const formats = computed(() => (props.model.file_types || []).filter(t => typeof t === 'string').map(t => t.toLowerCase()).slice(0, 4));
+const to = computed(() => `/models/${Number(props.model.latest_version_id || props.model.id)}`);
+const versions = computed(() => (Number(props.model.version_count) > 0 ? Number(props.model.version_count) + 1 : 0));
+const prints = computed(() => Number(props.model.print_count) || 0);
+
+// Shift, Ctrl or Cmd and a click select, as on today's page; so does any click while picking.
+function onClick(e) {
+  if (!props.selectable) return;
+  if (props.selecting || e.shiftKey || e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    e.stopPropagation();
+    emit('toggle', { shift: e.shiftKey });
+  }
+}
 </script>
 
 <template>
-  <v-card :to="to" class="card" variant="flat" :data-test="`model-card-${props.model.id}`">
+  <v-card :to="to" class="card" :class="{ 'card--list': props.list, 'card--selected': props.selected }" variant="flat" :data-test="`model-card-${props.model.id}`" :data-selected="props.selected ? 'true' : 'false'" @click.capture="onClick">
     <div class="card__picture">
       <v-img v-if="picture" :src="picture" :alt="props.model.name" cover aspect-ratio="1" class="card__img" />
-      <div v-else class="card__none" aria-hidden="true"><v-icon :icon="mdiCubeOutline" size="48" /></div>
-      <v-chip v-if="props.show.printed && props.model.has_printed" size="x-small" color="success" variant="flat" :prepend-icon="mdiPrinter3dNozzle" class="card__printed" data-test="card-printed">Printed</v-chip>
+      <div v-else class="card__none" aria-hidden="true"><v-icon :icon="mdiCubeOutline" :size="props.list ? 24 : 48" /></div>
+      <div v-if="props.show.formats && formats.length && !props.list" class="card__badges">
+        <button v-for="f in formats" :key="f" type="button" class="card__badge" :title="`Only models with a ${f.toUpperCase()} file`" data-test="card-format" @click.stop.prevent="emit('filter', { format: f })">{{ f.toUpperCase() }}</button>
+      </div>
+      <v-chip v-if="props.show.printed && props.model.has_printed && !props.list" size="x-small" color="success" variant="flat" :prepend-icon="mdiPrinter3dNozzle" class="card__printed" data-test="card-printed">Printed</v-chip>
+      <v-checkbox-btn v-if="props.selectable" :model-value="props.selected" class="card__check" :class="{ 'card__check--shown': props.selecting || props.selected }" :aria-label="`Select ${props.model.name}`" density="compact" data-test="card-select" @click.stop.prevent="emit('toggle', { shift: $event.shiftKey })" />
     </div>
     <div class="card__body">
-      <div class="card__name" :title="props.model.name">{{ props.model.name }}</div>
-      <div v-if="props.model.category_name" class="card__category">
-        <CategoryDot :color="props.model.category_color || ''" />
-        <span class="card__category-name">{{ props.model.category_name }}</span>
+      <div class="card__top">
+        <div class="card__name" :title="props.model.name">{{ props.model.name }}</div>
+        <span v-if="versions" class="card__version" :title="`${versions} versions`" data-test="card-versions">v{{ versions }}</span>
+        <v-menu location="bottom end">
+          <template #activator="{ props: menu }">
+            <v-btn v-bind="menu" icon variant="text" size="x-small" class="card__more" :aria-label="`More for ${props.model.name}`" data-test="card-more" @click.stop.prevent><v-icon :icon="mdiDotsVertical" /></v-btn>
+          </template>
+          <v-list density="compact">
+            <v-list-item :prepend-icon="mdiRotate3dVariant" title="Quick 3D preview" data-test="card-preview" @click="emit('preview')" />
+            <v-list-item v-if="props.canCollect" :prepend-icon="mdiFolderPlusOutline" title="Add to collection" data-test="card-collections" @click="emit('collections')" />
+            <v-list-item v-if="props.loggedIn" :prepend-icon="mdiDownload" title="Download all files (.zip)" :href="`/api/models/${Number(props.model.id)}/download`" data-test="card-download" />
+          </v-list>
+        </v-menu>
       </div>
-      <div v-if="(props.show.formats && formats.length) || props.show.fileCount" class="card__meta">
-        <template v-if="props.show.formats">
-          <span v-for="f in formats" :key="f" class="card__format" data-test="card-format">{{ f }}</span>
+      <div v-if="props.model.creator" class="card__creator">by {{ props.model.creator }}</div>
+      <div class="card__meta">
+        <button v-if="props.model.category_name" type="button" class="card__category" :title="`Only ${props.model.category_name}`" data-test="card-category" @click.stop.prevent="emit('filter', { category: String(props.model.category_id) })">
+          <CategoryDot :color="props.model.category_color || ''" />
+          <span class="card__category-name">{{ props.model.category_name }}</span>
+        </button>
+        <template v-if="props.list && props.show.formats">
+          <button v-for="f in formats" :key="f" type="button" class="card__badge card__badge--inline" data-test="card-format" @click.stop.prevent="emit('filter', { format: f })">{{ f.toUpperCase() }}</button>
         </template>
-        <span v-if="props.show.fileCount" class="card__files" data-test="card-file-count"><v-icon :icon="mdiFileMultipleOutline" size="14" />{{ props.model.file_count || 0 }}</span>
+        <span class="card__stats">
+          <span v-if="prints" class="card__prints" :title="`Printed ${prints} ${prints === 1 ? 'time' : 'times'}`" data-test="card-prints"><v-icon :icon="mdiPrinter3dNozzle" size="14" />{{ prints }}</span>
+          <span v-else-if="props.list && props.show.printed" class="card__unprinted">Not printed</span>
+          <span v-if="props.show.fileCount" class="card__files" data-test="card-file-count"><v-icon :icon="mdiFileMultipleOutline" size="14" />{{ props.model.file_count || 0 }}</span>
+        </span>
       </div>
     </div>
   </v-card>
@@ -52,6 +99,10 @@ const to = computed(() => `/models/${Number(props.model.id)}`);
   height: 100%;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   overflow: hidden;
+}
+.card--selected {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: -2px;
 }
 .card__picture {
   position: relative;
@@ -70,33 +121,93 @@ const to = computed(() => `/models/${Number(props.model.id)}`);
   justify-content: center;
   color: rgb(var(--v-theme-on-surface-variant));
 }
+.card__badges {
+  position: absolute;
+  left: var(--ll-space-2);
+  bottom: var(--ll-space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.card__badge {
+  padding: 1px 6px;
+  border: 0;
+  border-radius: var(--ll-radius-sm);
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.card__badge--inline {
+  background: transparent;
+  color: rgb(var(--v-theme-on-surface-variant));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
 .card__printed {
   position: absolute;
   top: var(--ll-space-2);
   right: var(--ll-space-2);
 }
+.card__check {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #ffffff;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.card:hover .card__check,
+.card__check:focus-within,
+.card__check--shown {
+  opacity: 1;
+}
+@media (hover: none) {
+  .card__check:not(.card__check--shown) {
+    display: none;
+  }
+}
 .card__body {
-  padding: var(--ll-space-2) var(--ll-space-3) var(--ll-space-3);
+  padding: var(--ll-space-2) var(--ll-space-2) var(--ll-space-2) var(--ll-space-3);
   display: flex;
   flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.card__top {
+  display: flex;
+  align-items: center;
   gap: var(--ll-space-1);
   min-width: 0;
 }
 .card__name {
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.card__category {
-  display: flex;
-  align-items: center;
-  gap: var(--ll-space-1);
-  font-size: var(--ll-text-sm);
-  color: rgb(var(--v-theme-on-surface-variant));
-  min-width: 0;
+.card__version {
+  flex: none;
+  padding: 0 5px;
+  border-radius: var(--ll-radius-sm);
+  font-size: 10px;
+  font-weight: 700;
+  color: rgb(var(--v-theme-success));
+  border: 1px solid rgba(var(--v-theme-success), 0.4);
 }
-.card__category-name {
+.card__more {
+  flex: none;
+  margin-right: -4px;
+}
+.card__creator {
+  font-size: var(--ll-text-xs);
+  color: rgb(var(--v-theme-on-surface-variant));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -105,19 +216,75 @@ const to = computed(() => `/models/${Number(props.model.id)}`);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--ll-space-1);
+  gap: var(--ll-space-1) var(--ll-space-2);
   font-size: var(--ll-text-xs);
   color: rgb(var(--v-theme-on-surface-variant));
+  min-width: 0;
 }
-.card__format {
-  padding: 0 var(--ll-space-1);
-  border-radius: var(--ll-radius-sm);
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+.card__category {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ll-space-1);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
+.card__category-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card__stats {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ll-space-2);
+  margin-left: auto;
+}
+.card__prints,
 .card__files {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  margin-left: auto;
+}
+.card__prints {
+  color: rgb(var(--v-theme-success));
+}
+
+/* The List view: a row with a small picture. */
+.card--list {
+  flex-direction: row;
+  align-items: center;
+  height: auto;
+}
+.card--list .card__picture {
+  width: 64px;
+  flex: none;
+}
+.card--list .card__check {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.card--list .card__body {
+  flex: 1;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ll-space-1) var(--ll-space-4);
+  padding: var(--ll-space-2) var(--ll-space-3);
+}
+.card--list .card__top {
+  flex: 1 1 220px;
+}
+.card--list .card__creator {
+  flex: 0 1 160px;
+}
+.card--list .card__meta {
+  flex: 1 1 280px;
 }
 </style>

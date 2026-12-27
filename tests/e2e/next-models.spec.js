@@ -104,6 +104,129 @@ test.describe('on a computer', () => {
       await removeModels(page, made);
     }
   });
+
+  test('like the mockup, with every part of today\'s Models page: filters, file types, List, picking models and the actions on them', async ({ page }) => {
+    const made = await makeModels(page);
+    try {
+      await page.goto('/next/#/models?search=E2E%20Grid');
+      const grid = page.locator('[data-test="models-grid"]');
+      const alpha = grid.locator(`[data-test="model-card-${made.alpha.id}"]`);
+      const beta = grid.locator(`[data-test="model-card-${made.beta.id}"]`);
+      await expect(alpha).toBeVisible();
+
+      // Ctrl+K goes to the search box.
+      await page.locator('body').click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press('Control+k');
+      await expect(page.locator('[data-test="models-search"] input')).toBeFocused();
+
+      // New model, Add from link, Import Folder and Check Library open on today's page.
+      await expect(page.locator('[data-test="models-new"]')).toHaveAttribute('href', '/#/models?do=new');
+      await expect(page.locator('[data-test="models-add-link"]')).toHaveAttribute('href', '/#/models?do=link');
+      await page.locator('[data-test="models-more-actions"]').click();
+      await expect(page.locator('[data-test="models-import"]')).toHaveAttribute('href', /\/#\/models\?search=E2E\+Grid&do=import$/);
+      await expect(page.locator('[data-test="models-check"]')).toBeVisible();
+      await page.keyboard.press('Escape');
+
+      // The filter chips: no category shows Beta only; Printed shows neither.
+      await page.locator('[data-test="models-category"]').click();
+      await page.locator('[data-test="models-category-list"] .v-list-item').filter({ hasText: 'No category' }).click();
+      await expect(page).toHaveURL(/category=uncategorized/);
+      await expect(alpha).toHaveCount(0);
+      await expect(beta).toBeVisible();
+      await expect(page.locator('[data-test="models-category"]')).toContainText('Category: No category');
+      // Save search makes a smart collection from these filters, on today's page.
+      await expect(page.locator('[data-test="models-save-search"]')).toHaveAttribute('href', /category=uncategorized.*do=save/);
+      await page.locator('[data-test="models-printed"]').click();
+      await page.locator('[data-test="models-printed-list"] .v-list-item').filter({ hasText: /^Printed$/ }).click();
+      await expect(page.locator('[data-test="models-empty"]')).toBeVisible();
+      await page.locator('[data-test="models-clear"]').click();
+      await expect(page).not.toHaveURL(/printed|category|search/);
+      await page.locator('[data-test="models-search"] input').fill('E2E Grid');
+      await expect(page.locator('[data-test="models-count"]')).toHaveText('2 models');
+
+      // A file type shows only models with such a file (these have none).
+      await page.locator('[data-test="models-format-stl"]').click();
+      await expect(page).toHaveURL(/format=stl/);
+      await expect(page.locator('[data-test="models-empty"]')).toBeVisible();
+      await page.locator('[data-test="models-format-stl"]').click();
+      await expect(page).not.toHaveURL(/format=/);
+      await expect(alpha).toBeVisible();
+
+      // A card's category shows that category.
+      await alpha.locator('[data-test="card-category"]').click();
+      await expect(page).toHaveURL(new RegExp(`category=${made.category.id}`));
+      await page.goto('/next/#/models?search=E2E%20Grid');
+      await expect(alpha).toBeVisible();
+
+      // List view shows rows, and is remembered.
+      await page.locator('[data-test="models-view-list"]').click();
+      await expect(grid).toHaveClass(/models__grid--list/);
+      await expect(alpha).toHaveClass(/card--list/);
+      await page.reload();
+      await expect(grid).toHaveClass(/models__grid--list/);
+      await page.locator('[data-test="models-view-grid"]').click();
+      await expect(grid).not.toHaveClass(/models__grid--list/);
+      await expect(page.locator('[data-test="models-view-folders"]')).toHaveAttribute('href', '/#/browse');
+
+      // The card's menu: Quick 3D preview (no 3D file here), Add to collection and Download.
+      await alpha.locator('[data-test="card-more"]').click();
+      await expect(page.locator('[data-test="card-download"]')).toHaveAttribute('href', `/api/models/${made.alpha.id}/download`);
+      await page.locator('[data-test="card-preview"]').click();
+      await expect(page.locator('[data-test="quick-preview"]')).toContainText('no 3D file');
+      await page.keyboard.press('Escape');
+
+      // Picking models: Select, then a click picks instead of opening; Select all picks both.
+      await page.locator('[data-test="models-select"]').click();
+      await alpha.click();
+      await expect(alpha).toHaveAttribute('data-selected', 'true');
+      await expect(page).toHaveURL(/#\/models\?/);
+      await expect(page.locator('[data-test="models-bulk"]')).toContainText('1 model');
+      await page.locator('[data-test="models-select-all"]').click();
+      await expect(page.locator('[data-test="models-bulk"]')).toContainText('2 models');
+
+      // Tag both, then set their category, from the bar.
+      await page.locator('[data-test="bulk-tag"]').click();
+      await page.locator('[data-test="bulk-tags"] input').fill('e2e-bulk-tag');
+      await page.locator('[data-test="bulk-tags"] input').press('Enter');
+      await page.locator('[data-test="bulk-apply"]').click();
+      await expect(page.locator('[data-test="notice"]')).toContainText('Updated the tags of 2 models');
+      expect((await api(page, 'GET', `/api/models/${made.beta.id}`)).body.tags.map(t => t.name)).toContain('e2e-bulk-tag');
+      await expect(page.locator('[data-test="models-bulk"]')).toHaveCount(0);
+
+      await page.locator('[data-test="models-select"]').click();
+      await page.locator('[data-test="models-select-all"]').click();
+      await page.locator('[data-test="bulk-category"]').click();
+      await pick(page, page.locator('[data-test="bulk-category-pick"]'), 'E2E Grid Category');
+      await page.locator('[data-test="bulk-apply"]').click();
+      await expect(page.locator('[data-test="notice"]')).toContainText('Updated the category of 2 models');
+      expect((await api(page, 'GET', `/api/models/${made.beta.id}`)).body.category_id).toBe(made.category.id);
+
+      // Delete asks first, and says the originals are never deleted.
+      await page.locator('[data-test="models-select"]').click();
+      await beta.click();
+      await page.locator('[data-test="bulk-delete"]').click();
+      await expect(page.locator('[data-test="dialog-delete-models"]')).toContainText('never deleted');
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await page.locator('[data-test="bulk-clear"]').click();
+      await expect(page.locator('[data-test="models-bulk"]')).toHaveCount(0);
+      expectNoBrowserErrors(page);
+    } finally {
+      const tag = ((await api(page, 'GET', '/api/tags')).body || []).find(t => t.name === 'e2e-bulk-tag');
+      await removeModels(page, made);
+      if (tag) await api(page, 'DELETE', `/api/tags/${tag.id}`);
+    }
+  });
+
+  test('the steps that open on today\'s page open there: New Model and Save search', async ({ page }) => {
+    await page.goto('/#/models?do=new');
+    await expect(page.locator('#modal-title')).toHaveText('New Model');
+    await expect(page).toHaveURL(/#\/models$/);
+    await page.goto('/#/dashboard');
+    await page.goto('/#/models?search=E2E%20Nothing&do=save');
+    await expect(page.locator('#modal-title')).toHaveText('New Collection');
+    await expect(page.locator('#modal-body input[name="name"]')).toHaveValue('E2E Nothing');
+    await expect(page).toHaveURL(/#\/models\?search=E2E(\+|%20)Nothing$/);
+  });
 });
 
 test.describe('on a phone', () => {
@@ -121,6 +244,16 @@ test.describe('on a phone', () => {
       const boxB = await b.boundingBox();
       expect(Math.round(boxA.y)).toBe(Math.round(boxB.y));
       await expectFitsScreen(page, 'Models');
+      // Picking models works by tapping, and the bar of actions fits the screen above the tab bar.
+      await page.locator('[data-test="models-select"]').tap();
+      await a.tap();
+      await expect(a).toHaveAttribute('data-selected', 'true');
+      const bar = await page.locator('[data-test="models-bulk"]').boundingBox();
+      expect(bar.x).toBeGreaterThanOrEqual(0);
+      expect(bar.x + bar.width).toBeLessThanOrEqual(PHONE.width);
+      const tabs = await page.locator('.v-bottom-navigation').boundingBox();
+      expect(bar.y + bar.height).toBeLessThanOrEqual(tabs.y + 1);
+      await expectFitsScreen(page, 'Models while picking');
       expectNoBrowserErrors(page);
     } finally {
       await removeModels(page, made);

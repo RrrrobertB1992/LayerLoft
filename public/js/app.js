@@ -754,7 +754,36 @@ const App = {
       this.renderDashboard();
     } else if (path === '/models') {
       document.getElementById('nav-models')?.classList.add('active');
-      this.renderModels(Object.fromEntries(params));
+      // The new Models page hands some steps to this page: ?do=new (New Model),
+      // ?do=link (New Model, at Add from link), ?do=import (Import Folder), ?do=check
+      // (Check Library), ?do=save (Save search as smart collection, with the filters),
+      // and ?do=suggest&ids=1,2 (Suggest tags for those models).
+      const action = params.get('do');
+      const ids = (params.get('ids') || '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0);
+      params.delete('do');
+      params.delete('ids');
+      const rest = params.toString();
+      const done = this.renderModels(Object.fromEntries(params));
+      if (action) {
+        Promise.resolve(done).then(() => {
+          history.replaceState(null, '', `#/models${rest ? `?${rest}` : ''}`);
+          if (action === 'new' || action === 'link') {
+            if (!this.currentUser) return;
+            this.showCreateModel();
+            if (action === 'link') setTimeout(() => document.getElementById('add-from-link-input')?.focus(), 300);
+          } else if (action === 'import' && this.can('importFolder')) {
+            this.openFolderImport();
+          } else if (action === 'check' && this.can('organizeLibrary')) {
+            this.checkLibrary();
+          } else if (action === 'save' && this.currentUser) {
+            this.saveSearchAsSmartCollection();
+          } else if (action === 'suggest' && ids.length && typeof this.openBulkAiSuggest === 'function') {
+            this.selectedModelIds = ids;
+            this.renderBulkBar();
+            this.openBulkAiSuggest();
+          }
+        });
+      }
     } else if (path === '/browse') {
       // The "Folder Explorer" landing page (Settings > User Interface) opens the
       // Models page in the Folders view. There was no page at #/browse, so it showed
