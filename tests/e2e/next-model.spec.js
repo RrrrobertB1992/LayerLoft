@@ -428,9 +428,22 @@ test.describe('on a phone', () => {
       const dockBox = await dock.boundingBox();
       expect(dockBox.x).toBeGreaterThanOrEqual(box.x);
       expect(dockBox.x + dockBox.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
-      for (const id of ['view-iso', 'view-top', 'view-front', 'view-side', 'shading-solid', 'shading-wireframe', 'shading-xray']) {
-        await expect(dock.locator(`[data-test="viewer-${id}"]`)).toBeInViewport({ ratio: 1 });
+      // Nothing in the row is cut off or scrolled out of sight.
+      const fit = await dock.evaluate(el => {
+        const d = el.getBoundingClientRect();
+        const buttons = [...el.querySelectorAll('button')].map(b => {
+          const r = b.getBoundingClientRect();
+          return { id: b.dataset.test, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        });
+        return { scroll: el.scrollWidth, client: el.clientWidth, d: { left: d.left, right: d.right, top: d.top, bottom: d.bottom }, buttons, screen: window.innerWidth };
+      });
+      expect(fit.scroll, JSON.stringify(fit)).toBeLessThanOrEqual(fit.client);
+      for (const b of fit.buttons) {
+        expect(b.left, JSON.stringify(fit)).toBeGreaterThanOrEqual(fit.d.left);
+        expect(b.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.d.right);
+        expect(b.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.screen);
       }
+      expect(fit.buttons).toHaveLength(7);
       const btn = await dock.locator('[data-test="viewer-shading-xray"]').boundingBox();
       expect(btn.height).toBeGreaterThanOrEqual(40);
       await dock.locator('[data-test="viewer-shading-xray"]').tap();
