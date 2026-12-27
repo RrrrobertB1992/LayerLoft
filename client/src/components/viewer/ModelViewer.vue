@@ -10,7 +10,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useTheme } from 'vuetify';
-import { mdiRestore, mdiRotate3dVariant, mdiLayersOutline, mdiCameraOutline, mdiArrowUpBold, mdiFullscreen, mdiFullscreenExit, mdiEye, mdiEyeOff, mdiCubeOutline, mdiTuneVariant, mdiRuler } from '@mdi/js';
+import { mdiRestore, mdiRotate3dVariant, mdiLayersOutline, mdiCameraOutline, mdiArrowUpBold, mdiFullscreen, mdiFullscreenExit, mdiEye, mdiEyeOff, mdiTuneVariant, mdiRuler, mdiFitToScreenOutline } from '@mdi/js';
 import { api } from '../../api.js';
 import { notify } from '../../notice.js';
 import { defaultUpAxis, typeOf, upAxisOf } from '../../viewer/fileTypes.js';
@@ -34,7 +34,7 @@ const COLORS = [
   { color: '#475569', label: 'Slate black' }
 ];
 const PART_COLORS = [0x00ccee, 0xf97316, 0x10b981, 0x8b5cf6, 0xeab308, 0xec4899, 0x38bdf8, 0xa855f7];
-const VIEWS = [['iso', 'Angled'], ['top', 'Top'], ['front', 'Front'], ['side', 'Side']];
+const VIEWS = [['iso', 'Iso', 'Angled view'], ['top', 'Top', 'Top view'], ['front', 'Front', 'Front view'], ['side', 'Side', 'Side view']];
 const SHADINGS = [['solid', 'Solid'], ['wireframe', 'Wire'], ['xray', 'X-Ray']];
 
 const theme = useTheme();
@@ -158,10 +158,85 @@ function setView(which) {
   camera.updateProjectionMatrix();
   controls.target.copy(center);
   controls.update();
+  fitDistance.value = 0;
+  viewFill.value = fillOf(fitPoints());
   draw();
 }
 
 const fitView = () => setView(view.value);
+
+// Zoom to fit: the model fills the view from the angle you turned it to, with a small
+// margin, so a cover made after it is close up. The camera is moved along the way it
+// looks and the model centered, by the corners of each part's own box as the camera
+// sees them (a bounding sphere leaves a lot of empty room around a flat model).
+const fitDistance = ref(0);
+// How much of the view the model fills (1 is edge to edge), for the browser tests.
+const viewFill = ref(0);
+function fillOf(points) {
+  camera.updateMatrixWorld(true);
+  let fill = 0;
+  for (const p of points) {
+    const n = p.clone().project(camera);
+    fill = Math.max(fill, Math.abs(n.x), Math.abs(n.y));
+  }
+  return Math.round(fill * 100) / 100;
+}
+const fitFill = ref(0);
+const FIT_MARGIN = 0.94;
+function fitPoints() {
+  const points = [];
+  const box = new THREE.Box3();
+  content.updateMatrixWorld(true);
+  for (const m of meshes) {
+    if (!m.visible || !m.geometry) continue;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) points.push(new THREE.Vector3(x, y, z));
+  }
+  if (!points.length) {
+    box.setFromObject(content);
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) points.push(new THREE.Vector3(x, y, z));
+  }
+  return points;
+}
+function zoomToFit() {
+  if (!camera || !content || !controls) return;
+  const points = fitPoints();
+  const back = camera.position.clone().sub(controls.target);
+  if (back.lengthSq() < 1e-9) back.set(0.8, 0.7, 1);
+  back.normalize();
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * FIT_MARGIN;
+  const tanH = tanV * camera.aspect;
+  const center = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
+  let d = 1;
+  // Find the distance, center what the camera sees, and find the distance again.
+  for (let pass = 0; pass < 3; pass++) {
+    d = 0;
+    const rel = points.map(p => { const v = p.clone().sub(center); return { x: v.dot(right), y: v.dot(up), z: v.dot(back) }; });
+    for (const r of rel) d = Math.max(d, r.z + Math.abs(r.x) / tanH, r.z + Math.abs(r.y) / tanV);
+    if (pass === 2) break;
+    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+    for (const r of rel) {
+      const k = d - r.z;
+      minX = Math.min(minX, r.x / k); maxX = Math.max(maxX, r.x / k);
+      minY = Math.min(minY, r.y / k); maxY = Math.max(maxY, r.y / k);
+    }
+    center.add(right.clone().multiplyScalar(((minX + maxX) / 2) * d)).add(up.clone().multiplyScalar(((minY + maxY) / 2) * d));
+  }
+  d = Math.max(d, 0.5);
+  camera.position.copy(center).add(back.clone().multiplyScalar(d));
+  camera.near = d / 200;
+  camera.far = d * 50;
+  camera.updateProjectionMatrix();
+  controls.target.copy(center);
+  controls.update();
+  fitFill.value = fillOf(points);
+  viewFill.value = fitFill.value;
+  fitDistance.value = Math.round(d * 10) / 10;
+  draw();
+}
 
 function sizeText(s) {
   const n = v => (Math.round(v * 10) / 10).toFixed(1);
@@ -356,7 +431,7 @@ onMounted(async () => {
     controls.autoRotateSpeed = 1.2;
     controls.addEventListener('change', () => { if (!spinning.value) draw(); });
     // Turning it by hand stops the spin.
-    controls.addEventListener('start', () => { if (spinning.value) { spinning.value = false; } });
+    controls.addEventListener('start', () => { fitDistance.value = 0; if (spinning.value) { spinning.value = false; } });
     const resize = () => {
       if (!host.value) return;
       const w = host.value.clientWidth;
@@ -404,7 +479,7 @@ defineExpose({ takeCover });
 </script>
 
 <template>
-  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'" :data-drawn-shading="drawnShading">
+  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'" :data-drawn-shading="drawnShading" :data-fit-distance="fitDistance || undefined" :data-fit-fill="fitDistance ? fitFill : undefined" :data-view-fill="viewFill || undefined">
     <div ref="host" class="viewer__canvas" />
 
     <div class="viewer__chips">
@@ -415,7 +490,6 @@ defineExpose({ takeCover });
     <div class="viewer__tools" role="toolbar" aria-label="Viewer tools">
       <button type="button" class="viewer__tool" aria-label="Reset the view" title="Reset the view" data-test="viewer-fit" @click="fitView()"><v-icon :icon="mdiRestore" size="20" /></button>
       <button type="button" class="viewer__tool" :class="{ 'viewer__tool--on': sizeShown }" :aria-pressed="sizeShown" aria-label="Size" title="Size" data-test="viewer-measure" @click="sizeShown = !sizeShown"><v-icon :icon="mdiRuler" size="20" /></button>
-      <button type="button" class="viewer__tool" :class="{ 'viewer__tool--on': shading === 'wireframe' }" :aria-pressed="shading === 'wireframe'" aria-label="Wireframe" title="Wireframe" data-test="viewer-wireframe" @click="shading = shading === 'wireframe' ? 'solid' : 'wireframe'"><v-icon :icon="mdiCubeOutline" size="20" /></button>
       <button type="button" class="viewer__tool" :class="{ 'viewer__tool--on': spinning }" :aria-pressed="spinning" aria-label="Spin" title="Spin" data-test="viewer-spin" @click="spinning = !spinning"><v-icon :icon="mdiRotate3dVariant" size="20" /></button>
       <button v-if="parts.length" type="button" class="viewer__tool" :class="{ 'viewer__tool--on': partsOpen }" :aria-pressed="partsOpen" aria-label="Parts" title="Parts" data-test="viewer-parts" @click="partsOpen = !partsOpen"><v-icon :icon="mdiLayersOutline" size="20" /></button>
       <v-menu v-model="toolsOpen" location="start top" :close-on-content-click="false" :attach="fullscreen ? frame : undefined">
@@ -423,14 +497,6 @@ defineExpose({ takeCover });
           <button v-bind="menu" type="button" class="viewer__tool" aria-label="More viewer tools" title="More viewer tools" data-test="viewer-more"><v-icon :icon="mdiTuneVariant" size="20" /></button>
         </template>
         <v-card class="viewer__menu" data-test="viewer-menu">
-          <div class="viewer__menu-label">View</div>
-          <v-btn-toggle v-model="view" mandatory density="compact" variant="tonal" divided>
-            <v-btn v-for="[id, label] in VIEWS" :key="id" :value="id" size="small" :data-test="`viewer-view-${id}`" @click="setView(id)">{{ label }}</v-btn>
-          </v-btn-toggle>
-          <div class="viewer__menu-label">Shading</div>
-          <v-btn-toggle v-model="shading" mandatory density="compact" variant="tonal" divided>
-            <v-btn v-for="[id, label] in SHADINGS" :key="id" :value="id" size="small" :data-test="`viewer-shading-${id}`">{{ label }}</v-btn>
-          </v-btn-toggle>
           <div class="viewer__menu-label">Color</div>
           <div class="viewer__swatches" role="group" aria-label="Model color">
             <ViewerSwatch v-if="hasOriginal" color="original" label="The file's own colors" :picked="color === 'original'" @pick="color = 'original'" />
@@ -446,6 +512,15 @@ defineExpose({ takeCover });
         </v-card>
       </v-menu>
       <button type="button" class="viewer__tool" :aria-label="fullscreen ? 'Leave full screen' : 'Full screen'" :title="fullscreen ? 'Leave full screen' : 'Full screen'" data-test="viewer-fullscreen" @click="toggleFullscreen"><v-icon :icon="fullscreen ? mdiFullscreenExit : mdiFullscreen" size="20" /></button>
+    </div>
+
+    <!-- The views and the shading along the bottom, as on today's viewer. -->
+    <div class="viewer__dock" role="toolbar" aria-label="Views and shading" data-test="viewer-dock">
+      <button v-for="[id, label, title] in VIEWS" :key="id" type="button" class="viewer__dock-btn" :class="{ 'viewer__dock-btn--on': view === id }" :aria-pressed="view === id" :title="title" :data-test="`viewer-view-${id}`" @click="view = id; setView(id)">{{ label }}</button>
+      <span class="viewer__dock-sep" aria-hidden="true" />
+      <button v-for="[id, label] in SHADINGS" :key="id" type="button" class="viewer__dock-btn" :class="{ 'viewer__dock-btn--on': shading === id }" :aria-pressed="shading === id" :data-test="`viewer-shading-${id}`" @click="shading = id">{{ label }}</button>
+      <span class="viewer__dock-sep" aria-hidden="true" />
+      <button type="button" class="viewer__dock-btn viewer__dock-btn--icon" aria-label="Zoom to fit" title="Zoom to fit" data-test="viewer-zoom-fit" @click="zoomToFit"><v-icon :icon="mdiFitToScreenOutline" size="20" /></button>
     </div>
 
     <v-card v-if="partsOpen && parts.length" class="viewer__drawer" data-test="viewer-parts-list">
@@ -523,8 +598,65 @@ defineExpose({ takeCover });
 .viewer__size {
   position: absolute;
   left: var(--ll-space-3);
-  bottom: var(--ll-space-3);
+  bottom: 64px;
   max-width: calc(100% - 24px);
+}
+.viewer__dock {
+  /* Across the whole width of the viewer, 8 px in from each side. */
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: var(--ll-space-3);
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: rgba(18, 18, 30, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--ll-radius-md);
+}
+.viewer__dock-btn {
+  /* The row spans the viewer, its buttons sharing the width. */
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  min-width: 36px;
+  height: 40px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #cbd5e1;
+  font: inherit;
+  font-size: var(--ll-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.viewer__dock-btn--on {
+  background: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-on-primary));
+}
+.viewer__dock-btn--icon {
+  flex: 0 0 auto;
+  min-width: 44px;
+}
+/* On a phone the buttons fit across a 360 px screen. */
+@media (max-width: 599px) {
+  .viewer__dock-btn {
+    min-width: 32px;
+    padding: 0 4px;
+  }
+}
+.viewer__dock-sep {
+  flex: none;
+  width: 1px;
+  height: 24px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.18);
 }
 .viewer__tools {
   position: absolute;

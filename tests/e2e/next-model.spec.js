@@ -18,6 +18,19 @@ async function viewerMenu(page) {
   return menu;
 }
 
+/** Closes the viewer's More tools menu, so the row along the bottom can be pressed. */
+async function closeViewerMenu(page) {
+  const menu = page.locator('[data-test="viewer-menu"]');
+  if (!(await menu.isVisible())) return;
+  await page.keyboard.press('Escape');
+  try {
+    await expect(menu).toBeHidden({ timeout: 2000 });
+  } catch (e) {
+    await page.locator('[data-test="viewer-more"]').click();
+    await expect(menu).toBeHidden();
+  }
+}
+
 async function expectDrawn(page) {
   await expect(viewer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30000 });
   expect(Number(await viewer(page).getAttribute('data-triangles'))).toBeGreaterThan(0);
@@ -71,17 +84,60 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="viewer-size"]')).toHaveCount(0);
       await page.locator('[data-test="viewer-measure"]').click();
       await expect(page.locator('[data-test="viewer-size"]')).toBeVisible();
-      await page.locator('[data-test="viewer-wireframe"]').click();
-      await expect(page.locator('[data-test="viewer-wireframe"]')).toHaveAttribute('aria-pressed', 'true');
       await page.locator('[data-test="viewer-spin"]').click();
       await expect(page.locator('[data-test="viewer-spin"]')).toHaveAttribute('aria-pressed', 'false');
       await page.locator('[data-test="viewer-fit"]').click();
 
+      // The views and the shading in a row along the bottom, as on today's viewer.
+      const dock = page.locator('[data-test="viewer-dock"]');
+      const dockBox = await dock.boundingBox();
+      const viewBox = await viewer(page).boundingBox();
+      expect(dockBox.y + dockBox.height).toBeGreaterThan(viewBox.y + viewBox.height - 30);
+      // It spans the viewer, 8 px in from each side.
+      expect(Math.abs(dockBox.x - (viewBox.x + 8))).toBeLessThan(2);
+      expect(Math.abs(dockBox.x + dockBox.width - (viewBox.x + viewBox.width - 8))).toBeLessThan(2);
+      // Zoom to fit brings the whole model back into view after zooming in.
+      await dock.locator('[data-test="viewer-zoom-fit"]').click();
+      await expect(viewer(page)).toHaveAttribute('data-fit-distance', /\d/);
+      let fitted = await viewer(page).getAttribute('data-fit-distance');
+      // It frames the model closely: its edge comes within a small margin of the view's.
+      const fill = Number(await viewer(page).getAttribute('data-fit-fill'));
+      expect(fill).toBeGreaterThan(0.9);
+      expect(fill).toBeLessThanOrEqual(1);
+      // From every view button it fills the view at least as much as the button did (a
+      // button can crowd the edges; Zoom to fit keeps a small margin and never cuts it off).
+      for (const v of ['iso', 'top', 'front', 'side']) {
+        await dock.locator(`[data-test="viewer-view-${v}"]`).click();
+        await expect(viewer(page)).not.toHaveAttribute('data-fit-distance', /./);
+        const framed = Number(await viewer(page).getAttribute('data-view-fill'));
+        await dock.locator('[data-test="viewer-zoom-fit"]').click();
+        await expect(viewer(page)).toHaveAttribute('data-fit-distance', /\d/);
+        const fitFill = Number(await viewer(page).getAttribute('data-fit-fill'));
+        expect(fitFill, `Zoom to fit from ${v} (the button filled ${framed})`).toBeGreaterThanOrEqual(Math.min(framed, 0.92));
+        expect(fitFill).toBeLessThanOrEqual(1);
+      }
+      await dock.locator('[data-test="viewer-view-iso"]').click();
+      await dock.locator('[data-test="viewer-zoom-fit"]').click();
+      await expect(viewer(page)).toHaveAttribute('data-fit-distance', /\d/);
+      fitted = await viewer(page).getAttribute('data-fit-distance');
+      await page.mouse.move(viewBox.x + viewBox.width / 2, viewBox.y + viewBox.height / 2);
+      await page.mouse.wheel(0, -600);
+      // Zooming by hand leaves the fit.
+      await expect(viewer(page)).not.toHaveAttribute('data-fit-distance', /./);
+      await dock.locator('[data-test="viewer-zoom-fit"]').click();
+      await expect(viewer(page)).toHaveAttribute('data-fit-distance', fitted);
+      for (const v of ['top', 'front', 'side', 'iso']) {
+        await dock.locator(`[data-test="viewer-view-${v}"]`).click();
+        await expect(dock.locator(`[data-test="viewer-view-${v}"]`)).toHaveAttribute('aria-pressed', 'true');
+      }
+      for (const sh of ['wireframe', 'xray', 'solid']) {
+        await dock.locator(`[data-test="viewer-shading-${sh}"]`).click();
+        await expect(dock.locator(`[data-test="viewer-shading-${sh}"]`)).toHaveAttribute('aria-pressed', 'true');
+        await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
+      }
+
       // And the ones in its More tools menu.
       const menu = await viewerMenu(page);
-      for (const v of ['top', 'front', 'side', 'iso']) await menu.locator(`[data-test="viewer-view-${v}"]`).click();
-      for (const sh of ['xray', 'solid']) await menu.locator(`[data-test="viewer-shading-${sh}"]`).click();
-      await expect(page.locator('[data-test="viewer-wireframe"]')).toHaveAttribute('aria-pressed', 'false');
       await menu.getByRole('button', { name: 'Orange' }).click();
       await expect(menu.getByRole('button', { name: 'Orange' })).toHaveAttribute('aria-pressed', 'true');
       await menu.locator('[data-test="viewer-grid"] input').uncheck();
@@ -291,7 +347,9 @@ test.describe('on a computer', () => {
       await expect(menu.getByRole('button', { name: 'The file\'s own colors' })).toHaveAttribute('aria-pressed', 'true');
       // Wire and X-Ray stay on when the colors change, the file's own included.
       for (const sh of ['xray', 'wireframe']) {
-        await menu.locator(`[data-test="viewer-shading-${sh}"]`).click();
+        await closeViewerMenu(page);
+        await viewer(page).locator(`[data-test="viewer-shading-${sh}"]`).click();
+        await viewerMenu(page);
         await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
         await menu.getByRole('button', { name: 'Orange' }).click();
         await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
@@ -398,6 +456,31 @@ test.describe('on a phone', () => {
       await expectDrawn(page);
       const box = await viewer(page).boundingBox();
       expect(box.width).toBeGreaterThan(300);
+      // The row of views and shading along the bottom fits inside the viewer, every button in sight.
+      const dock = page.locator('[data-test="viewer-dock"]');
+      const dockBox = await dock.boundingBox();
+      expect(dockBox.x).toBeGreaterThanOrEqual(box.x);
+      expect(dockBox.x + dockBox.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
+      // Nothing in the row is cut off or scrolled out of sight.
+      const fit = await dock.evaluate(el => {
+        const d = el.getBoundingClientRect();
+        const buttons = [...el.querySelectorAll('button')].map(b => {
+          const r = b.getBoundingClientRect();
+          return { id: b.dataset.test, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        });
+        return { scroll: el.scrollWidth, client: el.clientWidth, d: { left: d.left, right: d.right, top: d.top, bottom: d.bottom }, buttons, screen: window.innerWidth };
+      });
+      expect(fit.scroll, JSON.stringify(fit)).toBeLessThanOrEqual(fit.client);
+      for (const b of fit.buttons) {
+        expect(b.left, JSON.stringify(fit)).toBeGreaterThanOrEqual(fit.d.left);
+        expect(b.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.d.right);
+        expect(b.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.screen);
+      }
+      expect(fit.buttons).toHaveLength(8);
+      const btn = await dock.locator('[data-test="viewer-shading-xray"]').boundingBox();
+      expect(btn.height).toBeGreaterThanOrEqual(40);
+      await dock.locator('[data-test="viewer-shading-xray"]').tap();
+      await expect(viewer(page)).toHaveAttribute('data-drawn-shading', 'xray');
       // Stacked in the computer's order: the viewer, the model's facts, then the tabs.
       const facts = await page.locator('[data-test="model-facts"]').boundingBox();
       const tabsBox = await page.locator('[data-test="model-tabs"]').boundingBox();
