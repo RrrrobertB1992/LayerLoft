@@ -158,30 +158,81 @@ function setView(which) {
   camera.updateProjectionMatrix();
   controls.target.copy(center);
   controls.update();
+  viewDistance.value = Math.round(d * 10) / 10;
+  fitDistance.value = 0;
   draw();
 }
 
 const fitView = () => setView(view.value);
 
-// Zoom to fit: the whole model fills the view, seen from where you turned it to.
+// Zoom to fit: the model fills the view from the angle you turned it to, with a small
+// margin, so a cover made after it is close up. The camera is moved along the way it
+// looks and the model centered, by the corners of each part's own box as the camera
+// sees them (a bounding sphere leaves a lot of empty room around a flat model).
 const fitDistance = ref(0);
+// How far the camera is after a view button or Zoom to fit, for the browser tests.
+const viewDistance = ref(0);
+const fitFill = ref(0);
+const FIT_MARGIN = 0.94;
+function fitPoints() {
+  const points = [];
+  const box = new THREE.Box3();
+  content.updateMatrixWorld(true);
+  for (const m of meshes) {
+    if (!m.visible || !m.geometry) continue;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) points.push(new THREE.Vector3(x, y, z));
+  }
+  if (!points.length) {
+    box.setFromObject(content);
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) points.push(new THREE.Vector3(x, y, z));
+  }
+  return points;
+}
 function zoomToFit() {
   if (!camera || !content || !controls) return;
-  const sphere = new THREE.Box3().setFromObject(content).getBoundingSphere(new THREE.Sphere());
-  const radius = Math.max(sphere.radius, 0.5);
-  const vertical = THREE.MathUtils.degToRad(camera.fov) / 2;
-  const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
-  const d = (radius / Math.sin(Math.min(vertical, horizontal))) * 1.05;
-  const dir = camera.position.clone().sub(controls.target);
-  if (dir.lengthSq() < 1e-9) dir.set(0.8, 0.7, 1);
-  dir.normalize();
-  camera.position.copy(sphere.center).add(dir.multiplyScalar(d));
+  const points = fitPoints();
+  const back = camera.position.clone().sub(controls.target);
+  if (back.lengthSq() < 1e-9) back.set(0.8, 0.7, 1);
+  back.normalize();
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * FIT_MARGIN;
+  const tanH = tanV * camera.aspect;
+  const center = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
+  let d = 1;
+  // Find the distance, center what the camera sees, and find the distance again.
+  for (let pass = 0; pass < 3; pass++) {
+    d = 0;
+    const rel = points.map(p => { const v = p.clone().sub(center); return { x: v.dot(right), y: v.dot(up), z: v.dot(back) }; });
+    for (const r of rel) d = Math.max(d, r.z + Math.abs(r.x) / tanH, r.z + Math.abs(r.y) / tanV);
+    if (pass === 2) break;
+    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+    for (const r of rel) {
+      const k = d - r.z;
+      minX = Math.min(minX, r.x / k); maxX = Math.max(maxX, r.x / k);
+      minY = Math.min(minY, r.y / k); maxY = Math.max(maxY, r.y / k);
+    }
+    center.add(right.clone().multiplyScalar(((minX + maxX) / 2) * d)).add(up.clone().multiplyScalar(((minY + maxY) / 2) * d));
+  }
+  d = Math.max(d, 0.5);
+  camera.position.copy(center).add(back.clone().multiplyScalar(d));
   camera.near = d / 200;
   camera.far = d * 50;
   camera.updateProjectionMatrix();
-  controls.target.copy(sphere.center);
+  controls.target.copy(center);
   controls.update();
+  // How much of the view the model fills now (1 is edge to edge), for the browser tests.
+  camera.updateMatrixWorld(true);
+  let fill = 0;
+  for (const p of points) {
+    const n = p.clone().project(camera);
+    fill = Math.max(fill, Math.abs(n.x), Math.abs(n.y));
+  }
+  fitFill.value = Math.round(fill * 100) / 100;
   fitDistance.value = Math.round(d * 10) / 10;
+  viewDistance.value = fitDistance.value;
   draw();
 }
 
@@ -426,7 +477,7 @@ defineExpose({ takeCover });
 </script>
 
 <template>
-  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'" :data-drawn-shading="drawnShading" :data-fit-distance="fitDistance || undefined">
+  <div ref="frame" class="viewer" :class="{ 'viewer--full': fullscreen }" data-test="model-viewer" :data-state="state" :data-triangles="Math.round(triangles)" :data-own-colors="hasOriginal ? 'true' : 'false'" :data-drawn-shading="drawnShading" :data-fit-distance="fitDistance || undefined" :data-fit-fill="fitDistance ? fitFill : undefined" :data-view-distance="viewDistance || undefined">
     <div ref="host" class="viewer__canvas" />
 
     <div class="viewer__chips">

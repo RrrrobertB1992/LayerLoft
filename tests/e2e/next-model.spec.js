@@ -99,7 +99,25 @@ test.describe('on a computer', () => {
       // Zoom to fit brings the whole model back into view after zooming in.
       await dock.locator('[data-test="viewer-zoom-fit"]').click();
       await expect(viewer(page)).toHaveAttribute('data-fit-distance', /\d/);
-      const fitted = await viewer(page).getAttribute('data-fit-distance');
+      let fitted = await viewer(page).getAttribute('data-fit-distance');
+      // It frames the model closely: its edge comes within a small margin of the view's.
+      const fill = Number(await viewer(page).getAttribute('data-fit-fill'));
+      expect(fill).toBeGreaterThan(0.9);
+      expect(fill).toBeLessThanOrEqual(1);
+      // And it is closer than each view button's framing.
+      for (const v of ['iso', 'top', 'front', 'side']) {
+        await dock.locator(`[data-test="viewer-view-${v}"]`).click();
+        await expect(viewer(page)).not.toHaveAttribute('data-fit-distance', /./);
+        const framed = Number(await viewer(page).getAttribute('data-view-distance'));
+        await dock.locator('[data-test="viewer-zoom-fit"]').click();
+        await expect(viewer(page)).toHaveAttribute('data-fit-distance', /\d/);
+        expect(Number(await viewer(page).getAttribute('data-view-distance')), `Zoom to fit from ${v}`).toBeLessThan(framed);
+        expect(Number(await viewer(page).getAttribute('data-fit-fill'))).toBeGreaterThan(0.9);
+      }
+      await dock.locator('[data-test="viewer-view-iso"]').click();
+      await dock.locator('[data-test="viewer-zoom-fit"]').click();
+      await expect(viewer(page)).toHaveAttribute('data-fit-distance', /\d/);
+      fitted = await viewer(page).getAttribute('data-fit-distance');
       await page.mouse.move(viewBox.x + viewBox.width / 2, viewBox.y + viewBox.height / 2);
       await page.mouse.wheel(0, -600);
       // Zooming by hand leaves the fit.
