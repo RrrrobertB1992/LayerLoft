@@ -1026,6 +1026,17 @@ const Viewer = {
 
     // Shading Mode Switcher
     const shadingButtons = container.querySelectorAll('.viewer-bottom-dock [data-shading]');
+    // What the parts are drawn as, read from them, for the browser tests.
+    const markDrawnShading = () => {
+      const mats = [];
+      if (targetObject) targetObject.traverse(c => { if (c.isMesh && c.material) mats.push(...[].concat(c.material)); });
+      if (!mats.length) return;
+      const seeThrough = m => !m.wireframe && m.transparent && m.opacity < 1;
+      if (mats.every(m => m.wireframe)) container.dataset.drawnShading = 'wireframe';
+      else if (mats.every(seeThrough)) container.dataset.drawnShading = 'xray';
+      else if (mats.every(m => !m.wireframe && !seeThrough(m))) container.dataset.drawnShading = 'solid';
+      else container.dataset.drawnShading = 'mixed';
+    };
     const setShadingMode = (mode) => {
       currentShadingMode = mode;
       shadingButtons.forEach(b => b.classList.toggle('active', b.dataset.shading === mode));
@@ -1033,25 +1044,29 @@ const Viewer = {
 
       targetObject.traverse((child) => {
         if (child.isMesh && child.material) {
-          if (mode === 'solid') {
-            child.material.wireframe = false;
-            child.material.transparent = false;
-            child.material.opacity = 1.0;
-            child.material.depthWrite = true;
-          } else if (mode === 'wireframe') {
-            child.material.wireframe = true;
-            child.material.transparent = false;
-            child.material.opacity = 1.0;
-            child.material.depthWrite = true;
-          } else if (mode === 'xray') {
-            child.material.wireframe = false;
-            child.material.transparent = true;
-            child.material.opacity = 0.35;
-            child.material.depthWrite = false;
-          }
-          child.material.needsUpdate = true;
+          // A part with several materials (a colored 3MF) has a list of them.
+          (Array.isArray(child.material) ? child.material : [child.material]).forEach(m => {
+            if (mode === 'solid') {
+              m.wireframe = false;
+              m.transparent = false;
+              m.opacity = 1.0;
+              m.depthWrite = true;
+            } else if (mode === 'wireframe') {
+              m.wireframe = true;
+              m.transparent = false;
+              m.opacity = 1.0;
+              m.depthWrite = true;
+            } else if (mode === 'xray') {
+              m.wireframe = false;
+              m.transparent = true;
+              m.opacity = 0.35;
+              m.depthWrite = false;
+            }
+            m.needsUpdate = true;
+          });
         }
       });
+      markDrawnShading();
     };
 
     shadingButtons.forEach(btn => {
@@ -1072,6 +1087,8 @@ const Viewer = {
             (Array.isArray(child.material) ? child.material : [child.material]).forEach(m => { m.needsUpdate = true; });
           }
         });
+        // The file's own materials come back fresh, so Wire or X-Ray is put on them again.
+        setShadingMode(currentShadingMode);
         return;
       }
       targetObject.traverse((child) => {
@@ -1085,6 +1102,7 @@ const Viewer = {
           });
         }
       });
+      markDrawnShading();
     };
 
     swatches.forEach(swatch => {
