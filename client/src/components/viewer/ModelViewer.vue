@@ -532,8 +532,8 @@ defineExpose({ takeCover });
   max-width: calc(100% - 16px);
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
+  gap: 1px;
+  padding: 3px;
   overflow-x: auto;
   scrollbar-width: none;
   background: rgba(18, 18, 30, 0.85);
@@ -542,9 +542,9 @@ defineExpose({ takeCover });
 }
 .viewer__dock-btn {
   flex: none;
-  min-width: 40px;
+  min-width: 36px;
   height: 40px;
-  padding: 0 10px;
+  padding: 0 7px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -562,7 +562,7 @@ defineExpose({ takeCover });
   flex: none;
   width: 1px;
   height: 24px;
-  margin: 0 4px;
+  margin: 0 3px;
   background: rgba(255, 255, 255, 0.18);
 }
 .viewer__tools {

@@ -18,6 +18,19 @@ async function viewerMenu(page) {
   return menu;
 }
 
+/** Closes the viewer's More tools menu, so the row along the bottom can be pressed. */
+async function closeViewerMenu(page) {
+  const menu = page.locator('[data-test="viewer-menu"]');
+  if (!(await menu.isVisible())) return;
+  await page.keyboard.press('Escape');
+  try {
+    await expect(menu).toBeHidden({ timeout: 2000 });
+  } catch (e) {
+    await page.locator('[data-test="viewer-more"]').click();
+    await expect(menu).toBeHidden();
+  }
+}
+
 async function expectDrawn(page) {
   await expect(viewer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30000 });
   expect(Number(await viewer(page).getAttribute('data-triangles'))).toBeGreaterThan(0);
@@ -301,7 +314,7 @@ test.describe('on a computer', () => {
       await expect(menu.getByRole('button', { name: 'The file\'s own colors' })).toHaveAttribute('aria-pressed', 'true');
       // Wire and X-Ray stay on when the colors change, the file's own included.
       for (const sh of ['xray', 'wireframe']) {
-        await page.keyboard.press('Escape');
+        await closeViewerMenu(page);
         await viewer(page).locator(`[data-test="viewer-shading-${sh}"]`).click();
         await viewerMenu(page);
         await expect(viewer(page)).toHaveAttribute('data-drawn-shading', sh);
