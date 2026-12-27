@@ -26,12 +26,19 @@ const router = createRouter({
     { path: '/models/:id(\\d+)', name: 'model', component: () => import('./pages/ModelPage.vue'), meta: { title: 'Model' } },
     { path: '/collections', name: 'collections', component: () => import('./pages/CollectionsPage.vue'), meta: { title: 'Collections' } },
     { path: '/collections/:id', name: 'collection', component: () => import('./pages/CollectionPage.vue'), meta: { title: 'Collection' } },
-    { path: '/settings', name: 'settings', component: () => import('./pages/SettingsPage.vue'), meta: { title: 'Settings' } },
-    // Each part of Settings is a page of its own (#67).
-    { path: '/settings/look', name: 'settings-look', component: () => import('./pages/settings/LookSettings.vue'), meta: { title: 'Look' } },
-    { path: '/settings/printers', name: 'settings-printers', component: () => import('./pages/settings/PrinterSettings.vue'), meta: { title: 'My printers' } },
-    { path: '/settings/ai', name: 'settings-ai', component: () => import('./pages/settings/AiSettings.vue'), meta: { title: 'My AI providers' } },
-    { path: '/settings/model-sites', name: 'settings-model-sites', component: () => import('./pages/settings/ModelSiteSettings.vue'), meta: { title: 'My model site token' } },
+    // Settings is one page with its parts listed on the left (the mockup); each part is
+    // a page of its own (#67), shown beside the list, or on its own on a phone.
+    {
+      path: '/settings',
+      component: () => import('./pages/SettingsPage.vue'),
+      children: [
+        { path: '', name: 'settings', component: () => import('./pages/settings/SettingsHome.vue'), meta: { title: 'Settings' } },
+        { path: 'look', name: 'settings-look', component: () => import('./pages/settings/LookSettings.vue'), meta: { title: 'Look' } },
+        { path: 'printers', name: 'settings-printers', component: () => import('./pages/settings/PrinterSettings.vue'), meta: { title: 'My printers' } },
+        { path: 'ai', name: 'settings-ai', component: () => import('./pages/settings/AiSettings.vue'), meta: { title: 'My AI providers' } },
+        { path: 'model-sites', name: 'settings-model-sites', component: () => import('./pages/settings/ModelSiteSettings.vue'), meta: { title: 'My model site token' } }
+      ]
+    },
     { path: '/:rest(.*)*', name: 'not-found', component: () => import('./pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }
   ]
 });

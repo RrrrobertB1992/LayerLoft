@@ -768,7 +768,13 @@ const App = {
       this.renderModelDetail(path.split('/')[2]);
     } else if (path === '/projects' || path === '/collections') {
       document.getElementById('nav-collections')?.classList.add('active');
-      this.renderProjects();
+      // ?new=1 (the new menu's New collection button) opens the New Collection window.
+      const wantsNew = params.get('new') === '1' && this.currentUser;
+      Promise.resolve(this.renderProjects()).then(() => {
+        if (!wantsNew) return;
+        history.replaceState(null, '', '#/collections');
+        this.showCreateProject();
+      });
     } else if (path.startsWith('/projects/') || path.startsWith('/collections/')) {
       document.getElementById('nav-collections')?.classList.add('active');
       this.renderProjectDetail(path.split('/')[2]);

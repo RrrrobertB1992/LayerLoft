@@ -38,6 +38,83 @@ test.describe('on a computer', () => {
   });
 });
 
+test.describe('on a computer, like the mockup', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('no top bar: the account sits at the bottom of the menu with the theme switch and Settings', async ({ page }) => {
+    await page.goto('/next/#/dashboard');
+    const menu = drawer(page);
+    await expect(page.locator('.v-app-bar')).toHaveCount(0);
+    const account = menu.locator('[data-test="nav-account"]');
+    await expect(account).toContainText('admin');
+    await expect(account.locator('[data-test="nav-user"]')).toHaveAttribute('href', '/#/profile');
+    // The account is the last thing in the menu but its small print.
+    const accountBox = await account.boundingBox();
+    const models = await menu.getByRole('link', { name: 'Models' }).boundingBox();
+    expect(accountBox.y).toBeGreaterThan(models.y + 200);
+    await expect(menu.locator('[data-test="nav-new-collection"]')).toHaveAttribute('href', '/#/collections?new=1');
+    await expect(menu.locator('[data-test="nav-foot"]')).toContainText('LayerLoft test');
+    await expect(menu.getByRole('link', { name: "Today's LayerLoft" })).toHaveAttribute('href', '/');
+
+    // What's new opens the release notes.
+    await menu.locator('[data-test="nav-whats-new"]').click();
+    await expect(page.locator('[data-test="dialog-whats-new"]')).toBeVisible();
+    await page.locator('[data-test="dialog-whats-new"]').getByRole('button', { name: 'Close' }).click();
+    await expect(page.locator('[data-test="dialog-whats-new"]')).toHaveCount(0);
+
+    // The theme switch saves your look, and the page is drawn with it at once.
+    try {
+      await account.locator('[data-test="nav-theme"]').click();
+      await expect.poll(() => page.evaluate(() => window.LayerLoftTheme.current())).toBe('layerloftLight');
+      await expect.poll(async () => (await api(page, 'GET', '/api/me/look')).body.own.theme).toBe('light');
+      await account.locator('[data-test="nav-theme"]').click();
+      await expect.poll(() => page.evaluate(() => window.LayerLoftTheme.current())).toBe('layerloftDark');
+    } finally {
+      await api(page, 'PUT', '/api/me/look', { look: { theme: null } });
+    }
+
+    // The arrow, and Ctrl+B as on today's pages, shrink the menu to a rail and back.
+    await menu.locator('[data-test="nav-fold"]').click();
+    await expect(menu).toHaveClass(/v-navigation-drawer--rail/);
+    await page.keyboard.press('Control+b');
+    await expect(menu).not.toHaveClass(/v-navigation-drawer--rail/);
+    expectNoBrowserErrors(page);
+  });
+
+  test('your printers show in the menu with what they are doing', async ({ page }) => {
+    await page.goto('/#/dashboard');
+    // One printer of yours, answered for this page only and saved nowhere, and a fake
+    // Moonraker that is printing a file halfway.
+    await page.route('**/api/me/printers', route => route.fulfill({ json: { canAdd: true, printers: [{ id: 'e2e-nav-printer', name: 'E2E Nav Printer', url: 'http://127.0.0.7:9', sidebar_temps: 'first' }] } }));
+    await page.route(/\/next\/$/, async route => {
+      if (route.request().method() !== 'HEAD') return route.fallback();
+      await route.fulfill({ status: 200, headers: { 'content-security-policy': "default-src 'self'; connect-src 'self' ws://127.0.0.7:9" }, body: '' });
+    });
+    await page.routeWebSocket('ws://127.0.0.7:9/websocket', ws => {
+      ws.onMessage(message => {
+        const msg = JSON.parse(String(message));
+        if (msg.method !== 'printer.objects.subscribe') return;
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { status: {
+          extruder: { temperature: 215.2 }, heater_bed: { temperature: 60 },
+          print_stats: { state: 'printing', filename: 'benchy.gcode', print_duration: 600 }, virtual_sdcard: { progress: 0.5 }
+        } } }));
+      });
+    });
+    await page.goto('/next/#/dashboard');
+    const card = drawer(page).locator('[data-test="nav-printers"]');
+    await expect(card).toContainText('MY PRINTERS');
+    await expect(card).toContainText('1 printing');
+    const row = card.locator('[data-test="nav-printer-e2e-nav-printer"]');
+    await expect(row).toHaveAttribute('data-state', 'online');
+    await expect(row.locator('[data-test="nav-printer-state"]')).toHaveText('50%');
+    await expect(row).toContainText('benchy');
+    await expect(row).toContainText('10 min left');
+    await expect(row.locator('[data-test="nav-printer-temps"]')).toContainText('N: 215°C');
+    await expect(row.locator('[data-test="nav-printer-temps"]')).toContainText('B: 60°C');
+    expectNoBrowserErrors(page);
+  });
+});
+
 test.describe('on a tablet', () => {
   test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 
@@ -50,7 +127,7 @@ test.describe('on a tablet', () => {
     await expect(menu.getByRole('link', { name: 'Collections' })).toBeVisible();
     await expect(page.locator('.v-bottom-navigation')).toHaveCount(0);
 
-    await page.locator('[data-test="rail-toggle"]').click();
+    await page.locator('[data-test="nav-fold"]').click();
     await expect(menu).not.toHaveClass(/v-navigation-drawer--rail/);
     await expect(menu.getByText('LayerLoft', { exact: true })).toBeVisible();
 

@@ -1,6 +1,11 @@
-<!-- The frame of one part of Settings: a way back to Settings, its title and what it is for. -->
+<!-- The frame of one part of Settings: its title and what it is for, and on a phone a way back to the list of parts. -->
 <script setup>
+import { computed } from 'vue';
+import { useDisplay } from 'vuetify';
 import { mdiArrowLeft } from '@mdi/js';
+
+const { width } = useDisplay();
+const phone = computed(() => width.value < 600);
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -10,8 +15,8 @@ const props = defineProps({
 
 <template>
   <div class="section">
-    <v-btn variant="text" to="/settings" :prepend-icon="mdiArrowLeft" class="section__back">Settings</v-btn>
-    <h1 class="section__title">{{ props.title }}</h1>
+    <v-btn v-if="phone" variant="text" to="/settings" :prepend-icon="mdiArrowLeft" class="section__back">All settings</v-btn>
+    <h2 class="section__title">{{ props.title }}</h2>
     <p v-if="props.text" class="section__text">{{ props.text }}</p>
     <slot />
   </div>
@@ -20,8 +25,7 @@ const props = defineProps({
 <style scoped>
 .section {
   max-width: 760px;
-  margin: 0 auto;
-  padding: var(--ll-space-4) var(--ll-space-4) var(--ll-space-7);
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--ll-space-4);
@@ -33,7 +37,8 @@ const props = defineProps({
 }
 .section__title {
   margin: 0;
-  font-size: var(--ll-text-xl);
+  font-size: 22px;
+  font-weight: 700;
 }
 .section__text {
   margin: 0;

@@ -19,7 +19,17 @@ test.describe('on a computer', () => {
   test('Settings lists its parts, and Look saves a theme, an accent and the page that opens first', async ({ page }) => {
     await page.goto('/next/#/settings');
     const parts = page.locator('[data-test="settings-parts"]');
-    for (const name of ['Look', 'My printers', 'My AI providers', 'My model site token']) await expect(parts.getByText(name, { exact: true })).toBeVisible();
+    for (const name of ['Profile', 'Look', 'My printers', 'My AI providers', 'My model site token']) await expect(parts.getByText(name, { exact: true })).toBeVisible();
+    // The site's settings, still on today's Settings page, are listed under them.
+    await expect(page.locator('[data-test="settings-server"]').getByRole('link', { name: 'Users and roles' })).toHaveAttribute('href', '/#/settings?tab=users');
+    // A part opens beside the list, which stays.
+    await parts.getByText('My printers', { exact: true }).click();
+    await expect(page).toHaveURL(/#\/settings\/printers$/);
+    await expect(page.getByRole('heading', { name: 'My printers' })).toBeVisible();
+    const list = await parts.boundingBox();
+    const part = await page.getByRole('heading', { name: 'My printers' }).boundingBox();
+    expect(part.x).toBeGreaterThan(list.x + list.width - 1);
+    await page.goto('/next/#/settings');
     await expect(page.getByRole('link', { name: "Open today's Settings" })).toHaveAttribute('href', '/#/settings');
 
     try {
@@ -58,12 +68,27 @@ test.describe('on a computer', () => {
   });
 
   test('My printers adds, shows the key of, changes and removes a printer of the account\'s own', async ({ page }) => {
+    // A fake Moonraker with two nozzles, for Test connection.
+    await page.routeWebSocket('ws://127.0.0.1:9/websocket', ws => {
+      ws.onMessage(message => {
+        const msg = JSON.parse(String(message));
+        if (msg.method === 'printer.objects.list') ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { objects: ['heater_bed', 'extruder', 'extruder1', 'toolhead'] } }));
+      });
+    });
     await page.goto('/next/#/settings/printers');
     const before = (await api(page, 'GET', '/api/me/printers')).body.printers;
     try {
       await page.locator('[data-test="printer-add"]').click();
+      // A preset fills in the name and the bed size, as on today's page.
+      await pick(page, page.locator('[data-test="printer-preset"]'), 'Snapmaker U1');
+      await expect(page.locator('[data-test="printer-name"] input')).toHaveValue('Snapmaker U1');
+      await expect(page.locator('[data-test="printer-bed-width"] input')).toHaveValue('270');
       await page.locator('[data-test="printer-name"] input').fill('E2E Own Printer');
       await page.locator('[data-test="printer-url"] input').fill('http://127.0.0.1:9');
+      // Test connection asks the printer for its nozzles, and saves nothing.
+      await page.locator('[data-test="printer-test"]').click();
+      await expect(page.locator('[data-test="printer-test-result"]')).toHaveText('Connected. Klipper reports 2 nozzles.');
+      await pick(page, page.locator('[data-test="printer-temps"]'), 'Every nozzle and the bed');
       await page.locator('[data-test="printer-key"] input').fill('e2e-own-printer-key-1');
       await page.locator('[data-test="printer-bed-width"] input').fill('220');
       await page.locator('[data-test="printer-bed-depth"] input').fill('220');
@@ -73,7 +98,7 @@ test.describe('on a computer', () => {
       const row = page.locator('[data-test="printers-list"] .v-list-item').filter({ hasText: 'E2E Own Printer' });
       await expect(row).toContainText('220 × 220 × 250 mm');
       const mine = (await api(page, 'GET', '/api/me/printers')).body.printers.find(p => p.name === 'E2E Own Printer');
-      expect(mine).toMatchObject({ url: 'http://127.0.0.1:9', bed_width: 220, has_api_key: true });
+      expect(mine).toMatchObject({ url: 'http://127.0.0.1:9', bed_width: 220, has_api_key: true, sidebar_temps: 'all' });
       expect(JSON.stringify(mine)).not.toContain('e2e-own-printer-key-1');
       expect(await page.content()).not.toContain('e2e-own-printer-key-1');
 
@@ -150,6 +175,12 @@ test.describe('on a phone', () => {
       await expect(page.locator('[data-test="page-loading"]')).toHaveCount(0);
       await expectFitsScreen(page, heading);
     }
+    // On a phone the list is its own page, and a part opens on its own with a way back.
+    await page.goto('/next/#/settings');
+    await page.locator('[data-test="settings-parts"]').getByText('Look', { exact: true }).tap();
+    await expect(page.locator('[data-test="settings-parts"]')).toHaveCount(0);
+    await page.getByRole('link', { name: 'All settings' }).tap();
+    await expect(page.locator('[data-test="settings-parts"]')).toBeVisible();
     // The Add printer form fits too, its bed sizes one under another.
     await page.goto('/next/#/settings/printers');
     await page.locator('[data-test="printer-add"]').click();

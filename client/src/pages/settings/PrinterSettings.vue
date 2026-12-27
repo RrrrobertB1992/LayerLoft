@@ -4,12 +4,46 @@
   API key never comes back to the page, only that there is one.
 -->
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiPrinter3d } from '@mdi/js';
 import { api } from '../../api.js';
 import { session, sessionReady } from '../../session.js';
 import SettingsSection from '../../components/SettingsSection.vue';
 import SavedKey from '../../components/SavedKey.vue';
+import { PrinterInfo } from '../../printerInfo.js';
+import { printers as live, loadPrinters } from '../../printers.js';
+
+// The preset list, one group per maker (public/js/printer-info.js, shared with today's page).
+const presetItems = computed(() => {
+  const items = [];
+  let maker = null;
+  PrinterInfo.PRESETS.forEach((p, i) => {
+    if (p.maker !== maker) { maker = p.maker; items.push({ type: 'subheader', title: maker }); }
+    items.push({ title: `${p.name} (${PrinterInfo.bedText(p)})`, value: i });
+  });
+  return items;
+});
+const TEMPS = [
+  { value: 'first', title: 'First nozzle and the bed (N, B)' },
+  { value: 'all', title: 'Every nozzle and the bed (N1, N2…, B)' },
+  { value: 'hidden', title: 'Hidden (only whether it is connected)' }
+];
+const preset = ref(null);
+function usePreset(i) {
+  const p = PrinterInfo.PRESETS[i];
+  if (!p) return;
+  form.bed_width = p.bed_width;
+  form.bed_depth = p.bed_depth;
+  form.bed_height = p.bed_height;
+  if (!form.name.trim()) form.name = p.name;
+}
+
+// Whether the sidebar's connection to each printer is up (the menu's own connections).
+const liveState = id => {
+  const e = live.list.find(x => x.id === String(id));
+  return e ? e.state : null;
+};
+const STATE_TEXT = { connecting: 'Connecting…', online: 'Connected', offline: 'Not connected', reload: 'Reload the page to connect' };
 
 const printers = ref([]);
 const canAdd = ref(false);
@@ -20,7 +54,7 @@ const saving = ref(false);
 
 const dialog = ref(false);
 const editingId = ref(null);
-const form = reactive({ name: '', url: '', api_key: '', remove_key: false, bed_width: '', bed_depth: '', bed_height: '' });
+const form = reactive({ name: '', url: '', api_key: '', remove_key: false, bed_width: '', bed_depth: '', bed_height: '', sidebar_temps: 'first' });
 const formError = ref('');
 
 async function load() {
@@ -42,13 +76,17 @@ const bedText = p => (p.bed_width && p.bed_depth && p.bed_height ? `${p.bed_widt
 
 function startAdd() {
   editingId.value = null;
-  Object.assign(form, { name: '', url: '', api_key: '', remove_key: false, bed_width: '', bed_depth: '', bed_height: '' });
+  Object.assign(form, { name: '', url: '', api_key: '', remove_key: false, bed_width: '', bed_depth: '', bed_height: '', sidebar_temps: 'first' });
+  preset.value = null;
+  stopTest();
   formError.value = '';
   dialog.value = true;
 }
 function startEdit(p) {
   editingId.value = p.id;
-  Object.assign(form, { name: p.name || '', url: p.url || '', api_key: '', remove_key: false, bed_width: p.bed_width || '', bed_depth: p.bed_depth || '', bed_height: p.bed_height || '' });
+  Object.assign(form, { name: p.name || '', url: p.url || '', api_key: '', remove_key: false, bed_width: p.bed_width || '', bed_depth: p.bed_depth || '', bed_height: p.bed_height || '', sidebar_temps: PrinterInfo.tempsMode(p) });
+  preset.value = null;
+  stopTest();
   formError.value = '';
   dialog.value = true;
 }
@@ -64,6 +102,8 @@ async function send(list, done) {
     const r = await api('/api/me/printers', { method: 'PUT', body: JSON.stringify({ printers: list }) });
     printers.value = r.printers || [];
     message.value = done;
+    // The menu shows the printers as saved.
+    loadPrinters();
     return true;
   } catch (e) {
     error.value = e.message;
@@ -83,7 +123,9 @@ async function saveForm() {
   const old = editing();
   // Everything the printer already had (its sidebar choice too) stays; a key left empty keeps the saved one.
   const { has_api_key: _hasKey, ...kept } = old || {};
-  const printer = { ...kept, id: old ? old.id : `printer-${Date.now().toString(36)}`, name, url };
+  const printer = { ...kept, id: old ? old.id : `printer-${Date.now().toString(36)}`, name, url, sidebar_temps: form.sidebar_temps };
+  delete printer.hide_temps;
+  delete printer.show_all_nozzles;
   for (const k of ['bed_width', 'bed_depth', 'bed_height']) {
     if (form[k] === '' || form[k] === null) delete printer[k];
     else printer[k] = Number(form[k]);
@@ -104,6 +146,64 @@ function strip(p) {
   return rest;
 }
 
+// Test connection, as on today's page: a WebSocket to Moonraker from this browser, then
+// Klipper is asked for its nozzles. Nothing is saved.
+const test = reactive({ state: '', text: '' });
+let testSocket = null;
+let testTimer = null;
+function stopTest() {
+  clearTimeout(testTimer);
+  if (testSocket) {
+    testSocket.onopen = testSocket.onmessage = testSocket.onerror = testSocket.onclose = null;
+    try { testSocket.close(); } catch (e) { /* closed */ }
+  }
+  testSocket = null;
+  test.state = '';
+  test.text = '';
+}
+function testConnection() {
+  stopTest();
+  const show = (state, text) => { test.state = state; test.text = text; };
+  const address = form.url.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/[^\s/]+/i.test(address)) { show('error', 'Type an address that starts with http:// or https:// first.'); return; }
+  let ws;
+  try {
+    const u = new URL('/websocket', address);
+    u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(u.toString());
+  } catch (e) {
+    show('error', 'This browser won\'t open that address. Check it, and that LayerLoft and the printer both use http or both use https.');
+    return;
+  }
+  testSocket = ws;
+  show('pending', 'Connecting…');
+  const finish = (state, text) => {
+    if (testSocket !== ws) return;
+    clearTimeout(testTimer);
+    ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+    try { ws.close(); } catch (e) { /* closed */ }
+    testSocket = null;
+    show(state, text);
+  };
+  testTimer = setTimeout(() => finish('error', 'No answer after 8 seconds. Check the address and that Moonraker is running.'), 8000);
+  ws.onopen = () => {
+    show('pending', 'Connected, asking the printer…');
+    ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'printer.objects.list', id: 2 }));
+  };
+  ws.onmessage = event => {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch (e) { return; }
+    if (msg.id !== 2) return;
+    if (msg.error) { finish('ok', 'Connected to Moonraker, but Klipper isn\'t ready yet.'); return; }
+    const nozzles = PrinterInfo.extruders(msg.result && msg.result.objects).length;
+    finish('ok', `Connected. Klipper reports ${nozzles === 1 ? '1 nozzle' : `${nozzles || 'no'} nozzles`}.`);
+  };
+  ws.onerror = () => finish('error', 'Couldn\'t connect. Check the address and that Moonraker is running.');
+  ws.onclose = () => finish('error', 'Couldn\'t connect. Check the address and that Moonraker is running.');
+}
+onBeforeUnmount(stopTest);
+watch(dialog, open => { if (!open) stopTest(); });
+
 async function remove(p) {
   if (!window.confirm(`Remove ${p.name || 'this printer'}? Its saved key goes with it.`)) return;
   await send(printers.value.filter(x => x.id !== p.id).map(strip), `${p.name || 'The printer'} is removed.`);
@@ -122,6 +222,7 @@ async function remove(p) {
         <v-list-item v-for="p in printers" :key="p.id" :prepend-icon="mdiPrinter3d" :title="p.name || p.id" :subtitle="`${p.url || 'No Moonraker address'} · ${bedText(p)}`" class="printers__item" rounded="lg" :data-test="`printer-${p.id}`">
           <template #append>
             <div class="printers__actions">
+              <span v-if="p.url && liveState(p.id)" class="printers__state" :class="`printers__state--${liveState(p.id)}`" :data-test="`printer-state-${p.id}`">{{ STATE_TEXT[liveState(p.id)] }}</span>
               <SavedKey v-if="p.has_api_key" :secret="`printer:${p.id}`" what="key" />
               <v-btn v-if="canAdd" icon variant="text" :aria-label="`Edit ${p.name || p.id}`" @click="startEdit(p)"><v-icon :icon="mdiPencilOutline" /></v-btn>
               <v-btn v-if="canAdd" icon variant="text" :aria-label="`Remove ${p.name || p.id}`" @click="remove(p)"><v-icon :icon="mdiDeleteOutline" /></v-btn>
@@ -137,10 +238,19 @@ async function remove(p) {
     <v-dialog v-model="dialog" max-width="520" scrollable>
       <v-card :title="editingId ? 'Edit printer' : 'Add printer'">
         <v-card-text class="printers__form">
+          <v-select v-model="preset" :items="presetItems" label="Preset (fills in the bed size)" clearable hide-details class="printers__preset" data-test="printer-preset" @update:model-value="usePreset" />
           <v-text-field v-model="form.name" label="Name" maxlength="80" data-test="printer-name" />
           <v-text-field v-model="form.url" label="Moonraker address (optional)" placeholder="http://192.168.1.50:7125" hint="Leave it empty for a printer used only for the bed check." persistent-hint inputmode="url" data-test="printer-url" />
           <v-text-field v-model="form.api_key" type="password" autocomplete="off" :label="editing() && editing().has_api_key ? 'New API key (empty keeps the saved one)' : 'API key (optional)'" :disabled="form.remove_key" data-test="printer-key" />
           <v-checkbox v-if="editing() && editing().has_api_key" v-model="form.remove_key" label="Remove the saved key" hide-details />
+          <template v-if="form.url.trim()">
+            <div class="printers__test">
+              <v-btn variant="tonal" :loading="test.state === 'pending'" data-test="printer-test" @click="testConnection">Test connection</v-btn>
+              <span v-if="test.text && test.state !== 'pending'" class="printers__test-result" :class="`printers__test-result--${test.state}`" data-test="printer-test-result">{{ test.text }}</span>
+              <span v-else-if="test.state === 'pending'" class="printers__test-result">{{ test.text }}</span>
+            </div>
+            <v-select v-model="form.sidebar_temps" :items="TEMPS" label="Temperatures in the menu" hint="Every nozzle is for printers with more than one toolhead, like the Snapmaker U1." persistent-hint data-test="printer-temps" />
+          </template>
           <div class="printers__bed">
             <v-text-field v-model="form.bed_width" type="number" min="1" label="Bed width (mm)" data-test="printer-bed-width" />
             <v-text-field v-model="form.bed_depth" type="number" min="1" label="Depth (mm)" data-test="printer-bed-depth" />
@@ -179,6 +289,38 @@ async function remove(p) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
+}
+.printers__state {
+  font-size: var(--ll-text-xs);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  color: rgb(var(--v-theme-on-surface-variant));
+  white-space: nowrap;
+}
+.printers__state--online {
+  background: rgba(var(--v-theme-success), 0.14);
+  color: rgb(var(--v-theme-success));
+}
+.printers__state--offline {
+  background: rgba(var(--v-theme-error), 0.12);
+  color: rgb(var(--v-theme-error));
+}
+.printers__test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ll-space-3);
+}
+.printers__test-result {
+  font-size: var(--ll-text-sm);
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+.printers__test-result--ok {
+  color: rgb(var(--v-theme-success));
+}
+.printers__test-result--error {
+  color: rgb(var(--v-theme-error));
 }
 .printers__add {
   align-self: flex-start;

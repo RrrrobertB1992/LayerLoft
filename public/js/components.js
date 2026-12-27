@@ -2139,69 +2139,23 @@ const UI = {
       </form>`;
   },
 
-  // Common printers and their build volume (width x depth x max height, in mm),
-  // for the preset list on the printer form (issue #58). Rectangular beds only.
-  // Sizes from each maker's own spec page. Older models stay in the list because
-  // people still own them. The list shows one group per maker, in this order
-  // (makers A to Z, then each maker's models).
-  PRINTER_PRESETS: [
-    { maker: 'Anycubic', name: 'Anycubic Kobra S1', bed_width: 250, bed_depth: 250, bed_height: 250 },
-    { maker: 'Bambu Lab', name: 'Bambu Lab A1', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { maker: 'Bambu Lab', name: 'Bambu Lab A1 mini', bed_width: 180, bed_depth: 180, bed_height: 180 },
-    { maker: 'Bambu Lab', name: 'Bambu Lab P1S', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { maker: 'Bambu Lab', name: 'Bambu Lab P2S', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { maker: 'Bambu Lab', name: 'Bambu Lab X1C', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { maker: 'Bambu Lab', name: 'Bambu Lab H2D', bed_width: 325, bed_depth: 320, bed_height: 325 },
-    { maker: 'Bambu Lab', name: 'Bambu Lab H2S', bed_width: 340, bed_depth: 320, bed_height: 340 },
-    { maker: 'Creality', name: 'Creality Ender 3', bed_width: 220, bed_depth: 220, bed_height: 250 },
-    { maker: 'Creality', name: 'Creality Ender-3 V3 SE', bed_width: 220, bed_depth: 220, bed_height: 250 },
-    { maker: 'Creality', name: 'Creality K2 Plus', bed_width: 350, bed_depth: 350, bed_height: 350 },
-    { maker: 'Elegoo', name: 'Elegoo Centauri Carbon', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { maker: 'Flashforge', name: 'Flashforge Adventurer 5M', bed_width: 220, bed_depth: 220, bed_height: 220 },
-    { maker: 'Flashforge', name: 'Flashforge Adventurer 5M Pro', bed_width: 220, bed_depth: 220, bed_height: 220 },
-    { maker: 'Flashforge', name: 'Flashforge AD5X', bed_width: 220, bed_depth: 220, bed_height: 220 },
-    { maker: 'Flashforge', name: 'Flashforge Creator 5', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { maker: 'Flashforge', name: 'Flashforge Creator 5 Pro', bed_width: 256, bed_depth: 256, bed_height: 256 },
-    { maker: 'Prusa', name: 'Prusa MK4', bed_width: 250, bed_depth: 210, bed_height: 220 },
-    { maker: 'Prusa', name: 'Prusa MK4S', bed_width: 250, bed_depth: 210, bed_height: 220 },
-    { maker: 'Prusa', name: 'Prusa Core One', bed_width: 250, bed_depth: 220, bed_height: 270 },
-    { maker: 'Prusa', name: 'Prusa Core One L', bed_width: 300, bed_depth: 300, bed_height: 330 },
-    { maker: 'Prusa', name: 'Prusa XL', bed_width: 360, bed_depth: 360, bed_height: 360 },
-    { maker: 'Snapmaker', name: 'Snapmaker U1', bed_width: 270, bed_depth: 270, bed_height: 270 },
-    { maker: 'Voron', name: 'Voron 2.4 (250)', bed_width: 250, bed_depth: 250, bed_height: 250 },
-    { maker: 'Voron', name: 'Voron 2.4 (300)', bed_width: 300, bed_depth: 300, bed_height: 300 },
-    { maker: 'Voron', name: 'Voron 2.4 (350)', bed_width: 350, bed_depth: 350, bed_height: 350 }
-  ],
+  // Common printers and their build volume, for the preset list on the printer form
+  // (issue #58): in public/js/printer-info.js, which the new pages use too.
+  PRINTER_PRESETS: PrinterInfo.PRESETS,
 
   /** A printer's bed size as "270 × 270 × 270 mm", or '' when it has none. */
   printerBedText(p) {
-    if (!p || !(p.bed_width > 0 && p.bed_depth > 0 && p.bed_height > 0)) return '';
-    const n = v => String(Math.round(Number(v) * 10) / 10);
-    return `${n(p.bed_width)} × ${n(p.bed_depth)} × ${n(p.bed_height)} mm`;
+    return PrinterInfo.bedText(p);
   },
 
-  /**
-   * How a printer's temperatures show in the sidebar: 'first' (the first nozzle and
-   * the bed, the default), 'all' (every nozzle, then the bed) or 'hidden'. Printers
-   * saved by 4.4.2 had two checkboxes instead; hidden wins if both were ticked.
-   * The server turns those into this one choice too (server/utils/printers.js).
-   */
+  /** How a printer's temperatures show in the sidebar: 'first', 'all' or 'hidden' (public/js/printer-info.js). */
   printerTempsMode(p) {
-    if (!p || typeof p !== 'object') return 'first';
-    if (['first', 'all', 'hidden'].includes(p.sidebar_temps)) return p.sidebar_temps;
-    if (p.hide_temps === true || p.hide_temps === 'true') return 'hidden';
-    if (p.show_all_nozzles === true || p.show_all_nozzles === 'true') return 'all';
-    return 'first';
+    return PrinterInfo.tempsMode(p);
   },
 
-  /**
-   * The nozzle heaters in a Moonraker object list, in toolhead order:
-   * extruder, extruder1, extruder2... Klipper names every toolhead's heater this way.
-   */
+  /** The nozzle heaters in a Moonraker object list, in toolhead order (public/js/printer-info.js). */
   printerExtruders(objects) {
-    const names = (Array.isArray(objects) ? objects : []).filter(n => typeof n === 'string' && /^extruder\d*$/.test(n));
-    const num = n => (n === 'extruder' ? 0 : Number(n.slice(8)));
-    return [...new Set(names)].sort((a, b) => num(a) - num(b));
+    return PrinterInfo.extruders(objects);
   },
 
   /**
@@ -2221,17 +2175,9 @@ const UI = {
     return `${nozzles}<span class="bed-temp" title="Bed">B: ${t(temps.heater_bed)}</span>`;
   },
 
-  /**
-   * How long is left, as "45 min left" or "1 h 12 min left", from how long the print has run
-   * and how far along it is (0 to 1). Empty until there is enough progress to guess from.
-   */
+  /** How long is left, as "45 min left" (public/js/printer-info.js). */
   printerTimeLeft(durationSeconds, progress) {
-    if (!(durationSeconds > 0) || !(progress >= 0.01) || progress >= 1) return '';
-    const minutes = Math.max(1, Math.round((durationSeconds * (1 - progress) / progress) / 60));
-    if (minutes < 60) return `${minutes} min left`;
-    const h = Math.floor(minutes / 60);
-    if (h >= 100) return `${h} h left`;
-    return `${h} h ${minutes % 60} min left`;
+    return PrinterInfo.timeLeft(durationSeconds, progress);
   },
 
   /**
