@@ -4,34 +4,65 @@
   phone, whose More button opens the menu.
 -->
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useDisplay } from 'vuetify';
 import { useRoute } from 'vue-router';
-import { mdiMenu, mdiMenuOpen } from '@mdi/js';
 import PageBoundary from './components/PageBoundary.vue';
 import AppNavigation from './components/AppNavigation.vue';
 import PhoneTabBar from './components/PhoneTabBar.vue';
-import { sessionReady } from './session.js';
+import { session, sessionReady } from './session.js';
 import { notice } from './notice.js';
+import { loadPrinters, dropPrinters } from './printers.js';
 
 const { width } = useDisplay();
 // Phone under 600 px wide, tablet up to 1279 px, computer from 1280 px.
 const size = computed(() => (width.value < 600 ? 'phone' : width.value < 1280 ? 'tablet' : 'computer'));
 
-// On a tablet the rail can open to the full menu; on a phone the menu slides in.
+// There is no top bar (the mockup): the menu holds the brand, and its arrow (or
+// Ctrl+B, as on today's pages) shrinks it to a rail of icons on a computer, or opens
+// the rail to the full menu on a tablet. A computer remembers the choice.
+const FOLDED = 'layerloft_next_menu_folded';
+const computerFolded = ref(localStorage.getItem(FOLDED) === '1');
 const tabletOpen = ref(false);
 const phoneOpen = ref(false);
 const route = useRoute();
 watch(() => route.fullPath, () => { tabletOpen.value = false; phoneOpen.value = false; });
 watch(size, () => { tabletOpen.value = false; phoneOpen.value = false; });
 
-const rail = computed(() => size.value === 'tablet' && !tabletOpen.value);
+const rail = computed(() => (size.value === 'tablet' && !tabletOpen.value) || (size.value === 'computer' && computerFolded.value));
 const drawerOpen = computed({
   get: () => (size.value === 'phone' ? phoneOpen.value : true),
   set: v => { if (size.value === 'phone') phoneOpen.value = v; }
 });
 
-onMounted(() => { sessionReady(); });
+function fold() {
+  if (size.value === 'tablet') { tabletOpen.value = !tabletOpen.value; return; }
+  if (size.value === 'computer') {
+    computerFolded.value = !computerFolded.value;
+    localStorage.setItem(FOLDED, computerFolded.value ? '1' : '0');
+  }
+}
+function onKey(e) {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b' && size.value !== 'phone') {
+    e.preventDefault();
+    fold();
+  }
+}
+
+onMounted(async () => {
+  window.addEventListener('keydown', onKey);
+  await sessionReady();
+});
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+
+// Settings and its parts are one page with the list of parts on the left, so moving
+// between parts keeps the list; every other page is keyed by its path.
+const pageKey = current => {
+  const top = current.matched[0];
+  return top && top.children && top.children.length ? top.path : current.path;
+};
+// Your printers' status in the menu, while someone is logged in.
+watch(() => session.user && session.user.id, id => { if (id) loadPrinters(); else dropPrinters(); });
 </script>
 
 <template>
@@ -47,24 +78,14 @@ onMounted(() => { sessionReady(); });
       :class="`app-drawer--${size}`"
       data-test="app-drawer"
     >
-      <AppNavigation :rail="rail" />
+      <AppNavigation :rail="rail" :can-fold="size !== 'phone'" @fold="fold" />
     </v-navigation-drawer>
-
-    <v-app-bar flat border="b" density="comfortable" class="app-bar">
-      <template v-if="size === 'tablet'" #prepend>
-        <v-btn :icon="tabletOpen ? mdiMenuOpen : mdiMenu" :aria-label="tabletOpen ? 'Close the menu' : 'Open the menu'" data-test="rail-toggle" @click="tabletOpen = !tabletOpen" />
-      </template>
-      <v-app-bar-title class="app-bar__title">{{ route.meta.title || 'LayerLoft' }}</v-app-bar-title>
-      <template #append>
-        <v-btn href="/" variant="text" class="app-bar__old">Today's LayerLoft</v-btn>
-      </template>
-    </v-app-bar>
 
     <v-main>
       <RouterView v-slot="{ Component, route: current }">
         <!-- A new page starts fresh, but a page whose address only changes its search or
-             filters (like Models) stays, so it doesn't flash or lose what is typed. -->
-        <PageBoundary :key="current.path">
+             filters (like Models), or a part of Settings, stays, so it doesn't flash. -->
+        <PageBoundary :key="pageKey(current)">
           <component :is="Component" />
         </PageBoundary>
       </RouterView>
@@ -76,10 +97,8 @@ onMounted(() => { sessionReady(); });
 </template>
 
 <style scoped>
-.app-bar__title {
-  font-weight: 600;
-}
-.app-bar__old {
-  min-height: var(--ll-touch-target);
+.app-drawer {
+  border-right: 0;
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.45);
 }
 </style>

@@ -35,6 +35,10 @@ async function preparePage(page) {
   await page.route('**/api/system/updates', route => route.fulfill({
     json: { currentVersion: 'test', latestVersion: 'test', hasUpdate: false, changelog: '', url: '' }
   }));
+  // Printers' websockets (Moonraker, at /websocket) get a fake that answers nothing,
+  // so a test printer saved by a test running beside this one never shows as a
+  // refused connection here. A test that checks a printer's status routes its own.
+  await page.routeWebSocket(/\/websocket$/, ws => ws.onMessage(() => {}));
   // The welcome window opens once per browser; the tests start past it.
   await page.addInitScript(() => {
     if (!localStorage.getItem('gv_last_seen_version')) localStorage.setItem('gv_last_seen_version', '2.5.0');

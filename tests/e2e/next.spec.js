@@ -5,7 +5,7 @@ const { test, expect, expectNoBrowserErrors } = require('./support/test');
 
 async function openNext(page, hash = '#/') {
   await page.goto(`/next/${hash}`);
-  await expect(page.locator('.v-app-bar')).toContainText('LayerLoft');
+  await expect(page.locator('[data-test="app-drawer"]')).toContainText('LayerLoft');
 }
 
 test('the new front end opens at /next/ with its first page', async ({ page }) => {
@@ -35,7 +35,7 @@ test("a page whose file can't load shows an error box, and the frame keeps worki
   await expect(box).toBeVisible();
   await expect(box).toContainText("This page couldn't be shown");
   // Everything around the page is still there and still works.
-  await expect(page.locator('.v-app-bar')).toContainText('LayerLoft');
+  await expect(page.locator('[data-test="app-drawer"]')).toContainText('LayerLoft');
   await page.unroute(/\/next\/assets\/NotFoundPage-[^/]+\.js$/);
   await page.evaluate(() => { location.hash = '#/'; });
   await expect(page.getByRole('heading', { name: 'The new LayerLoft' })).toBeVisible();

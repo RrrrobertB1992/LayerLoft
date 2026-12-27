@@ -1,14 +1,17 @@
 <!-- The tab bar along the bottom on a phone: the main pages, and More for the rest of the menu. -->
 <script setup>
+import { useRoute } from 'vue-router';
 import { mdiMenu } from '@mdi/js';
-import { MAIN_LINKS } from '../navigation.js';
+import { MAIN_LINKS, linkActive } from '../navigation.js';
+
+const route = useRoute();
 
 const emit = defineEmits(['more']);
 </script>
 
 <template>
   <v-bottom-navigation grow color="primary" aria-label="Pages" class="tab-bar">
-    <v-btn v-for="link in MAIN_LINKS" :key="link.to" :to="link.to" class="tab-bar__tab">
+    <v-btn v-for="link in MAIN_LINKS" :key="link.to" :to="link.to" :active="linkActive(link, route)" class="tab-bar__tab" :data-test="`tab-${link.title}`">
       <v-icon :icon="link.icon" />
       <span>{{ link.title }}</span>
     </v-btn>
