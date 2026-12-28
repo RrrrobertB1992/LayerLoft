@@ -241,6 +241,14 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="folders-crumbs"]')).toContainText('LayerLoft Library');
       await expect(page.locator('[data-test="folders-new"]')).toBeVisible();
       // The filter finds the model's folder across the library (it may be sorted into a category).
+      // A file's picture that won't load (its file is gone) counts as none, so the file is drawn.
+      await page.route('**/uploads/e2e-missing-picture.png', route => route.fulfill({ status: 200, contentType: 'image/png', body: 'not a picture' }));
+      await page.route('**/api/browse?path=*', async route => {
+        const res = await route.fetch();
+        const body = await res.json();
+        for (const f of body.files || []) f.thumbnailUrl = '/uploads/e2e-missing-picture.png';
+        await route.fulfill({ response: res, json: body });
+      });
       await page.locator('[data-test="folders-filter"] input').fill('E2E Folders Cube');
       await view.locator('[data-test="folder-E2E Folders Cube"]').click();
       await expect(page).toHaveURL(/path=/);
@@ -248,7 +256,7 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="folders-model"]')).toHaveAttribute('href', `#/models/${id}`);
       await expect(page.locator('[data-test="folders-count"]')).toContainText('1 file');
 
-      // A file opens in a window with its preview and Download; a 3D file with no picture gets one drawn.
+      // A file opens in a window with its preview and Download; a 3D file whose picture won't load gets one drawn.
       const fileCard = view.locator('[data-test^="file-"]').first();
       await expect(fileCard.locator('[data-test="file-drawn"]')).toBeVisible({ timeout: 30000 });
       await fileCard.click();

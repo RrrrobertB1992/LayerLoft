@@ -29,18 +29,23 @@ const emit = defineEmits(['toggle', 'preview', 'collections', 'filter']);
 
 // A picture served by LayerLoft itself, or one drawn here from the model's 3D file
 // (as today's cards do), or none.
+// A picture that won't load (its file is gone) counts as none, so the card is drawn.
 const drawn = ref(null);
-const picture = computed(() => {
+const broken = ref(false);
+const own = computed(() => {
   const t = props.model.thumbnail;
-  return typeof t === 'string' && t.startsWith('/') && !t.startsWith('//') ? t : drawn.value;
+  return !broken.value && typeof t === 'string' && t.startsWith('/') && !t.startsWith('//') ? t : null;
 });
+const picture = computed(() => own.value || drawn.value);
 const root = ref(null);
 let watcher = null;
 let gone = false;
+let asked = false;
 function wantDrawn() {
   const m = props.model;
   const url = typeof m.stl_file === 'string' && m.stl_file.startsWith('/') && !m.stl_file.startsWith('//') ? m.stl_file : null;
-  if (!url || !m.stl_file_type) return;
+  if (!url || !m.stl_file_type || asked) return;
+  asked = true;
   // Loaded only when a card needs it, so pages without such cards stay small.
   import('../viewer/cardPictures.js').then(({ cardPicture }) => cardPicture({
     id: m.id,
@@ -49,7 +54,7 @@ function wantDrawn() {
     wanted: () => !gone
   })).then(p => { if (p && !gone) drawn.value = p; }).catch(() => {});
 }
-onMounted(() => {
+function watchForDrawing() {
   if (picture.value || !props.model.stl_file) return;
   const el = root.value && root.value.$el;
   if (!el || typeof IntersectionObserver === 'undefined') { wantDrawn(); return; }
@@ -57,7 +62,13 @@ onMounted(() => {
     if (entries.some(e => e.isIntersecting)) { watcher.disconnect(); watcher = null; wantDrawn(); }
   }, { rootMargin: '200px' });
   watcher.observe(el);
-});
+}
+onMounted(watchForDrawing);
+function pictureFailed() {
+  if (!own.value) return;
+  broken.value = true;
+  watchForDrawing();
+}
 onBeforeUnmount(() => { gone = true; if (watcher) watcher.disconnect(); });
 const formats = computed(() => (props.model.file_types || []).filter(t => typeof t === 'string').map(t => t.toLowerCase()).slice(0, 4));
 const to = computed(() => `/models/${Number(props.model.latest_version_id || props.model.id)}`);
@@ -78,7 +89,7 @@ function onClick(e) {
 <template>
   <v-card ref="root" :to="to" class="card" :class="{ 'card--list': props.list, 'card--selected': props.selected }" variant="flat" :data-test="`model-card-${props.model.id}`" :data-selected="props.selected ? 'true' : 'false'" @click.capture="onClick">
     <div class="card__picture">
-      <v-img v-if="picture" :src="picture" :alt="props.model.name" cover aspect-ratio="1" class="card__img" :data-test="drawn && picture === drawn ? 'card-drawn' : undefined" />
+      <v-img v-if="picture" :src="picture" :alt="props.model.name" cover aspect-ratio="1" class="card__img" :data-test="drawn && picture === drawn ? 'card-drawn' : undefined" @error="pictureFailed" />
       <div v-else class="card__none" aria-hidden="true"><v-icon :icon="mdiCubeOutline" :size="props.list ? 24 : 48" /></div>
       <div v-if="props.show.formats && formats.length && !props.list" class="card__badges">
         <button v-for="f in formats" :key="f" type="button" class="card__badge" :title="`Only models with a ${f.toUpperCase()} file`" data-test="card-format" @click.stop.prevent="emit('filter', { format: f })">{{ f.toUpperCase() }}</button>

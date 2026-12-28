@@ -115,18 +115,29 @@ const allFolders = computed(() => {
 
 // A drawing of a 3D file with no picture, as today's (not a STEP file, which needs the
 // large converter, or a .gltf, which may keep its parts in other files).
+// A picture that won't load (its file is gone) counts as none, so the file is drawn.
 const drawings = ref({});
-const drawable = f => !safe(f.thumbnailUrl) && safe(f.url) && ['stl', '3mf', 'obj', 'amf', 'ply'].includes(f.type);
-watch(() => shown.value.files, files => {
+const broken = ref({});
+const thumbOf = f => (safe(f.thumbnailUrl) && !broken.value[f.thumbnailUrl] ? f.thumbnailUrl : null);
+const drawable = f => !thumbOf(f) && safe(f.url) && ['stl', '3mf', 'obj', 'amf', 'ply'].includes(f.type);
+function draw(files) {
   const todo = files.filter(f => drawable(f) && !(f.url in drawings.value));
   if (!todo.length) return;
+  for (const f of todo) drawings.value = { ...drawings.value, [f.url]: null };
   import('../../viewer/cardPictures.js').then(({ cardPicture }) => {
     for (const f of todo) {
-      drawings.value = { ...drawings.value, [f.url]: null };
       cardPicture({ id: `file:${f.url}`, file: { url: f.url, file_type: f.type, up_axis: null } }).then(p => { if (p) drawings.value = { ...drawings.value, [f.url]: p }; });
     }
   }).catch(() => {});
-}, { immediate: true });
+}
+watch(() => shown.value.files, draw, { immediate: true });
+function pictureFailed(f, url) {
+  if (!url || drawings.value[f.url] === url) return;
+  broken.value = { ...broken.value, [url]: true };
+  draw([f]);
+}
+const folderThumbs = f => (f.thumbnails || []).filter(t => safe(t) && !broken.value[t]).slice(0, 4);
+function thumbFailed(t) { broken.value = { ...broken.value, [t]: true }; }
 
 // Picking items, to move, tag, categorize or delete them.
 const selecting = ref(false);
@@ -251,8 +262,8 @@ const metaChips = f => {
           @click="openFolder(f)" @dragstart="onDragStart($event, f.path)" @dragover.prevent="mayOrganize && (over = f.path)" @dragleave="over = null" @drop="onDrop($event, f.path)"
         >
           <div class="item__picture">
-            <div v-if="(f.thumbnails || []).filter(safe).length" class="item__thumbs" :class="`item__thumbs--${Math.min(4, (f.thumbnails || []).filter(safe).length)}`">
-              <img v-for="(t, i) in (f.thumbnails || []).filter(safe).slice(0, 4)" :key="i" :src="t" alt="" loading="lazy">
+            <div v-if="folderThumbs(f).length" class="item__thumbs" :class="`item__thumbs--${folderThumbs(f).length}`">
+              <img v-for="t in folderThumbs(f)" :key="t" :src="t" alt="" loading="lazy" @error="thumbFailed(t)">
             </div>
             <div v-else class="item__none"><v-icon :icon="mdiFolderOutline" size="44" /></div>
             <v-checkbox-btn v-if="mayOrganize" :model-value="isPicked(f.path)" class="item__check" :class="{ 'item__check--shown': selecting || isPicked(f.path) }" :aria-label="`Select ${label(f.name)}`" density="compact" @click.stop="pick(f.path)" />
@@ -269,7 +280,7 @@ const metaChips = f => {
           @click="openFile(f)" @dragstart="onDragStart($event, itemPath(f))"
         >
           <div class="item__picture">
-            <img v-if="safe(f.thumbnailUrl) || drawings[f.url]" :src="safe(f.thumbnailUrl) || drawings[f.url]" :alt="f.name" class="item__img" :data-test="drawings[f.url] ? 'file-drawn' : undefined">
+            <img v-if="thumbOf(f) || drawings[f.url]" :src="thumbOf(f) || drawings[f.url]" :alt="f.name" class="item__img" :data-test="!thumbOf(f) && drawings[f.url] ? 'file-drawn' : undefined" @error="pictureFailed(f, thumbOf(f))">
             <div v-else class="item__none" :class="{ 'item__none--gcode': f.type === 'gcode' }"><v-icon :icon="f.type === 'gcode' ? mdiPrinter3dNozzle : mdiCubeOutline" size="40" /></div>
             <span class="item__type">{{ String(f.type || '').toUpperCase() }}</span>
             <v-checkbox-btn v-if="mayOrganize" :model-value="isPicked(itemPath(f))" class="item__check" :class="{ 'item__check--shown': selecting || isPicked(itemPath(f)) }" :aria-label="`Select ${f.name}`" density="compact" @click.stop="pick(itemPath(f))" />
