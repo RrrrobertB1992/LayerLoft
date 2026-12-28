@@ -253,6 +253,7 @@ test.describe('on a computer', () => {
       await view.locator('[data-test="folder-E2E Folders Cube"]').click();
       await expect(page).toHaveURL(/path=/);
       await expect(page.locator('[data-test="folders-crumbs"]')).toContainText('E2E Folders Cube');
+      await expect(page.locator('[data-test="folders-crumbs"]')).not.toContainText('#');
       await expect(page.locator('[data-test="folders-model"]')).toHaveAttribute('href', `#/models/${id}`);
       await expect(page.locator('[data-test="folders-count"]')).toContainText('1 file');
 

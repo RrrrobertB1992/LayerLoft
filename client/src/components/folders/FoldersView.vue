@@ -95,7 +95,9 @@ const counter = computed(() => `${countOf(shown.value.folders.length, 'folder')}
 const label = part => (part === '@store' ? 'LayerLoft Library' : part === '@none' ? 'No category' : part);
 const crumbs = computed(() => {
   const parts = String(data.value.currentPath || '').split('/').filter(Boolean);
-  return parts.map((p, i) => ({ name: label(p), path: parts.slice(0, i + 1).join('/') }));
+  // A model's folder is named "Husky #12" so two models called Husky stay apart; the
+  // path shows the name alone, as the folder's card does.
+  return parts.map((p, i) => ({ name: parts[0] === '@store' && i === 2 ? label(p).replace(/ #\d+$/, '') : label(p), path: parts.slice(0, i + 1).join('/') }));
 });
 const folderCount = f => {
   const n = Number(f.itemCount) || 0;
