@@ -49,14 +49,28 @@ test.describe('on a computer', () => {
 
       // Add models ticks the ones that go in.
       await page.locator('[data-test="collection-add"]').click();
+      // It finds models as the Models page does, a page at a time, and keeps ticks between searches.
+      await page.locator('[data-test="pick-search"] input').fill('E2E Handpick Alpha');
+      await expect(page.locator('[data-test="pick-count"]')).toHaveText('1 model found');
+      await page.locator(`[data-test="pick-${made.alpha.id}"]`).click();
+      await expect(page.locator(`[data-test="pick-${made.alpha.id}"]`)).toHaveAttribute('aria-pressed', 'true');
       await page.locator('[data-test="pick-search"] input').fill('E2E Handpick');
-      await page.locator('[data-test="pick-all"]').click();
+      await expect(page.locator('[data-test="pick-count"]')).toHaveText('2 models found');
+      await expect(page.locator(`[data-test="pick-${made.alpha.id}"]`)).toHaveAttribute('aria-pressed', 'true');
+      await page.locator(`[data-test="pick-${made.beta.id}"]`).click();
+      await expect(page.locator('[data-test="pick-changes"]')).toHaveText('2 to add');
       await page.locator('[data-test="pick-save"]').click();
       const grid = page.locator('[data-test="collection-grid"]');
       await expect(grid.locator(`[data-test="model-card-${made.alpha.id}"]`)).toBeVisible();
       await expect(grid.locator(`[data-test="model-card-${made.beta.id}"]`)).toBeVisible();
       await expect(page.locator('[data-test="collection-stats"]')).toContainText('2 models');
       await expect(page.locator('[data-test="collection-download"]')).toHaveAttribute('href', `/api/projects/${id}/download`);
+
+      // In this collection shows what it holds; unticking one there takes it out on Save.
+      await page.locator('[data-test="collection-add"]').click();
+      await page.locator('[data-test="pick-show-in"]').click();
+      await expect(page.locator('[data-test="pick-count"]')).toHaveText('2 models');
+      await page.getByRole('button', { name: 'Cancel' }).click();
 
       // The search finds models in the collection.
       await page.locator('[data-test="collection-search"] input').fill('Handpick Alpha');
@@ -179,6 +193,12 @@ test.describe('on a phone', () => {
       await expect(b).toBeVisible();
       expect(Math.round((await a.boundingBox()).y)).toBe(Math.round((await b.boundingBox()).y));
       await expectFitsScreen(page, 'A collection');
+      // Add models fills the screen and fits it.
+      await page.locator('[data-test="collection-add"]').tap();
+      await expect(page.locator('[data-test="pick-list"]')).toBeVisible();
+      await expect(page.locator('[data-test="pick-count"]')).toHaveText(/models? found/);
+      await expectFitsScreen(page, 'Add models');
+      await page.getByRole('button', { name: 'Cancel' }).tap();
       // Picking on a phone, with the bar above the tab bar.
       await page.locator('[data-test="collection-select"]').tap();
       await a.tap();
