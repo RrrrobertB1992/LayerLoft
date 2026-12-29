@@ -24,8 +24,9 @@ async function cleanUp(page, made, names) {
 
 // A field is picked by typing its name in the box, which leaves only that choice.
 const pick = async (page, box, item) => {
-  await box.locator('input').click();
-  await box.locator('input').fill(item);
+  const input = box.locator('input[type="text"]');
+  await input.click();
+  await input.fill(item);
   await page.locator('.v-overlay--active .v-list-item').filter({ hasText: item }).first().click();
 };
 
