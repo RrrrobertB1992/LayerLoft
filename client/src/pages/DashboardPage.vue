@@ -10,7 +10,6 @@ import { computed, onMounted, ref } from 'vue';
 import { mdiCubeOutline, mdiCheckCircleOutline, mdiTargetVariant, mdiFolderOutline, mdiClockOutline, mdiPrinter3dNozzle, mdiChartBar, mdiChevronRight } from '@mdi/js';
 import { api } from '../api.js';
 import { countOf, dateText, sizeText } from '../format.js';
-import CategoryDot from '../components/CategoryDot.vue';
 
 const stats = ref(null);
 const loading = ref(true);
@@ -71,9 +70,7 @@ const barValue = m => Math.round(((Number(m.count) || 0) / most.value) * 100);
         <v-progress-linear v-if="loading" indeterminate color="primary" />
         <p v-else-if="!recentModels.length" class="panel__empty">No models yet</p>
         <router-link v-for="m in recentModels" :key="m.id" :to="`/models/${Number(m.id)}`" class="row" :data-test="`dashboard-model-${m.id}`">
-          <CategoryDot :color="m.category_color || ''" />
           <span class="row__name" :title="m.name">{{ m.name }}</span>
-          <span v-if="m.category_name" class="row__extra">{{ m.category_name }}</span>
           <span class="row__date">{{ dateText(m.created_at) }}</span>
         </router-link>
       </v-card>

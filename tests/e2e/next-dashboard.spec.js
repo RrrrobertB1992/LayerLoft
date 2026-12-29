@@ -32,6 +32,9 @@ test.describe('on a computer', () => {
       // The newest models and the latest prints open the model's page.
       const recent = page.locator('[data-test="dashboard-recent-models"]');
       await expect(recent.locator(`[data-test="dashboard-model-${model.id}"]`)).toContainText('E2E Dashboard Model');
+      // Joey asked for Recent models without the category.
+      await expect(recent.locator('.category-dot')).toHaveCount(0);
+      await expect(recent.locator(`[data-test="dashboard-model-${model.id}"] span`)).toHaveCount(2);
       const print = page.locator('[data-test="dashboard-recent-prints"]').locator('a', { hasText: 'E2E Dashboard Model' }).first();
       await expect(print).toBeVisible();
       await expect(print.locator('[aria-label="Failed"]')).toBeVisible();
