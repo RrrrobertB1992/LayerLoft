@@ -250,6 +250,13 @@ const oldLink = action => {
   q.set('do', action);
   return `/#/models?${q}`;
 };
+// Save search opens New collection on the Collections page, on a smart collection
+// that finds the models this search finds.
+const saveSearch = computed(() => {
+  const query = { save: '1' };
+  for (const k of ['search', 'category', 'tag', 'user', 'printed', 'fits', 'format']) if (filters.value[k]) query[k] = filters.value[k];
+  return { path: '/collections', query };
+});
 
 // Picking models, to change or delete many at once.
 const selecting = ref(false);
@@ -395,7 +402,7 @@ async function measureNow() {
         <v-chip v-for="f in FORMATS" :key="f" :value="f" size="small" variant="outlined" filter :data-test="`models-format-${f}`">{{ FORMAT_LABELS[f] || f.toUpperCase() }}</v-chip>
       </v-chip-group>
       <v-btn v-if="filtered" variant="text" size="small" :prepend-icon="mdiFilterRemoveOutline" data-test="models-clear" @click="clearFilters">Clear</v-btn>
-      <v-btn v-if="filtered && session.user" variant="text" size="small" :prepend-icon="mdiAutoFix" :href="oldLink('save')" title="Make a smart collection that always holds the models this search finds" data-test="models-save-search">Save search</v-btn>
+      <v-btn v-if="filtered && session.user" variant="text" size="small" :prepend-icon="mdiAutoFix" :to="saveSearch" title="Make a smart collection that always holds the models this search finds" data-test="models-save-search">Save search</v-btn>
     </div>
 
     <p v-if="filters.fits && fitsNote.text" class="models__fits" data-test="models-fits-note">

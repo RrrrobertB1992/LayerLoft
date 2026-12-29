@@ -134,8 +134,8 @@ test.describe('on a computer', () => {
       await expect(alpha).toHaveCount(0);
       await expect(beta).toBeVisible();
       await expect(page.locator('[data-test="models-category"]')).toContainText('Category: No category');
-      // Save search makes a smart collection from these filters, on today's page.
-      await expect(page.locator('[data-test="models-save-search"]')).toHaveAttribute('href', /category=uncategorized.*do=save/);
+      // Save search makes a smart collection from these filters, on the new Collections page.
+      await expect(page.locator('[data-test="models-save-search"]')).toHaveAttribute('href', /^#\/collections\?save=1.*category=uncategorized/);
       await page.locator('[data-test="models-printed"]').click();
       await page.locator('[data-test="models-printed-list"] .v-list-item').filter({ hasText: /^Printed$/ }).click();
       await expect(page.locator('[data-test="models-empty"]')).toBeVisible();

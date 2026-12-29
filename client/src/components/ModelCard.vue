@@ -9,7 +9,7 @@
 -->
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { mdiCubeOutline, mdiPrinter3dNozzle, mdiFileMultipleOutline, mdiDotsVertical, mdiRotate3dVariant, mdiFolderPlusOutline, mdiDownload } from '@mdi/js';
+import { mdiCubeOutline, mdiPrinter3dNozzle, mdiFileMultipleOutline, mdiDotsVertical, mdiRotate3dVariant, mdiFolderPlusOutline, mdiDownload, mdiFolderRemoveOutline } from '@mdi/js';
 import CategoryDot from './CategoryDot.vue';
 import { canEditModel } from '../session.js';
 
@@ -23,9 +23,11 @@ const props = defineProps({
   selecting: { type: Boolean, default: false },
   selected: { type: Boolean, default: false },
   canCollect: { type: Boolean, default: false },
-  loggedIn: { type: Boolean, default: false }
+  loggedIn: { type: Boolean, default: false },
+  // On a collection's page: Remove from this collection (the model stays in the library).
+  removable: { type: Boolean, default: false }
 });
-const emit = defineEmits(['toggle', 'preview', 'collections', 'filter']);
+const emit = defineEmits(['toggle', 'preview', 'collections', 'filter', 'remove']);
 
 // A picture served by LayerLoft itself, or one drawn here from the model's 3D file
 // (as today's cards do), or none.
@@ -109,6 +111,7 @@ function onClick(e) {
             <v-list-item :prepend-icon="mdiRotate3dVariant" title="Quick 3D preview" data-test="card-preview" @click="emit('preview')" />
             <v-list-item v-if="props.canCollect" :prepend-icon="mdiFolderPlusOutline" title="Add to collection" data-test="card-collections" @click="emit('collections')" />
             <v-list-item v-if="props.loggedIn" :prepend-icon="mdiDownload" title="Download all files (.zip)" :href="`/api/models/${Number(props.model.id)}/download`" data-test="card-download" />
+            <v-list-item v-if="props.removable" :prepend-icon="mdiFolderRemoveOutline" title="Remove from this collection" data-test="card-remove" @click="emit('remove')" />
           </v-list>
         </v-menu>
       </div>

@@ -70,7 +70,7 @@ test.describe('on a computer, like the mockup', () => {
     const accountBox = await account.boundingBox();
     const models = await menu.getByRole('link', { name: 'Models' }).boundingBox();
     expect(accountBox.y).toBeGreaterThan(models.y + 200);
-    await expect(menu.locator('[data-test="nav-new-collection"]')).toHaveAttribute('href', '/#/collections?new=1');
+    await expect(menu.locator('[data-test="nav-new-collection"]')).toHaveAttribute('href', '#/collections?new=1');
     await expect(menu.locator('[data-test="nav-foot"]')).toContainText('LayerLoft test');
     await expect(menu.getByRole('link', { name: "Today's LayerLoft" })).toHaveAttribute('href', '/');
 
