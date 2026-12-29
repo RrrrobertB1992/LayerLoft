@@ -5,18 +5,21 @@
 const { test, expect, expectNoBrowserErrors, api } = require('./support/test');
 const { PHONE, expectFitsScreen } = require('./support/phone');
 
-async function makeModels(page) {
+// Each test has its own models (tests run side by side), named with its own word.
+async function makeModels(page, word) {
   await page.goto('/#/dashboard');
-  const alpha = (await api(page, 'POST', '/api/models', { name: 'E2E Coll Alpha', description: 'first' })).body;
-  const beta = (await api(page, 'POST', '/api/models', { name: 'E2E Coll Beta', description: 'second' })).body;
-  return { alpha, beta };
+  const make = async name => {
+    const res = await api(page, 'POST', '/api/models', { name, description: 'for a collections test' });
+    expect(res.body && res.body.id, `${name} not made: ${JSON.stringify(res.body)}`).toBeTruthy();
+    return res.body;
+  };
+  return { alpha: await make(`E2E ${word} Alpha`), beta: await make(`E2E ${word} Beta`) };
 }
 
 async function cleanUp(page, made, names) {
   const list = (await api(page, 'GET', '/api/projects')).body || [];
   for (const p of list) if (names.includes(p.name)) await api(page, 'DELETE', `/api/projects/${p.id}`);
-  await api(page, 'DELETE', `/api/models/${made.alpha.id}`);
-  await api(page, 'DELETE', `/api/models/${made.beta.id}`);
+  for (const m of [made.alpha, made.beta]) if (m && m.id) await api(page, 'DELETE', `/api/models/${m.id}`);
 }
 
 const pick = async (page, select, item) => {
@@ -28,7 +31,7 @@ test.describe('on a computer', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test('a new collection gets models added, searched, taken out, renamed and deleted', async ({ page }) => {
-    const made = await makeModels(page);
+    const made = await makeModels(page, 'Handpick');
     try {
       await page.goto('/next/#/collections');
       await page.locator('[data-test="collections-new"]').click();
@@ -43,7 +46,7 @@ test.describe('on a computer', () => {
 
       // Add models ticks the ones that go in.
       await page.locator('[data-test="collection-add"]').click();
-      await page.locator('[data-test="pick-search"] input').fill('E2E Coll');
+      await page.locator('[data-test="pick-search"] input').fill('E2E Handpick');
       await page.locator('[data-test="pick-all"]').click();
       await page.locator('[data-test="pick-save"]').click();
       const grid = page.locator('[data-test="collection-grid"]');
@@ -53,7 +56,7 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="collection-download"]')).toHaveAttribute('href', `/api/projects/${id}/download`);
 
       // The search finds models in the collection.
-      await page.locator('[data-test="collection-search"] input').fill('Alpha');
+      await page.locator('[data-test="collection-search"] input').fill('Handpick Alpha');
       await expect(grid.locator(`[data-test="model-card-${made.beta.id}"]`)).toHaveCount(0);
       await page.locator('[data-test="collection-search"] input').fill('');
 
@@ -92,7 +95,7 @@ test.describe('on a computer', () => {
   });
 
   test('a smart collection fills itself from its rules; the list finds, picks and makes collections private', async ({ page }) => {
-    const made = await makeModels(page);
+    const made = await makeModels(page, 'Smartrule');
     try {
       await page.goto('/next/#/collections');
       await page.locator('[data-test="collections-new"]').click();
@@ -100,7 +103,7 @@ test.describe('on a computer', () => {
       await page.locator('[data-test="collection-kind-smart"] input').check();
       const rule = page.locator('[data-test="smart-rule-0"]');
       await pick(page, rule.locator('[data-test="smart-field"]'), 'Search text');
-      await rule.locator('[data-test="smart-value"] input').fill('E2E Coll');
+      await rule.locator('[data-test="smart-value"] input').fill('E2E Smartrule');
       await expect(page.locator('[data-test="smart-count"]')).toHaveText('2 models match');
       // Add rule and its remove button.
       await page.locator('[data-test="smart-add"]').click();
@@ -110,7 +113,7 @@ test.describe('on a computer', () => {
       await page.locator('[data-test="collection-save"]').click();
       await expect(page).toHaveURL(/#\/collections\/\d+$/);
       const id = Number(page.url().match(/collections\/(\d+)$/)[1]);
-      await expect(page.locator('[data-test="collection-rules"]')).toHaveText(/All of: Search text finds the model E2E Coll/);
+      await expect(page.locator('[data-test="collection-rules"]')).toHaveText(/All of: Search text finds the model E2E Smartrule/);
       await expect(page.locator('[data-test="collection-add"]')).toHaveCount(0);
       await expect(page.locator(`[data-test="collection-grid"] [data-test="model-card-${made.alpha.id}"]`)).toBeVisible();
       await expect(page.locator('[data-test="collection-select"]')).toHaveCount(0);
@@ -158,7 +161,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
 
   test('Collections and a collection\'s page fit the screen', async ({ page }) => {
-    const made = await makeModels(page);
+    const made = await makeModels(page, 'Phonecoll');
     try {
       const made1 = (await api(page, 'POST', '/api/projects', { name: 'E2E Phone Collection', description: 'For the phone', visibility: 'public' })).body;
       await api(page, 'POST', `/api/projects/${made1.id}/models/bulk`, { model_ids: [made.alpha.id, made.beta.id] });
