@@ -3676,6 +3676,20 @@ async function runHashLibraryTests() {
       assert(file.thumbnailUrl === folder.thumbnails[0], `File card picture ${file.thumbnailUrl} should be the store's ${folder.thumbnails[0]}`);
       const pic = await fetch(base + file.thumbnailUrl, { headers: { Cookie: session.cookie } });
       assert(pic.status === 200, `The file card's picture is not served: ${pic.status}`);
+      // A picture taken from the 3MF whose file is gone is made again from the 3MF under
+      // the same name, so the card shows it straight away and nothing asks for a missing file (#247).
+      const picAbs = path.join(storeDir, decodeURIComponent(file.thumbnailUrl.replace('/store-files/', '')));
+      fs.unlinkSync(picAbs);
+      const catAgain = await browse(folder.path.slice(0, folder.path.lastIndexOf('/')));
+      const folderAgain = catAgain.data.folders.find(f => f.model_id === modelId);
+      assert(folderAgain && folderAgain.thumbnails[0] === folder.thumbnails[0], `The model folder's picture should be made again: ${JSON.stringify(folderAgain && folderAgain.thumbnails)}`);
+      assert(fs.existsSync(picAbs), 'The missing picture was not made again');
+      fs.unlinkSync(picAbs);
+      const again = await browse(folder.path);
+      const fileAgain = again.data.files.find(f => f.name === 'folder-picture.3mf');
+      assert(fileAgain && fileAgain.thumbnailUrl === file.thumbnailUrl && fs.existsSync(picAbs), `The file card's missing picture should be made again: ${fileAgain && fileAgain.thumbnailUrl}`);
+      const picAgain = await fetch(base + fileAgain.thumbnailUrl, { headers: { Cookie: session.cookie } });
+      assert(picAgain.status === 200, `The picture made again is not served: ${picAgain.status}`);
       await api(`/api/models/${modelId}?deleteDisk=true`, { method: 'DELETE' });
     });
 

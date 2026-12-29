@@ -10,8 +10,8 @@
 const path = require('path');
 const fs = require('fs');
 
-const { get, all, run } = require('../database');
-const { getThumbUrl, getFileUrl, deleteModelInternal } = require('./modelHelpers');
+const { get, all, run, UPLOADS_DIR } = require('../database');
+const { getFileUrl, deleteModelInternal } = require('./modelHelpers');
 const store = require('./store');
 const { viewableModelCondition } = require('./modelFilters');
 
@@ -91,15 +91,73 @@ function categoryArgs(category) {
   return category.none ? [] : [category.id];
 }
 
+/**
+ * The address of a picture LayerLoft made, only when its file is there: in one of the
+ * folders given (the model's own folder first), or in data/uploads. A picture whose file
+ * is gone gets no address, so the Folders view draws the 3D file instead of asking for
+ * a picture that isn't there.
+ */
+function thumbIfThere(thumbnail, bases) {
+  if (!thumbnail || typeof thumbnail !== 'string') return null;
+  if (/^https?:\/\//.test(thumbnail)) return thumbnail;
+  for (const base of bases) {
+    if (!base) continue;
+    let dir = base;
+    try { if (fs.statSync(dir).isFile()) dir = path.dirname(dir); } catch (e) { continue; }
+    const abs = path.resolve(dir, thumbnail);
+    if (!abs.startsWith(path.resolve(dir) + path.sep)) continue;
+    if (fs.existsSync(abs)) return getFileUrl({ filename: thumbnail, library_path: abs });
+  }
+  if (thumbnail === path.basename(thumbnail) || /^thumbs\/[^/\\]+$/.test(thumbnail)) {
+    if (fs.existsSync(path.join(UPLOADS_DIR, thumbnail))) return `/uploads/${thumbnail}`;
+  }
+  return null;
+}
+
+/**
+ * A picture LayerLoft took from a 3MF, G-code or F3D file into the model's thumbs/
+ * folder, made again when its file is gone, from the same file and under the same
+ * name, so the record is right again and the next visit shows it straight away.
+ * Only LayerLoft's own thumbs/ folder is written; the model's files are only read.
+ */
+function remakeThumb(thumbnail, sourceAbs) {
+  if (!thumbnail || !sourceAbs || !/^thumbs\/thumb_(3mf|gcode|f3d)_[A-Za-z0-9_-]+\.png$/.test(thumbnail)) return false;
+  const hashDir = store.hashDirOf(sourceAbs);
+  if (!hashDir || !fs.existsSync(sourceAbs)) return false;
+  const dest = path.join(hashDir, thumbnail);
+  if (fs.existsSync(dest)) return true;
+  const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'layerloft-thumb-'));
+  try {
+    const made = store.extractThumbnail(sourceAbs, tmp);
+      if (!made) return false;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(tmp, path.basename(made)), dest);
+    return true;
+  } catch (e) {
+      return false;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function modelThumb(m) {
-  return m.thumbnail ? getThumbUrl(m.thumbnail, m.library_path) : null;
+  const url = thumbIfThere(m.thumbnail, [m.library_path]);
+  if (url || !m.thumbnail || !m.id) return url;
+  const from = get("SELECT library_path FROM files WHERE model_id = ? AND thumbnail = ? AND COALESCE(is_archive_entry,0) = 0 AND library_path IS NOT NULL AND library_path NOT LIKE '%::%' LIMIT 1", [m.id, m.thumbnail]);
+  return from && remakeThumb(m.thumbnail, from.library_path) ? thumbIfThere(m.thumbnail, [m.library_path, store.hashDirOf(from.library_path)]) : null;
+}
+
+function fileThumb(f, modelBase) {
+  const url = thumbIfThere(f.thumbnail, [thumbBase(f), modelBase]);
+  if (url || !f.thumbnail || f.is_archive_entry || String(f.library_path || '').includes('::')) return url;
+  return remakeThumb(f.thumbnail, f.library_path) ? thumbIfThere(f.thumbnail, [thumbBase(f), modelBase]) : null;
 }
 
 function categoryFolder(category, count, user) {
   const seg = category.none ? NONE : segment(category.name);
   const vis = viewable(user);
   const thumbs = all(
-    `SELECT m.thumbnail, m.library_path FROM models m WHERE m.content_hash IS NOT NULL AND m.${categoryWhere(category)} AND m.thumbnail IS NOT NULL${vis.sql} ORDER BY m.updated_at DESC LIMIT 4`,
+    `SELECT m.id, m.thumbnail, m.library_path FROM models m WHERE m.content_hash IS NOT NULL AND m.${categoryWhere(category)} AND m.thumbnail IS NOT NULL${vis.sql} ORDER BY m.updated_at DESC LIMIT 4`,
     [...categoryArgs(category), ...vis.params]
   ).map(modelThumb).filter(Boolean);
   const totals = get(
@@ -150,7 +208,7 @@ function thumbBase(f) {
   return store.hashDirOf(f.library_path) || path.dirname(f.library_path);
 }
 
-function fileEntry(f, folderPath) {
+function fileEntry(f, folderPath, modelBase = null) {
   let metadata = null;
   if (f.metadata) { try { metadata = JSON.parse(f.metadata); } catch (e) { /* ignore */ } }
   const ext = path.extname(f.original_name || f.filename).toLowerCase().replace('.', '');
@@ -162,7 +220,7 @@ function fileEntry(f, folderPath) {
     type: f.file_type === 'other' && ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext) ? 'image' : f.file_type,
     ext,
     url: getFileUrl(f),
-    thumbnailUrl: f.thumbnail ? getThumbUrl(f.thumbnail, thumbBase(f)) : null,
+    thumbnailUrl: fileThumb(f, modelBase),
     metadata,
     folderPath,
     model_id: f.model_id,
@@ -229,7 +287,7 @@ function list(p, user) {
     currentPath = `${ROOT}/${categorySegment(target.category.none ? null : target.category)}/${modelSegment(target.model)}`;
     parentPath = currentPath.slice(0, currentPath.lastIndexOf('/'));
     const rows = all('SELECT * FROM files WHERE model_id = ? AND (is_archive_entry IS NULL OR is_archive_entry = 0) ORDER BY original_name', [target.model.id]);
-    files = rows.map(f => fileEntry(f, currentPath));
+    files = rows.map(f => fileEntry(f, currentPath, target.model.library_path));
   } else {
     throw new BrowseError(400, 'That is a file, not a folder');
   }
