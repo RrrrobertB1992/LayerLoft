@@ -22,14 +22,11 @@ async function cleanUp(page, made, names) {
   for (const m of [made.alpha, made.beta]) if (m && m.id) await api(page, 'DELETE', `/api/models/${m.id}`);
 }
 
-// A menu draws only the choices it shows, so it is scrolled down to reach later ones.
-const pick = async (page, select, item) => {
-  await select.click();
-  const menu = page.locator('.v-overlay--active .v-list').last();
-  await expect(menu).toBeVisible();
-  const choice = page.locator('.v-overlay--active .v-list-item').filter({ hasText: item }).first();
-  for (let i = 0; i < 10 && !(await choice.count()); i++) await menu.evaluate(el => { el.scrollTop += 200; });
-  await choice.click({ timeout: 10000 });
+// A field is picked by typing its name in the box, which leaves only that choice.
+const pick = async (page, box, item) => {
+  await box.locator('input').click();
+  await box.locator('input').fill(item);
+  await page.locator('.v-overlay--active .v-list-item').filter({ hasText: item }).first().click();
 };
 
 test.describe('on a computer', () => {

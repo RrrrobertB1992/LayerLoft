@@ -82,7 +82,7 @@ const empty = computed(() => !props.draft.rules.length);
     </div>
     <p v-if="empty" class="rules__empty">No rules yet. Add one to choose which models go in.</p>
     <div v-for="(r, i) in props.draft.rules" :key="i" class="rules__row" :data-test="`smart-rule-${i}`">
-      <v-select :model-value="r.field" :items="fieldItems" hide-details density="compact" :aria-label="`Field of rule ${i + 1}`" class="rules__field" data-test="smart-field" @update:model-value="v => setField(i, v)" />
+      <v-autocomplete :model-value="r.field" :items="fieldItems" auto-select-first hide-details density="compact" :aria-label="`Field of rule ${i + 1}`" class="rules__field" data-test="smart-field" @update:model-value="v => v && setField(i, v)" />
       <v-text-field v-if="fieldOf(r.field).key" v-model="r.key" placeholder="Field name" maxlength="200" hide-details density="compact" :aria-label="`Custom field name of rule ${i + 1}`" class="rules__key" data-test="smart-key" />
       <v-select :model-value="r.op" :items="opItems(r)" hide-details density="compact" :aria-label="`Operator of rule ${i + 1}`" class="rules__op" data-test="smart-op" @update:model-value="v => setOp(i, v)" />
       <template v-if="kindOf(r) !== 'none'">
