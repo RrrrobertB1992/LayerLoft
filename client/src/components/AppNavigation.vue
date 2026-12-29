@@ -132,7 +132,7 @@ const safeLink = url => (typeof url === 'string' && /^https:\/\/github\.com\//.t
       <v-list v-if="session.user" nav density="compact" class="app-nav__list" data-test="nav-collections">
         <div class="app-nav__subhead">
           <v-list-subheader>COLLECTIONS</v-list-subheader>
-          <v-btn icon variant="text" size="x-small" href="/#/collections?new=1" aria-label="New collection" title="New collection" data-test="nav-new-collection"><v-icon :icon="mdiPlus" /></v-btn>
+          <v-btn icon variant="text" size="x-small" :to="{ path: '/collections', query: { new: '1' } }" aria-label="New collection" title="New collection" data-test="nav-new-collection"><v-icon :icon="mdiPlus" /></v-btn>
         </div>
         <v-list-item v-for="c in collections" :key="c.id" :to="`/collections/${c.id}`" :active="route.path === `/collections/${c.id}`" color="primary" :title="c.name" rounded="xl">
           <template #append>

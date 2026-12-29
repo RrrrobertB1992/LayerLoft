@@ -68,7 +68,7 @@ async function save() {
     </template>
     <div v-else class="collections__none">
       <p>You have no collections to add it to yet.</p>
-      <v-btn v-if="!error" variant="tonal" href="/#/collections">Make a collection on today's page</v-btn>
+      <v-btn v-if="!error" variant="tonal" :to="{ path: '/collections', query: { new: '1' } }" @click="emit('update:modelValue', false)">Make a collection</v-btn>
     </div>
     <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
     <template v-if="list.length" #actions>
