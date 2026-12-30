@@ -36,7 +36,11 @@ const router = createRouter({
         { path: 'look', name: 'settings-look', component: () => import('./pages/settings/LookSettings.vue'), meta: { title: 'Look' } },
         { path: 'printers', name: 'settings-printers', component: () => import('./pages/settings/PrinterSettings.vue'), meta: { title: 'My printers' } },
         { path: 'ai', name: 'settings-ai', component: () => import('./pages/settings/AiSettings.vue'), meta: { title: 'My AI providers' } },
-        { path: 'model-sites', name: 'settings-model-sites', component: () => import('./pages/settings/ModelSiteSettings.vue'), meta: { title: 'My model site token' } }
+        { path: 'model-sites', name: 'settings-model-sites', component: () => import('./pages/settings/ModelSiteSettings.vue'), meta: { title: 'My model site token' } },
+        // The site's settings, as today's Settings tabs.
+        { path: 'categories', name: 'settings-categories', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'categories' }, meta: { title: 'Categories' } },
+        { path: 'tags', name: 'settings-tags', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'tags' }, meta: { title: 'Tags' } },
+        { path: 'materials', name: 'settings-materials', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'materials' }, meta: { title: 'Materials' } }
       ]
     },
     { path: '/:rest(.*)*', name: 'not-found', component: () => import('./pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }
