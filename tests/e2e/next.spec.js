@@ -10,11 +10,11 @@ async function openNext(page, hash = '#/') {
 
 test('the new front end opens at /next/ with its first page', async ({ page }) => {
   await openNext(page);
-  await expect(page.getByRole('heading', { name: 'The new LayerLoft' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/#\/dashboard$/);
   await expect(page).toHaveTitle('Dashboard · LayerLoft');
   // The link back to today's LayerLoft.
-  await expect(page.getByRole('link', { name: "Open today's LayerLoft" })).toHaveAttribute('href', '/');
+  await expect(page.getByRole('link', { name: "Today's LayerLoft" })).toHaveAttribute('href', '/');
   expectNoBrowserErrors(page);
 });
 
@@ -22,7 +22,7 @@ test('an address with no page shows "Page not found" in the frame', async ({ pag
   await openNext(page, '#/no-such-page');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to the start' }).click();
-  await expect(page.getByRole('heading', { name: 'The new LayerLoft' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
   expectNoBrowserErrors(page);
 });
 
@@ -38,7 +38,7 @@ test("a page whose file can't load shows an error box, and the frame keeps worki
   await expect(page.locator('[data-test="app-drawer"]')).toContainText('LayerLoft');
   await page.unroute(/\/next\/assets\/NotFoundPage-[^/]+\.js$/);
   await page.evaluate(() => { location.hash = '#/'; });
-  await expect(page.getByRole('heading', { name: 'The new LayerLoft' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
   await expect(box).toHaveCount(0);
 });
 
@@ -63,9 +63,9 @@ test('themes are data: switching to Light and to a theme made on the spot', asyn
   }));
   await expect(app).toHaveClass(/v-theme--myOwnTheme/);
   await expect.poll(() => app.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(32, 32, 64)');
-  const button = page.getByRole('link', { name: "Open today's LayerLoft" });
+  const button = page.locator('[data-test="dashboard-all-models"]');
   await expect(button).toHaveClass(/rounded-pill/);
   await expect(button).toHaveClass(/v-btn--density-compact/);
-  await expect.poll(() => page.locator('.home__text').evaluate(el => getComputedStyle(el).fontFamily)).toContain('Georgia');
+  await expect.poll(() => page.locator('.dash__sub').evaluate(el => getComputedStyle(el).fontFamily)).toContain('Georgia');
   expectNoBrowserErrors(page);
 });
