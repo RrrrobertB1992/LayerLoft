@@ -35,7 +35,7 @@ const server = computed(() => [
     { title: 'Tags', to: '/settings/tags', show: true },
     { title: 'Materials', to: '/settings/materials', show: true }
   ] },
-  { title: 'Appearance', parts: [{ tab: 'ui', title: 'User interface', show: can('manageSettings') }] },
+  { title: 'Appearance', parts: [{ title: 'User interface', to: '/settings/user-interface', show: can('manageSettings') }] },
   { title: 'Connections', parts: [
     { tab: 'printers', title: '3D printers', show: can('manageSettings') },
     { tab: 'ai', title: 'AI', show: can('manageSettings') },
