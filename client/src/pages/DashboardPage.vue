@@ -126,8 +126,15 @@ const barValue = m => Math.round(((Number(m.count) || 0) / most.value) * 100);
 }
 .dash__tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  /* The four totals share the whole width, as on today's Dashboard; two to a row
+     when there isn't room for four. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--ll-space-3);
+}
+@media (max-width: 1099px) {
+  .dash__tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .tile {
   display: flex;

@@ -29,6 +29,14 @@ test.describe('on a computer', () => {
       await expect(page.locator('[data-test="dashboard-stat-success"]')).toHaveText(/\d+%\s*Prints that worked \(\d+ prints? of [1-9]\d*\)/);
       await expect(page.locator('[data-test="dashboard-stat-files"]')).toHaveText(/\d+\s*Files \(/);
 
+      // Joey: the four totals fill the whole width, in one row, as on today's Dashboard.
+      const row = await page.locator('[data-test="dashboard-stats"]').boundingBox();
+      const boxes = [];
+      for (const key of ['models', 'printed', 'success', 'files']) boxes.push(await page.locator(`[data-test="dashboard-stat-${key}"]`).boundingBox());
+      for (const b of boxes) expect(Math.round(b.y)).toBe(Math.round(boxes[0].y));
+      expect(Math.abs(boxes[0].x - row.x)).toBeLessThan(2);
+      expect(Math.abs(boxes[3].x + boxes[3].width - (row.x + row.width))).toBeLessThan(2);
+
       // The newest models and the latest prints open the model's page.
       const recent = page.locator('[data-test="dashboard-recent-models"]');
       await expect(recent.locator(`[data-test="dashboard-model-${model.id}"]`)).toContainText('E2E Dashboard Model');
@@ -59,6 +67,10 @@ test.describe('on a phone', () => {
       const b = page.locator('[data-test="dashboard-stat-printed"]');
       await expect(page.locator(`[data-test="dashboard-model-${model.id}"]`)).toBeVisible();
       expect(Math.round((await a.boundingBox()).y)).toBe(Math.round((await b.boundingBox()).y));
+      // The two in a row fill the width between them.
+      const row = await page.locator('[data-test="dashboard-stats"]').boundingBox();
+      const right = await b.boundingBox();
+      expect(Math.abs(right.x + right.width - (row.x + row.width))).toBeLessThan(2);
       await expectFitsScreen(page, 'Dashboard');
       expectNoBrowserErrors(page);
     } finally {
