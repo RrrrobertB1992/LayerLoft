@@ -36,6 +36,13 @@ test.describe('on a computer', () => {
       for (const b of boxes) expect(Math.round(b.y)).toBe(Math.round(boxes[0].y));
       expect(Math.abs(boxes[0].x - row.x)).toBeLessThan(2);
       expect(Math.abs(boxes[3].x + boxes[3].width - (row.x + row.width))).toBeLessThan(2);
+      // and the row reaches near the window's right edge, past the old 1600 px cap.
+      await page.setViewportSize({ width: 2400, height: 900 });
+      await expect.poll(async () => {
+        const r = await page.locator('[data-test="dashboard-stats"]').boundingBox();
+        return Math.round(2400 - (r.x + r.width));
+      }).toBeLessThan(80);
+      await page.setViewportSize({ width: 1440, height: 900 });
 
       // The newest models and the latest prints open the model's page.
       const recent = page.locator('[data-test="dashboard-recent-models"]');

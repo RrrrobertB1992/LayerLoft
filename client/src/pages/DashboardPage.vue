@@ -103,8 +103,7 @@ const barValue = m => Math.round(((Number(m.count) || 0) / most.value) * 100);
 
 <style scoped>
 .dash {
-  max-width: var(--ll-page-max-width);
-  margin: 0 auto;
+  /* No width cap: the Dashboard uses the whole screen, as today's does. */
   padding: var(--ll-space-5) var(--ll-space-6) var(--ll-space-7);
   display: flex;
   flex-direction: column;
