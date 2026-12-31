@@ -61,7 +61,7 @@ const remove = () => send({ remove_thingiverse_token: true }, 'Your Thingiverse 
     <v-alert v-if="loaded && !can('addOwnKeys')" type="info" variant="tonal">Your role can't save a token of its own. An admin can change that in Settings, Users &amp; Roles.</v-alert>
 
     <template v-if="loaded && can('addOwnKeys')">
-      <v-alert v-if="!enabled" type="info" variant="tonal" data-test="sites-off">Add from link is turned off for this site. An admin can turn it on in today's Settings, Model Sites. You can still save your token now.</v-alert>
+      <v-alert v-if="!enabled" type="info" variant="tonal" data-test="sites-off">Add from link is turned off for this site. An admin can turn it on in Settings, Model sites. You can still save your token now.</v-alert>
       <ol class="sites__steps">
         <li>Make a free app at <a href="https://www.thingiverse.com/apps/create" target="_blank" rel="noopener noreferrer">thingiverse.com/apps/create</a> (you accept Thingiverse's API terms there).</li>
         <li>Copy its <strong>App Token</strong>, not the Client ID or the Client Secret.</li>
