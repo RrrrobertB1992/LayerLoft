@@ -29,9 +29,11 @@ test.describe('on a computer', () => {
   test('New model: files with their pictures, every field, and the model page opens with them', async ({ page }) => {
     const name = 'E2E Next New Model';
     await page.goto('/next/#/settings');
+    await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
     const category = await api(page, 'POST', '/api/categories', { name: 'E2E Next New Category', color: '#10b981' });
     try {
       await page.goto('/next/#/models');
+      await expect(page).toHaveTitle('Models · LayerLoft');
       await page.locator('[data-test="models-new"]').click();
       const d = dialog(page, 'new-model');
       await expect(d).toBeVisible();
