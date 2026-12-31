@@ -11,7 +11,7 @@ const emit = defineEmits(['more']);
 
 <template>
   <v-bottom-navigation grow color="primary" aria-label="Pages" class="tab-bar">
-    <v-btn v-for="link in MAIN_LINKS" :key="link.to" :to="link.to" :active="linkActive(link, route)" class="tab-bar__tab" :data-test="`tab-${link.title}`">
+    <v-btn v-for="link in MAIN_LINKS.filter(l => l.tabBar !== false)" :key="link.to" :to="link.to" :active="linkActive(link, route)" class="tab-bar__tab" :data-test="`tab-${link.title}`">
       <v-icon :icon="link.icon" />
       <span>{{ link.title }}</span>
     </v-btn>
