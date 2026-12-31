@@ -20,8 +20,8 @@ test.describe('on a computer', () => {
     await page.goto('/next/#/settings');
     const parts = page.locator('[data-test="settings-parts"]');
     for (const name of ['Profile', 'Look', 'My printers', 'My AI providers', 'My model site token']) await expect(parts.getByText(name, { exact: true })).toBeVisible();
-    // The site's settings, still on today's Settings page, are listed under them.
-    await expect(page.locator('[data-test="settings-server"]').getByRole('link', { name: 'Users and roles' })).toHaveAttribute('href', '/#/settings?tab=users');
+    // The site's settings are listed under them, and open here too.
+    await expect(page.locator('[data-test="settings-server"]').getByRole('link', { name: 'Users and roles' })).toHaveAttribute('href', '#/settings/users');
     // A part opens beside the list, which stays.
     await parts.getByText('My printers', { exact: true }).click();
     await expect(page).toHaveURL(/#\/settings\/printers$/);
