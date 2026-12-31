@@ -122,7 +122,8 @@ app.use((req, res, next) => {
     req.path.startsWith('/api/auth/') ||
     req.path === '/api/system/public-config' ||
     req.path.startsWith('/api/shares/') ||
-    (req.query && req.query.share && (req.path.startsWith('/api/files/') || /^\/api\/models\/\d+\/download$/.test(req.path))) ||
+    // A share link's files (guardFiles checks that the link opens that file).
+    (req.query && req.query.share && (req.path.startsWith('/api/files/') || /^\/api\/models\/\d+\/download$/.test(req.path) || /^\/(store-files|uploads|library-files)\//.test(req.path))) ||
     req.path === '/api/system/updates' ||
     req.path === '/api/system/release-notes' ||
     req.path.startsWith('/js/') ||
