@@ -198,8 +198,11 @@ test.describe('on a computer', () => {
       await expect(guest).toHaveURL(/#\/login\?/);
       expect(hashQuery(guest)).toEqual({ next: '/models?sort=name', why: 'private' });
       await expect(guest.locator('[data-test="auth-card"]')).toContainText('This LayerLoft is private. Log in to see it.');
+      // The cursor starts in the user name box, and later typing stays where it is typed.
+      await expect(guest.locator('[data-test="login-username"] input')).toBeFocused();
       await guest.locator('[data-test="login-username"] input').fill(ADMIN.username);
       await guest.locator('[data-test="login-password"] input').fill(ADMIN.password);
+      await expect(guest.locator('[data-test="login-username"] input')).toHaveValue(ADMIN.username);
       await guest.locator('[data-test="login-submit"]').click();
       await expect(guest).toHaveURL(/#\/models\?sort=name$/);
       dropStatus(guest, 401);

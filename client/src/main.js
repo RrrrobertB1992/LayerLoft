@@ -19,3 +19,10 @@ const app = createApp(App).use(router).use(vuetify);
 // For the browser tests: switching themes, and reading which one is drawn.
 window.LayerLoftTheme = { apply: theme => applyTheme(vuetify, theme), builtIn: BUILT_IN_THEMES, current: () => vuetify.theme.global.name.value, primary: () => vuetify.theme.current.value.colors.primary };
 app.mount('#app');
+// The router listens to the address only once the first page has opened, which waits
+// for the login (router.js). An address changed in that time, as by a link opened
+// right away, is then opened too, instead of being left with the first page.
+router.isReady().then(() => {
+  const asked = router.resolve(window.location.hash.replace(/^#/, '') || '/');
+  if (asked.fullPath !== router.currentRoute.value.fullPath) router.replace(asked.fullPath);
+}).catch(() => {});

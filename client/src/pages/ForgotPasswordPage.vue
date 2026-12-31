@@ -3,6 +3,7 @@
 import { ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api.js';
+import { useFirstBox } from '../auth.js';
 import AuthCard from '../components/auth/AuthCard.vue';
 
 const route = useRoute();
@@ -10,6 +11,7 @@ const email = ref(String(route.query.email || ''));
 const busy = ref(false);
 const error = ref('');
 const sent = ref('');
+const firstBox = useFirstBox();
 
 async function submit() {
   error.value = '';
@@ -34,7 +36,7 @@ async function submit() {
     </template>
     <template v-else>
       <v-form class="forgot__form" data-test="forgot-form" @submit.prevent="submit">
-        <v-text-field v-model="email" type="email" label="Email address" autocomplete="email" autofocus data-test="forgot-email" />
+        <v-text-field ref="firstBox" v-model="email" type="email" label="Email address" autocomplete="email" data-test="forgot-email" />
         <v-alert v-if="error" type="error" variant="tonal" data-test="forgot-error">{{ error }}</v-alert>
         <v-btn type="submit" color="primary" variant="flat" size="large" block :loading="busy" data-test="forgot-submit">Send the link</v-btn>
       </v-form>
