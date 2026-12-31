@@ -8,6 +8,7 @@ const path = require('path');
 const { get, all } = require('../database');
 const { validatePathConfinement } = require('./security');
 const { viewableModelCondition } = require('../utils/modelFilters');
+const { getSettingBool } = require('../utils/modelHelpers');
 
 function canOpenModel(user, modelId) {
   const c = viewableModelCondition(user);
@@ -54,14 +55,19 @@ function guardFiles(kind, root) {
     let rel;
     try { rel = decodeURIComponent(req.path).replace(/^\/+/, ''); } catch (e) { return res.status(400).json({ error: 'Bad file address' }); }
     if (!rel || rel.includes('\0')) return res.status(404).json({ error: 'File not found' });
+    // No step up out of a folder: the file is checked by the folder it is really in.
+    if (rel.split(/[\\/]/).includes('..')) return res.status(404).json({ error: 'File not found' });
     const abs = validatePathConfinement(root, rel);
     if (!abs || abs === path.resolve(root)) return res.status(404).json({ error: 'File not found' });
     try {
       let ids;
       if (kind === 'uploads') ids = modelIdsForUpload(path.basename(abs));
-      else ids = modelIdsForFolderFile(abs, kind === 'store' ? rel.split('/')[1] : null);
+      else ids = modelIdsForFolderFile(abs, kind === 'store' ? path.relative(path.resolve(root), abs).split(path.sep)[1] : null);
       if (!ids.length) return res.status(404).json({ error: 'File not found' });
-      if (ids.some(id => canOpenModel(req.user, id)) || shareOpens(req.query.share, ids)) return next();
+      // On a private LayerLoft a guest gets in only with a share link of this file's model
+      // (a request with ?share= skips the login check in server/index.js).
+      const loginNeeded = !req.user && getSettingBool('require_login_to_view');
+      if ((!loginNeeded && ids.some(id => canOpenModel(req.user, id))) || shareOpens(req.query.share, ids)) return next();
       return res.status(403).json({ error: 'Access denied to private file' });
     } catch (e) {
       console.error('File access check failed:', e);

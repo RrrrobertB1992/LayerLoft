@@ -4648,11 +4648,23 @@ async function runSmartCollectionTests() {
       assert((await as('admin', '/api/settings/system', { method: 'POST', body: { require_login_to_view: 'true' } })).status === 200, 'Making LayerLoft private failed');
       try {
         assert((await open(null, `${secretUrl}?share=${share.data.slug}`)) === 200, 'A share link should open the shared model\'s file on a private LayerLoft');
-        assert((await open(null, `${secretUrl}?share=nosuchshare`)) !== 200, 'A wrong share link should not open the file on a private LayerLoft');
+        assert((await open(null, `${secretUrl}?share=nosuchshare`)) === 403, 'A wrong share link should not open the file on a private LayerLoft');
         assert((await open(null, secretUrl)) === 401, 'A guest without a share link should be asked to log in on a private LayerLoft');
+        // A made-up link doesn't open the file of a model anyone may see, and one model's
+        // link doesn't open another model's file.
+        assert((await open(null, `${sharedUrl}?share=nosuchshare`)) === 403, 'A wrong share link should not open a public model\'s file on a private LayerLoft');
+        assert((await open(null, `${sharedUrl}?share=${share.data.slug}`)) === 403, 'One model\'s share link should not open another model\'s file');
+        // Someone logged in still opens what they may see, even with a link that ran out.
+        assert((await open('bob', `${sharedUrl}?share=nosuchshare`)) === 200, 'A logged-in person should open a file they may see, whatever its share link');
+        assert((await open('bob', `${secretUrl}?share=nosuchshare`)) === 403, 'A logged-in person should not open a private file with a wrong share link');
       } finally {
         await as('admin', '/api/settings/system', { method: 'POST', body: { require_login_to_view: 'false' } });
       }
+      // A share link can't step from its model's folder into another model's folder.
+      const sharedShare = await as('alice', '/api/shares', { method: 'POST', body: { model_id: shared } });
+      const top = sharedUrl.split('/').slice(0, 4).join('/');
+      const climb = `${top}/..%2f..%2f${secretUrl.replace(/^\/store-files\//, '')}?share=${sharedShare.data.slug}`;
+      assert((await open(null, climb)) === 404, `A path that steps out of the shared model's folder should be 404: ${climb}`);
       // A file that belongs to no model is not served, and nothing outside the folders is.
       assert((await open('admin', '/store-files/zz/' + 'f'.repeat(64) + '/files/x.stl')) === 404, 'A path no model owns should be 404');
       assert((await open('admin', '/uploads/1700000000000-0123456789abcdef.stl')) === 404, 'An upload no model owns should be 404');
