@@ -130,9 +130,15 @@ test.describe('on a computer', () => {
       const key = await own.locator('[data-test="profile-api-key"]').innerText();
       expect(await byKey(key)).toBe(200);
 
+<<<<<<< HEAD
       // Log out: this browser is logged out, and Log in opens.
       await own.locator('[data-test="profile-logout"]').click();
       await expect(own).toHaveURL(/\/next\/#\/login\?why=signedout$/);
+=======
+      // Log out: this browser is logged out, and today's page opens.
+      await own.locator('[data-test="profile-logout"]').click();
+      await expect(own).toHaveURL(new RegExp(`^${BASE_URL}/(#.*)?$`));
+>>>>>>> origin/release/5.0
       expect((await api(own, 'GET', '/api/auth/me')).status).toBe(401);
 
       // Sign out everywhere ends the key too.
@@ -140,7 +146,11 @@ test.describe('on a computer', () => {
       await own.locator('[data-test="profile-signout-all"]').click();
       await expect(dialog(own)).toContainText('Every login and API key of this account stops working');
       await own.locator('[data-test="profile-signout-confirm"]').click();
+<<<<<<< HEAD
       await expect(own).toHaveURL(/\/next\/#\/login\?why=signedout$/);
+=======
+      await expect(own).toHaveURL(new RegExp(`^${BASE_URL}/(#.*)?$`));
+>>>>>>> origin/release/5.0
       expect((await api(own, 'GET', '/api/auth/me')).status).toBe(401);
       expect(await byKey(key)).toBe(401);
       dropStatus(own, 401);

@@ -6,13 +6,19 @@
 -->
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
+<<<<<<< HEAD
 import { useRouter } from 'vue-router';
+=======
+>>>>>>> origin/release/5.0
 import { mdiContentCopy, mdiKeyOutline, mdiLogout, mdiPaletteOutline } from '@mdi/js';
 import { api } from '../../api.js';
 import { notify } from '../../notice.js';
 import { loadSession, session, sessionReady } from '../../session.js';
 import { useUnsaved } from '../../unsaved.js';
+<<<<<<< HEAD
 import { logOut as logOutHere, PASSWORD_RULE, passwordOk } from '../../auth.js';
+=======
+>>>>>>> origin/release/5.0
 import SettingsSection from '../../components/SettingsSection.vue';
 import SaveBar from '../../components/settings/SaveBar.vue';
 import LeaveDialog from '../../components/settings/LeaveDialog.vue';
@@ -27,7 +33,10 @@ const SLICERS = [
   { id: 'bambustudio', title: 'Bambu Studio' }
 ];
 
+<<<<<<< HEAD
 const router = useRouter();
+=======
+>>>>>>> origin/release/5.0
 const loaded = ref(false);
 const saved = ref(null);
 const form = reactive({ username: '', email: '', password: '', current_password: '', preferred_slicer: '' });
@@ -52,13 +61,21 @@ function discard() {
   fill({ ...saved.value });
   saveError.value = '';
 }
+<<<<<<< HEAD
+=======
+const PASSWORD_RULE = 'At least 8 characters, with letters and numbers.';
+>>>>>>> origin/release/5.0
 async function save() {
   saveError.value = '';
   const username = form.username.trim();
   const email = form.email.trim();
   if (!username) return (saveError.value = 'Give your account a user name.');
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) return (saveError.value = 'Enter an email address, like name@example.com.');
+<<<<<<< HEAD
   if (form.password && !passwordOk(form.password)) {
+=======
+  if (form.password && (form.password.length < 8 || !/[a-zA-Z]/.test(form.password) || !/[0-9]/.test(form.password))) {
+>>>>>>> origin/release/5.0
     return (saveError.value = `The new password is too simple. ${PASSWORD_RULE}`);
   }
   const body = { username, email, preferred_slicer: form.preferred_slicer };
@@ -84,6 +101,7 @@ async function save() {
 // ── Sign out everywhere ──
 const signingOut = ref(false);
 const askSignOut = ref(false);
+<<<<<<< HEAD
 async function signOutEverywhere() {
   signingOut.value = true;
   try {
@@ -91,6 +109,21 @@ async function signOutEverywhere() {
     askSignOut.value = false;
     notify('Signed out everywhere');
     router.replace({ path: '/login', query: { why: 'signedout' } });
+=======
+function afterSignOut(text) {
+  localStorage.removeItem('pv_csrf_token');
+  localStorage.removeItem('pv_user');
+  notify(text);
+  // Logging in is still on today's page.
+  window.location.href = '/';
+}
+async function signOutEverywhere() {
+  signingOut.value = true;
+  try {
+    await api('/api/auth/logout-all', { method: 'POST' });
+    askSignOut.value = false;
+    afterSignOut('Signed out everywhere');
+>>>>>>> origin/release/5.0
   } catch (e) {
     notify(e.message || 'Could not sign out', 'error');
   } finally {
@@ -98,9 +131,16 @@ async function signOutEverywhere() {
   }
 }
 async function logOut() {
+<<<<<<< HEAD
   await logOutHere(false);
   notify('Logged out');
   router.replace({ path: '/login', query: { why: 'signedout' } });
+=======
+  try {
+    await api('/api/auth/logout', { method: 'POST' });
+  } catch (e) { /* signed out here either way */ }
+  afterSignOut('Logged out');
+>>>>>>> origin/release/5.0
 }
 
 // ── API key ──
@@ -136,10 +176,14 @@ async function copyKey() {
 <template>
   <SettingsSection title="Profile" text="Your account: its name, email and password, the slicer files open in, and keys for other tools.">
     <v-progress-linear v-if="!loaded" indeterminate color="primary" data-test="page-loading" />
+<<<<<<< HEAD
     <v-alert v-if="loaded && !session.user" type="info" variant="tonal" data-test="profile-guest">
       Log in to see your profile.
       <template #append><v-btn variant="text" :to="{ path: '/login', query: { next: '/settings/profile' } }" data-test="profile-login">Log in</v-btn></template>
     </v-alert>
+=======
+    <v-alert v-if="loaded && !session.user" type="info" variant="tonal" data-test="profile-guest">Log in to see your profile. <a href="/">Log in</a></v-alert>
+>>>>>>> origin/release/5.0
 
     <template v-if="loaded && session.user && saved">
       <v-card variant="flat" class="profile__card" data-test="profile-account">
