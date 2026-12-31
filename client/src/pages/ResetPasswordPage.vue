@@ -3,7 +3,7 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
-import { PASSWORD_RULE, passwordOk } from '../auth.js';
+import { PASSWORD_RULE, passwordOk, useFirstBox } from '../auth.js';
 import { notify } from '../notice.js';
 import AuthCard from '../components/auth/AuthCard.vue';
 
@@ -14,6 +14,7 @@ const password = ref('');
 const confirm = ref('');
 const busy = ref(false);
 const error = ref('');
+const firstBox = useFirstBox();
 
 async function submit() {
   error.value = '';
@@ -39,7 +40,7 @@ async function submit() {
       <v-btn variant="tonal" to="/forgot-password" data-test="reset-forgot">Send a reset email</v-btn>
     </template>
     <v-form v-else class="reset__form" data-test="reset-form" @submit.prevent="submit">
-      <v-text-field v-model="password" type="password" label="New password" autocomplete="new-password" :hint="PASSWORD_RULE" persistent-hint autofocus data-test="reset-password" />
+      <v-text-field ref="firstBox" v-model="password" type="password" label="New password" autocomplete="new-password" :hint="PASSWORD_RULE" persistent-hint data-test="reset-password" />
       <v-text-field v-model="confirm" type="password" label="The new password again" autocomplete="new-password" data-test="reset-confirm" />
       <v-alert v-if="error" type="error" variant="tonal" data-test="reset-error">{{ error }}</v-alert>
       <v-btn type="submit" color="primary" variant="flat" size="large" block :loading="busy" data-test="reset-submit">Change the password</v-btn>
