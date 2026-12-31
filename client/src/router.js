@@ -42,7 +42,12 @@ const router = createRouter({
         { path: 'categories', name: 'settings-categories', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'categories' }, meta: { title: 'Categories' } },
         { path: 'tags', name: 'settings-tags', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'tags' }, meta: { title: 'Tags' } },
         { path: 'materials', name: 'settings-materials', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'materials' }, meta: { title: 'Materials' } },
-        { path: 'user-interface', name: 'settings-ui', component: () => import('./pages/settings/UserInterfaceSettings.vue'), meta: { title: 'User interface' } }
+        { path: 'user-interface', name: 'settings-ui', component: () => import('./pages/settings/UserInterfaceSettings.vue'), meta: { title: 'User interface' } },
+        { path: 'site-printers', name: 'settings-site-printers', component: () => import('./pages/settings/SitePrinterSettings.vue'), meta: { title: '3D printers' } },
+        { path: 'site-ai', name: 'settings-site-ai', component: () => import('./pages/settings/SiteAiSettings.vue'), meta: { title: 'AI' } },
+        { path: 'site-model-sites', name: 'settings-site-model-sites', component: () => import('./pages/settings/SiteModelSiteSettings.vue'), meta: { title: 'Model sites' } },
+        { path: 'mcp', name: 'settings-mcp', component: () => import('./pages/settings/McpSettings.vue'), meta: { title: 'MCP server' } },
+        { path: 'email', name: 'settings-email', component: () => import('./pages/settings/SmtpSettings.vue'), meta: { title: 'Email (SMTP)' } }
       ]
     },
     { path: '/:rest(.*)*', name: 'not-found', component: () => import('./pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }
