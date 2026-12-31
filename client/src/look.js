@@ -28,7 +28,8 @@ export const START_PAGES = [
   { id: 'dashboard', label: 'Dashboard', path: '/dashboard' },
   { id: 'models', label: 'Models', path: '/models' },
   { id: 'browse', label: 'Models in folders', path: '/models?view=folder' },
-  { id: 'collections', label: 'Collections', path: '/collections' }
+  { id: 'collections', label: 'Collections', path: '/collections' },
+  { id: 'tags', label: 'Tags', path: '/tags' }
 ];
 
 /** The accent's color, from a name or a #rrggbb value; null for an unknown one. */

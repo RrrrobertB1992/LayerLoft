@@ -1,6 +1,7 @@
 <!--
   Each person's look (issue #67): theme, accent color, the page that opens first, the
-  Models view, the grid size and what the model cards show. A choice left on "As the
+  Models view, the grid size, what the model cards show, and which pages the menu and
+  the phone tab bar show, in what order (#226). A choice left on "As the
   site" follows the defaults the Owner sets for everyone. Saved at /api/me/look.
 -->
 <script setup>
@@ -10,6 +11,8 @@ import { session, sessionReady } from '../../session.js';
 import { THEME_CHOICES, ACCENT_CHOICES, START_PAGES, accentColor, applyLook } from '../../look.js';
 import SettingsSection from '../../components/SettingsSection.vue';
 import AccentSwatch from '../../components/AccentSwatch.vue';
+import MenuPicker from '../../components/settings/MenuPicker.vue';
+import { DEFAULT_MENU, DEFAULT_TABS, MAX_TABS, pagesOf } from '../../navigation.js';
 
 const SITE = '__site__';
 const loaded = ref(false);
@@ -20,7 +23,7 @@ const defaults = ref({});
 // What the form shows: a value, or SITE for "as the site".
 const form = reactive({});
 
-const KEYS = ['theme', 'accent', 'start_page', 'library_view', 'grid_size', 'card_format_badges', 'card_file_count', 'card_print_status'];
+const KEYS = ['theme', 'accent', 'start_page', 'library_view', 'grid_size', 'card_format_badges', 'card_file_count', 'card_print_status', 'menu', 'tabs'];
 
 function fill(answer) {
   defaults.value = answer.defaults || {};
@@ -65,6 +68,14 @@ const CARD_PARTS = [
   { key: 'card_print_status', label: 'Whether a model was printed' }
 ];
 const cardValue = key => (form[key] === SITE ? defaults.value[key] !== false : form[key]);
+
+// The menu's pages and the tab bar's: the site's, or your own pick, starting from the site's.
+const MENUS = [
+  { key: 'menu', title: 'The menu', text: 'The pages in the menu on a computer and the icons on a tablet, in this order.', fallback: DEFAULT_MENU, max: undefined },
+  { key: 'tabs', title: 'The phone tab bar', text: 'The pages along the bottom on a phone, in this order. Everything else is under More.', fallback: DEFAULT_TABS, max: MAX_TABS }
+];
+const siteMenuText = m => pagesOf(defaults.value[m.key], session.config, m.fallback).map(p => p.title).join(', ');
+function useSiteMenu(m, on) { form[m.key] = on ? SITE : (defaults.value[m.key] || m.fallback); }
 const cardIsSite = key => form[key] === SITE;
 
 /** The look as it would be, to show it while choosing. */
@@ -129,6 +140,13 @@ const siteAccent = computed(() => accentColor(defaults.value.accent) || ACCENT_C
         </div>
       </fieldset>
 
+      <fieldset v-for="m in MENUS" :key="m.key" class="look__group" :data-test="`look-${m.key}`">
+        <legend class="look__legend">{{ m.title }}</legend>
+        <p class="look__text">{{ m.text }}</p>
+        <v-switch :model-value="form[m.key] === SITE" :label="`As the site (${siteMenuText(m)})`" color="primary" hide-details inset :data-test="`look-${m.key}-site`" @update:model-value="v => useSiteMenu(m, v)" />
+        <MenuPicker v-if="form[m.key] !== SITE" v-model="form[m.key]" :label="m.title" :max="m.max" :config="session.config" :test="`look-${m.key}-pick`" />
+      </fieldset>
+
       <v-alert v-if="message" type="success" variant="tonal" data-test="look-saved">{{ message }}</v-alert>
       <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
       <v-btn type="submit" color="primary" :loading="saving" class="look__save" data-test="look-save">Save</v-btn>
@@ -171,6 +189,11 @@ const siteAccent = computed(() => accentColor(defaults.value.accent) || ACCENT_C
 }
 .look__dot--site {
   background: v-bind(siteAccent);
+}
+.look__text {
+  margin: 0 0 var(--ll-space-1);
+  font-size: var(--ll-text-sm);
+  color: rgb(var(--v-theme-on-surface-variant));
 }
 .look__card-part {
   display: flex;

@@ -20,7 +20,7 @@ import { applyLook } from '../look.js';
 import { notify } from '../notice.js';
 import { renderMarkdown } from '../markdown.js';
 import { printers } from '../printers.js';
-import { MAIN_LINKS, SETTINGS_LINK as settingsLink, linkActive } from '../navigation.js';
+import { pagesOf, SETTINGS_LINK as settingsLink, linkActive } from '../navigation.js';
 import CategoryDot from './CategoryDot.vue';
 
 const props = defineProps({
@@ -37,6 +37,10 @@ const categories = computed(() => session.categories);
 // when no category is picked (or on a model's page).
 const pickedCategory = computed(() => (route.path === '/models' && route.query.category ? String(route.query.category) : null));
 
+// The pages each person picked for the menu, in their order (Look, #226).
+const links = computed(() => pagesOf(session.look.menu, session.config));
+// The collections are listed when Collections is one of the menu's pages.
+const showCollections = computed(() => links.value.some(l => l.id === 'collections'));
 const collections = computed(() => session.collections.slice(0, 8));
 const userName = computed(() => (session.user ? session.user.username : 'Guest'));
 const userRole = computed(() => (session.user ? (session.user.roleName || session.user.role) : 'Not logged in'));
@@ -113,7 +117,7 @@ const safeLink = url => (typeof url === 'string' && /^https:\/\/github\.com\//.t
     </div>
 
     <v-list nav density="comfortable" class="app-nav__list">
-      <v-list-item v-for="link in MAIN_LINKS" :key="link.to" :to="link.to" :active="linkActive(link, route)" :prepend-icon="link.icon" :title="link.title" :aria-label="props.rail ? link.title : undefined" color="primary" rounded="xl" :data-test="`nav-link-${link.title}`" />
+      <v-list-item v-for="link in links" :key="link.to" :to="link.to" :active="linkActive(link, route)" :prepend-icon="link.icon" :title="link.title" :aria-label="props.rail ? link.title : undefined" color="primary" rounded="xl" :data-test="`nav-link-${link.title}`" />
     </v-list>
 
     <template v-if="!props.rail">
@@ -129,7 +133,7 @@ const safeLink = url => (typeof url === 'string' && /^https:\/\/github\.com\//.t
         </v-list-item>
       </v-list>
 
-      <v-list v-if="session.user" nav density="compact" class="app-nav__list" data-test="nav-collections">
+      <v-list v-if="session.user && showCollections" nav density="compact" class="app-nav__list" data-test="nav-collections">
         <div class="app-nav__subhead">
           <v-list-subheader>COLLECTIONS</v-list-subheader>
           <v-btn icon variant="text" size="x-small" :to="{ path: '/collections', query: { new: '1' } }" aria-label="New collection" title="New collection" data-test="nav-new-collection"><v-icon :icon="mdiPlus" /></v-btn>
