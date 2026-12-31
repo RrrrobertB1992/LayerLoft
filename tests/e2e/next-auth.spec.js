@@ -14,7 +14,12 @@ async function guestPage(browser, options = {}) {
   return { context, guest: await preparePage(await context.newPage()) };
 }
 /** The query of the page the new front end shows (after its #). */
-const hashQuery = page => Object.fromEntries(new URLSearchParams(new URL(page.url()).hash.split('?')[1] || ''));
+// Everything after the first ? of the hash: a next page can have its own ?.
+const hashQuery = page => {
+  const hash = new URL(page.url()).hash;
+  const at = hash.indexOf('?');
+  return Object.fromEntries(new URLSearchParams(at < 0 ? '' : hash.slice(at + 1)));
+};
 async function setSystem(page, values) {
   await page.goto('/next/#/settings');
   expect((await api(page, 'POST', '/api/settings/system', values)).status).toBe(200);
@@ -83,6 +88,8 @@ test.describe('on a computer', () => {
 
       await guest.goto(`/next/#/register?token=${invite.body.token}`);
       await expect(guest.locator('[data-test="auth-card"]')).toContainText('You were invited');
+      // The user name box takes the focus as the form opens; wait for it so typing lands where it should.
+      await expect(guest.locator('[data-test="register-username"] input')).toBeFocused();
       await guest.locator('[data-test="register-username"] input').fill(account.username);
       await guest.locator('[data-test="register-email"] input').fill('not an email');
       await guest.locator('[data-test="register-submit"]').click();
