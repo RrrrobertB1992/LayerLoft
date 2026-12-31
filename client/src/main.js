@@ -15,16 +15,24 @@ import { BUILT_IN_THEMES, DEFAULT_THEME, applyTheme } from './theme.js';
 // the person logged in once it has loaded (session.js).
 applyTheme(vuetify, BUILT_IN_THEMES.find(t => t.name === DEFAULT_THEME));
 
+// The router listens to the address only once the first page has opened, which waits
+// for the login (router.js), and it then writes the first page's address back. So an
+// address changed in that time, as by a link opened right away, is kept here and
+// opened once the first page is there, instead of being lost.
+let changedTo = null;
+const keepChange = () => { changedTo = window.location.hash; };
+window.addEventListener('hashchange', keepChange);
+
 const app = createApp(App).use(router).use(vuetify);
 // For the browser tests: switching themes, and reading which one is drawn.
 window.LayerLoftTheme = { apply: theme => applyTheme(vuetify, theme), builtIn: BUILT_IN_THEMES, current: () => vuetify.theme.global.name.value, primary: () => vuetify.theme.current.value.colors.primary };
 app.mount('#app');
-// The router listens to the address only once the first page has opened, which waits
-// for the login (router.js). An address changed in that time, as by a link opened
-// right away, is then opened too, instead of being left with the first page.
 router.isReady().then(() => {
-  const asked = router.resolve(window.location.hash.replace(/^#/, '') || '/');
-  if (asked.fullPath !== router.currentRoute.value.fullPath) router.replace(asked.fullPath);
+  window.removeEventListener('hashchange', keepChange);
+  if (changedTo !== null) {
+    const asked = router.resolve(changedTo.replace(/^#/, '') || '/');
+    if (asked.fullPath !== router.currentRoute.value.fullPath) router.replace(asked.fullPath);
+  }
   // For the browser tests: the first page has opened.
   document.documentElement.dataset.ready = 'true';
 }).catch(() => {});
