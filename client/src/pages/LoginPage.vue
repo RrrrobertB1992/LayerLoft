@@ -20,7 +20,8 @@ const WHY = {
   private: 'This LayerLoft is private. Log in to see it.',
   reset: 'Your password was changed. Log in with the new one.',
   registered: 'Your account is ready. Log in to start.',
-  signedout: 'You were signed out.'
+  signedout: 'You were signed out.',
+  add: 'Log in to add a model.'
 };
 const why = computed(() => WHY[route.query.why] || '');
 

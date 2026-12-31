@@ -222,8 +222,7 @@ async function suggest() {
       notify('Every model has tags already.', 'info');
       return;
     }
-    // Suggest tags still opens on today's page (#67).
-    window.location.href = `/#/models?do=suggest&ids=${ids.join(',')}`;
+    router.push({ path: '/models', query: { do: 'suggest', ids: ids.join(',') } });
   } catch (e) {
     notify(e.message, 'error');
   } finally {

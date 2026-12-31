@@ -10,6 +10,8 @@ export async function api(url, options = {}) {
   if (!res.ok) {
     const error = new Error((body && body.error) || `Request failed (${res.status})`);
     error.status = res.status;
+    // The whole answer, for what else it says (like names to use instead of a taken one).
+    error.body = body;
     throw error;
   }
   return body;

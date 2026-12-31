@@ -11,7 +11,12 @@ import { notify } from '../../../notice.js';
 import { countOf } from '../../../format.js';
 import InfoPanel from './InfoPanel.vue';
 
-const props = defineProps({ modelId: { type: Number, required: true } });
+const props = defineProps({
+  modelId: { type: Number, required: true },
+  title: { type: String, default: 'AI suggestions' },
+  // Many models at once (Suggest tags on the Models page): no message after each one.
+  quiet: { type: Boolean, default: false }
+});
 const emit = defineEmits(['changed']);
 const view = ref(null);
 const busy = ref(false);
@@ -42,12 +47,12 @@ async function suggest(provider) {
   try {
     const v = await api(url(), { method: 'POST', ...(provider ? { body: JSON.stringify({ provider }) } : {}) });
     const n = (v.tags || []).length + (v.category ? 1 : 0) + (v.description ? 1 : 0);
-    notify(n ? `${countOf(n, 'suggestion')} ready` : 'No new suggestions');
+    if (!props.quiet) notify(n ? `${countOf(n, 'suggestion')} ready` : 'No new suggestions');
     view.value = v;
   } catch (e) {
-    notify(e.message || 'Could not get suggestions', 'error');
+    if (!props.quiet) notify(e.message || 'Could not get suggestions', 'error');
     const v = await api(url()).catch(() => null);
-    if (v && v.status !== 'failed') v.error = null;
+    if (v && v.status !== 'failed') v.error = props.quiet ? (e.message || 'Could not get suggestions') : null;
     if (v) view.value = v;
   } finally {
     busy.value = false;
@@ -86,11 +91,12 @@ async function ignoreAll() {
 }
 
 watch(() => props.modelId, () => load(), { immediate: true });
+defineExpose({ suggest });
 onBeforeUnmount(() => { stopped = true; clearTimeout(timer); });
 </script>
 
 <template>
-  <InfoPanel v-if="view && view.available" title="AI suggestions" :icon="mdiCreationOutline" data-test="ai-panel">
+  <InfoPanel v-if="view && view.available" :title="props.title" :icon="mdiCreationOutline" data-test="ai-panel">
     <template #actions>
       <template v-if="providers.length > 1">
         <span class="ai__only">or ask only</span>
@@ -109,7 +115,7 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); });
           <v-btn variant="text" size="small" :prepend-icon="mdiClose" @click="ignore('description', '')">Ignore</v-btn>
         </div>
       </div>
-      <v-alert v-if="view.error && view.status === 'failed'" type="error" variant="tonal" density="compact">{{ view.error }}</v-alert>
+      <v-alert v-if="view.error && (view.status === 'failed' || props.quiet)" data-test="ai-error" type="error" variant="tonal" density="compact">{{ view.error }}</v-alert>
       <div v-if="chips.length" class="ai__chips">
         <span v-for="c in chips" :key="`${c.kind}:${c.name}`" class="ai__chip" :data-test="`ai-chip-${c.kind}`">
           <span>{{ c.label }}</span><span v-if="!c.existing" class="ai__new" title="Not in your library yet">new</span>
