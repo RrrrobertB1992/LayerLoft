@@ -115,15 +115,31 @@ app.use(logger.requestLogger);
 
 // ─── Private Instance Gatekeeper ───────────────────────────────────────────
 
+const tokenOf = req => {
+  if (req.cookies.pv_token) return req.cookies.pv_token;
+  const auth = req.headers.authorization;
+  return auth && auth.startsWith('Bearer ') ? auth.split(' ')[1] : null;
+};
+
 app.use((req, res, next) => {
+  // A share link's files: no login is asked for (guardFiles checks that the link opens
+  // that file), but a login that is there still counts, as for any other file.
+  if (req.query && req.query.share && (req.path.startsWith('/api/files/') || /^\/api\/models\/\d+\/download$/.test(req.path) || /^\/(store-files|uploads|library-files)\//.test(req.path))) {
+    const token = tokenOf(req);
+    if (token) {
+      try {
+        const user = userFromToken(token);
+        if (user) req.user = user;
+      } catch (e) { /* invalid or expired: counts as no login */ }
+    }
+    return next();
+  }
   // Always permit public auth, health check, public config, release notes, static assets, and public shares
   if (
     req.path === '/healthz' ||
     req.path.startsWith('/api/auth/') ||
     req.path === '/api/system/public-config' ||
     req.path.startsWith('/api/shares/') ||
-    // A share link's files (guardFiles checks that the link opens that file).
-    (req.query && req.query.share && (req.path.startsWith('/api/files/') || /^\/api\/models\/\d+\/download$/.test(req.path) || /^\/(store-files|uploads|library-files)\//.test(req.path))) ||
     req.path === '/api/system/updates' ||
     req.path === '/api/system/release-notes' ||
     req.path.startsWith('/js/') ||
@@ -141,10 +157,7 @@ app.use((req, res, next) => {
   }
 
   // Populate req.user whenever a valid token is present; enforce if private instance is enabled
-  let token = req.cookies.pv_token;
-  if (!token && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-    token = req.headers.authorization.split(' ')[1];
-  }
+  const token = tokenOf(req);
   if (token) {
     // The account as it is now (#118): a deleted account's token counts as no login.
     let user = null;
