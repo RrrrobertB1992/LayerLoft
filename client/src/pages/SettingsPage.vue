@@ -37,16 +37,16 @@ const server = computed(() => [
   ] },
   { title: 'Appearance', parts: [{ title: 'User interface', to: '/settings/user-interface', show: can('manageSettings') }] },
   { title: 'Connections', parts: [
-    { tab: 'printers', title: '3D printers', show: can('manageSettings') },
-    { tab: 'ai', title: 'AI', show: can('manageSettings') },
-    { tab: 'modelSites', title: 'Model sites', show: can('manageSettings') },
-    { tab: 'mcp', title: 'MCP server', show: can('manageSettings') },
-    { tab: 'smtp', title: 'Email (SMTP)', show: can('manageSettings') }
+    { title: '3D printers', to: '/settings/site-printers', show: can('manageSettings') },
+    { title: 'AI', to: '/settings/site-ai', show: can('manageSettings') },
+    { title: 'Model sites', to: '/settings/site-model-sites', show: can('manageSettings') },
+    { title: 'MCP server', to: '/settings/mcp', show: can('manageSettings') },
+    { title: 'Email (SMTP)', to: '/settings/email', show: can('manageSettings') }
   ] },
   { title: 'Storage and data', parts: [
-    { tab: 'system', title: 'System and storage', show: can('manageSettings') },
-    { tab: 'backup', title: 'Backups', show: can('manageBackups') },
-    { tab: 'maintenance', title: 'Maintenance and logs', show: anyOf(['organizeLibrary', 'viewLogs']) }
+    { title: 'System and storage', to: '/settings/system', show: can('manageSettings') },
+    { title: 'Backups', to: '/settings/backups', show: can('manageBackups') },
+    { title: 'Maintenance and logs', to: '/settings/maintenance', show: anyOf(['organizeLibrary', 'viewLogs']) }
   ] },
   { title: 'Accounts and security', parts: [
     { tab: 'users', title: 'Users and roles', show: can('manageUsers') },
