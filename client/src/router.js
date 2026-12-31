@@ -34,6 +34,7 @@ const router = createRouter({
       component: () => import('./pages/SettingsPage.vue'),
       children: [
         { path: '', name: 'settings', component: () => import('./pages/settings/SettingsHome.vue'), meta: { title: 'Settings' } },
+        { path: 'profile', name: 'settings-profile', component: () => import('./pages/settings/ProfileSettings.vue'), meta: { title: 'Profile' } },
         { path: 'look', name: 'settings-look', component: () => import('./pages/settings/LookSettings.vue'), meta: { title: 'Look' } },
         { path: 'printers', name: 'settings-printers', component: () => import('./pages/settings/PrinterSettings.vue'), meta: { title: 'My printers' } },
         { path: 'ai', name: 'settings-ai', component: () => import('./pages/settings/AiSettings.vue'), meta: { title: 'My AI providers' } },
@@ -53,6 +54,8 @@ const router = createRouter({
         { path: 'maintenance', name: 'settings-maintenance', component: () => import('./pages/settings/MaintenanceSettings.vue'), meta: { title: 'Maintenance and logs' } }
       ]
     },
+    // Today's address for the profile.
+    { path: '/profile', redirect: '/settings/profile' },
     { path: '/:rest(.*)*', name: 'not-found', component: () => import('./pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }
   ]
 });
