@@ -115,9 +115,6 @@ const anyOld = computed(() => server.value.some(g => g.parts.some(p => p.tab)));
   gap: var(--ll-space-1);
   position: sticky;
   top: var(--ll-space-4);
-  /* The list scrolls on its own when it is taller than the screen. */
-  max-height: calc(100vh - 2 * var(--ll-space-4));
-  overflow-y: auto;
 }
 .settings__group {
   padding: var(--ll-space-3) var(--ll-space-3) var(--ll-space-1);
@@ -154,8 +151,6 @@ const anyOld = computed(() => server.value.some(g => g.parts.some(p => p.tab)));
   }
   .settings__nav {
     position: static;
-    max-height: none;
-    overflow: visible;
   }
 }
 </style>

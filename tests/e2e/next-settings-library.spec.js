@@ -8,7 +8,7 @@ const { test, expect, expectNoBrowserErrors, api } = require('./support/test');
 const { PHONE, expectFitsScreen, expectInsideScreen } = require('./support/phone');
 
 const notice = page => page.locator('[data-test="notice"]');
-const rowOf = (page, name) => page.locator('[data-test="taxonomy-list"] [data-name]').filter({ has: page.locator(`.v-list-item-title:text-is("${name}")`) });
+const rowOf = (page, name) => page.locator(`[data-test="taxonomy-list"] [data-name="${name}"]`);
 const dialog = page => page.locator('.v-overlay--active .v-card');
 /** A refused request (a name that is taken) is logged by the browser; the test checks the message instead. */
 const dropConflicts = page => page.browserErrors.splice(0, page.browserErrors.length, ...page.browserErrors.filter(e => !/status of 409/.test(e)));
@@ -110,7 +110,8 @@ test.describe('on a computer', () => {
   });
 
   test('the color picker: presets with a check, the keyboard, Custom color with the sliders and a hex box', async ({ page }) => {
-    const made = await api(page, 'GET', '/api/categories').then(() => api(page, 'POST', '/api/categories', { name: 'E2E Next Picker Cat', color: '#eab308' }));
+    await page.goto('/next/#/settings');
+    const made = await api(page, 'POST', '/api/categories', { name: 'E2E Next Picker Cat', color: '#eab308' });
     expect(made.status).toBe(201);
     try {
       await page.goto('/next/#/settings/categories');
@@ -192,6 +193,7 @@ test.describe('on a computer', () => {
   test('Tags: add, rename, a taken name refused, delete, and a Find box on a long list', async ({ page }) => {
     const names = Array.from({ length: 9 }, (_, i) => `e2e-next-findtag-${i}`);
     const ids = [];
+    await page.goto('/next/#/settings');
     try {
       for (const name of names) ids.push((await api(page, 'POST', '/api/tags', { name })).body.id);
       await page.goto('/next/#/settings/tags');
@@ -294,7 +296,8 @@ test.describe('on a phone', () => {
   test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
 
   test('Categories, Tags and Materials fit the screen, and so does the color picker', async ({ page }) => {
-    const made = await api(page, 'GET', '/api/categories').then(() => api(page, 'POST', '/api/categories', { name: 'E2E Next Phone Category With A Long Name', color: '#3b82f6' }));
+    await page.goto('/next/#/settings');
+    const made = await api(page, 'POST', '/api/categories', { name: 'E2E Next Phone Category With A Long Name', color: '#3b82f6' });
     try {
       for (const [hash, heading] of [['categories', 'Categories'], ['tags', 'Tags'], ['materials', 'Materials']]) {
         await page.goto(`/next/#/settings/${hash}`);
