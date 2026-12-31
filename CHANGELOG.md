@@ -4,6 +4,10 @@ Changes to LayerLoft, newest first. The [README](README.md#whats-new-in-layerlof
 
 ## LayerLoft
 
+### 4.12.15 (December 31, 2026): A share link opens the 3D view on a private LayerLoft
+
+- **A share link opens the 3D view on a private LayerLoft ([#263](https://github.com/RrrrobertB1992/LayerLoft/pull/263)):** with Settings, Security set to require a login to view, someone who opened a share link without logging in saw the shared page, but its 3D viewer and each file's Download failed, because the model's files were asked for a login before their share link was checked. A share link now opens the files of the model it shares there too; a wrong or expired link still opens nothing. See #262.
+
 ### 4.12.14 (December 27, 2026): Wire and X-Ray stay on when Original Colors is picked
 
 - **Wire and X-Ray stay on when the colors change ([#242](https://github.com/RrrrobertB1992/LayerLoft/pull/242)):** in the 3D viewer, Original Colors drew the model solid again and you had to press Wire or X-Ray once more. It now keeps them, and they cover every material of a colored 3MF. See #240.
