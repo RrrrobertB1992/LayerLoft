@@ -33,6 +33,8 @@ async function load() {
 onMounted(load);
 
 async function toggle(on) {
+  // The switch moves at once, and goes back if the save fails.
+  enabled.value = on;
   busy.value = true;
   try {
     await api('/api/settings/system', { method: 'POST', body: JSON.stringify({ enable_printers: on ? 'true' : 'false' }) });

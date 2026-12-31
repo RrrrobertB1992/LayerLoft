@@ -34,6 +34,8 @@ async function load() {
 onMounted(load);
 
 async function toggle(on) {
+  // The switch moves at once, and goes back if the save fails.
+  enabled.value = on;
   busy.value = true;
   try {
     const s = await api('/api/model-sites/settings', { method: 'POST', body: JSON.stringify({ thingiverse_enabled: on }) });

@@ -67,6 +67,8 @@ const dirty = computed(() => Boolean(saved.value) && (form.rate !== saved.value.
 const { asking, stay, leave } = useUnsaved(() => dirty.value);
 
 async function toggleNewUploads(on) {
+  // The switch moves at once, and goes back if the save fails.
+  newUploads.value = on;
   switching.value = true;
   try {
     await api('/api/ai/settings', { method: 'PUT', body: JSON.stringify({ suggest_new_uploads: on }) });
