@@ -156,7 +156,7 @@ onMounted(async () => {
       <v-icon :icon="mdiLockOutline" size="40" />
       <strong>Log in to see collections</strong>
       <span>Collections are private and need an account.</span>
-      <v-btn color="primary" variant="flat" :prepend-icon="mdiLoginVariant" href="/" data-test="collections-login-link">Log in on today's LayerLoft</v-btn>
+      <v-btn color="primary" variant="flat" :prepend-icon="mdiLoginVariant" :to="{ path: '/login', query: { next: '/collections' } }" data-test="collections-login-link">Log in</v-btn>
     </div>
 
     <template v-else>

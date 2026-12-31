@@ -8,6 +8,9 @@ export const session = reactive({
   loaded: false,
   user: null,
   look: {},
+  // The site's public settings (/api/system/public-config): whether guests may look,
+  // whether anyone may register, single sign-on.
+  config: {},
   categories: [],
   collections: []
 });
@@ -16,12 +19,14 @@ let loading = null;
 
 export function loadSession() {
   loading = (async () => {
-    const [user, categories, look] = await Promise.all([
+    const [user, categories, look, config] = await Promise.all([
       api('/api/auth/me').catch(() => null),
       api('/api/categories').catch(() => []),
-      api('/api/me/look').catch(() => null)
+      api('/api/me/look').catch(() => null),
+      api('/api/system/public-config').catch(() => null)
     ]);
     session.user = user;
+    session.config = config || {};
     session.categories = Array.isArray(categories) ? categories : [];
     if (look && look.look) {
       session.look = look.look;
