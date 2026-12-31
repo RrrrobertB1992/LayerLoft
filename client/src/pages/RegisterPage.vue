@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
-import { PASSWORD_RULE, focusIfIdle, passwordOk } from '../auth.js';
+import { PASSWORD_RULE, useFirstBox, passwordOk } from '../auth.js';
 import { notify } from '../notice.js';
 import { session, sessionReady } from '../session.js';
 import AuthCard from '../components/auth/AuthCard.vue';
@@ -17,11 +17,10 @@ const route = useRoute();
 const router = useRouter();
 const token = computed(() => String(route.query.token || route.query.invite || ''));
 const ready = ref(false);
-const firstBox = ref(null);
+const firstBox = useFirstBox();
 onMounted(async () => {
   await sessionReady();
   ready.value = true;
-  focusIfIdle(firstBox);
 });
 const open = computed(() => session.config && session.config.open_registration === true);
 const allowed = computed(() => Boolean(token.value) || open.value);

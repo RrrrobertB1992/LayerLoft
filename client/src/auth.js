@@ -1,6 +1,6 @@
 // Logging in and out for the new pages (#67), with the same login as today's pages:
 // the pv_token cookie the server sets, and the CSRF token kept in localStorage.
-import { nextTick } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { api } from './api.js';
 import { loadSession } from './session.js';
 
@@ -42,4 +42,11 @@ export function focusIfIdle(field) {
     const active = document.activeElement;
     if (field.value && (!active || active === document.body)) field.value.focus();
   });
+}
+
+/** A first box for a page: it takes the cursor when it shows, as focusIfIdle says. */
+export function useFirstBox() {
+  const box = ref(null);
+  watch(box, el => { if (el) focusIfIdle(box); }, { flush: 'post' });
+  return box;
 }

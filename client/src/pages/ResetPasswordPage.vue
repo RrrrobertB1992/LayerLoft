@@ -1,9 +1,9 @@
 <!-- Choose a new password (#67), as today's window: from the link in a reset email (?token=), the new password twice. Every login of the account ends. -->
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
-import { PASSWORD_RULE, focusIfIdle, passwordOk } from '../auth.js';
+import { PASSWORD_RULE, passwordOk, useFirstBox } from '../auth.js';
 import { notify } from '../notice.js';
 import AuthCard from '../components/auth/AuthCard.vue';
 
@@ -14,8 +14,7 @@ const password = ref('');
 const confirm = ref('');
 const busy = ref(false);
 const error = ref('');
-const firstBox = ref(null);
-onMounted(() => focusIfIdle(firstBox));
+const firstBox = useFirstBox();
 
 async function submit() {
   error.value = '';

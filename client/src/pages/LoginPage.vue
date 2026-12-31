@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { mdiEyeOutline, mdiEyeOffOutline, mdiLockOutline } from '@mdi/js';
-import { focusIfIdle, logIn, safeNext } from '../auth.js';
+import { useFirstBox, logIn, safeNext } from '../auth.js';
 import { notify } from '../notice.js';
 import { session, sessionReady } from '../session.js';
 import AuthCard from '../components/auth/AuthCard.vue';
@@ -30,7 +30,7 @@ const showPassword = ref(false);
 const busy = ref(false);
 const error = ref('');
 const ready = ref(false);
-const firstBox = ref(null);
+const firstBox = useFirstBox();
 const config = computed(() => session.config || {});
 const sso = computed(() => config.value.oidc_enabled === true || config.value.oidc_enabled === 'true');
 const ssoLabel = computed(() => config.value.oidc_button_label || 'Single Sign-On');
@@ -39,7 +39,6 @@ const canRegister = computed(() => config.value.open_registration === true);
 onMounted(async () => {
   await sessionReady();
   ready.value = true;
-  focusIfIdle(firstBox);
 });
 
 async function submit() {

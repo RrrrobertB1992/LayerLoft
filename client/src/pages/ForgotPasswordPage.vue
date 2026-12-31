@@ -1,9 +1,9 @@
 <!-- Forgot password (#67), as today's Reset Password window: an email address, and a link to reset the password is sent to it. -->
 <script setup>
-import { onMounted, ref } from 'vue';
+import { ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api.js';
-import { focusIfIdle } from '../auth.js';
+import { useFirstBox } from '../auth.js';
 import AuthCard from '../components/auth/AuthCard.vue';
 
 const route = useRoute();
@@ -11,8 +11,7 @@ const email = ref(String(route.query.email || ''));
 const busy = ref(false);
 const error = ref('');
 const sent = ref('');
-const firstBox = ref(null);
-onMounted(() => focusIfIdle(firstBox));
+const firstBox = useFirstBox();
 
 async function submit() {
   error.value = '';
