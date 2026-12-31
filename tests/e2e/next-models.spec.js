@@ -119,11 +119,11 @@ test.describe('on a computer', () => {
       await page.keyboard.press('Control+k');
       await expect(page.locator('[data-test="models-search"] input')).toBeFocused();
 
-      // New model, Add from link, Import Folder and Check Library open on today's page.
-      await expect(page.locator('[data-test="models-new"]')).toHaveAttribute('href', '/#/models?do=new');
-      await expect(page.locator('[data-test="models-add-link"]')).toHaveAttribute('href', '/#/models?do=link');
+      // New model, Add from link, Import Folder and Check Library are here (next-add.spec.js tries each).
+      await expect(page.locator('[data-test="models-new"]')).toBeVisible();
+      await expect(page.locator('[data-test="models-add-link"]')).toBeVisible();
       await page.locator('[data-test="models-more-actions"]').click();
-      await expect(page.locator('[data-test="models-import"]')).toHaveAttribute('href', /\/#\/models\?search=E2E\+Grid&do=import$/);
+      await expect(page.locator('[data-test="models-import"]')).toBeVisible();
       await expect(page.locator('[data-test="models-check"]')).toBeVisible();
       await page.keyboard.press('Escape');
 
