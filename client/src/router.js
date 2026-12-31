@@ -51,7 +51,10 @@ const router = createRouter({
         { path: 'email', name: 'settings-email', component: () => import('./pages/settings/SmtpSettings.vue'), meta: { title: 'Email (SMTP)' } },
         { path: 'system', name: 'settings-system', component: () => import('./pages/settings/SystemSettings.vue'), meta: { title: 'System and storage' } },
         { path: 'backups', name: 'settings-backups', component: () => import('./pages/settings/BackupSettings.vue'), meta: { title: 'Backups' } },
-        { path: 'maintenance', name: 'settings-maintenance', component: () => import('./pages/settings/MaintenanceSettings.vue'), meta: { title: 'Maintenance and logs' } }
+        { path: 'maintenance', name: 'settings-maintenance', component: () => import('./pages/settings/MaintenanceSettings.vue'), meta: { title: 'Maintenance and logs' } },
+        { path: 'users', name: 'settings-users', component: () => import('./pages/settings/UsersSettings.vue'), meta: { title: 'Users and roles' } },
+        { path: 'security', name: 'settings-security', component: () => import('./pages/settings/SecuritySettings.vue'), meta: { title: 'Security' } },
+        { path: 'about', name: 'settings-about', component: () => import('./pages/settings/AboutSettings.vue'), meta: { title: 'About LayerLoft' } }
       ]
     },
     // Logging in, registering and a new password: pages of their own, with no menu.
