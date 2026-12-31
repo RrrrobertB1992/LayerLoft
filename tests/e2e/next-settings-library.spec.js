@@ -111,10 +111,12 @@ test.describe('on a computer', () => {
 
   test('the color picker: presets with a check, the keyboard, Custom color with the sliders and a hex box', async ({ page }) => {
     await page.goto('/next/#/settings');
+    await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
     const made = await api(page, 'POST', '/api/categories', { name: 'E2E Next Picker Cat', color: '#eab308' });
     expect(made.status).toBe(201);
     try {
       await page.goto('/next/#/settings/categories');
+      await expect(page).toHaveTitle('Categories · LayerLoft');
       await rowOf(page, 'E2E Next Picker Cat').locator('[data-test="taxonomy-edit"]').click();
       const picker = dialog(page).locator('[data-test="color-picker"]');
       await expect(picker.locator('[data-test="color-name"]')).toHaveText('Yellow');
