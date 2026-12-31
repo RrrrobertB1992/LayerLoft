@@ -72,6 +72,84 @@ router.get('/tags', (req, res) => {
   }
 });
 
+// The Tags page (#227): every tag with how many models have it and the names of a
+// few of them. Only models this account may open are named (#104).
+router.get('/tags/overview', (req, res) => {
+  try {
+    const { viewableModelCondition } = require('../utils/modelFilters');
+    const tags = all('SELECT t.*,(SELECT COUNT(*) FROM model_tags WHERE tag_id=t.id) as model_count FROM tags t ORDER BY t.name');
+    const access = viewableModelCondition(req.user);
+    const rows = all(`SELECT mt.tag_id, m.name FROM model_tags mt JOIN models m ON m.id = mt.model_id
+      WHERE m.parent_id IS NULL${access ? ` AND ${access.sql}` : ''} ORDER BY m.updated_at DESC, m.id DESC`, access ? access.params : []);
+    const names = new Map();
+    for (const r of rows) {
+      const list = names.get(r.tag_id) || [];
+      if (list.length < 3) list.push(r.name);
+      names.set(r.tag_id, list);
+    }
+    res.json(tags.map(t => ({ ...t, models: names.get(t.id) || [] })));
+  } catch (e) {
+    res.status(500).json({ error: 'Failed' });
+  }
+});
+
+/** The tag ids of a request body: whole numbers, each once. */
+function tagIdsOf(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+}
+
+// How many models have at least one of these tags (the Tags page, before a merge).
+router.get('/tags/together', (req, res) => {
+  try {
+    const ids = tagIdsOf(String(req.query.ids || '').split(','));
+    if (!ids.length) return res.json({ models: 0 });
+    const { viewableModelCondition } = require('../utils/modelFilters');
+    const access = viewableModelCondition(req.user);
+    const row = get(`SELECT COUNT(DISTINCT mt.model_id) as n FROM model_tags mt JOIN models m ON m.id = mt.model_id
+      WHERE mt.tag_id IN (${ids.map(() => '?').join(',')})${access ? ` AND ${access.sql}` : ''}`, [...ids, ...(access ? access.params : [])]);
+    res.json({ models: Number(row && row.n) || 0 });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed' });
+  }
+});
+
+// Merges tags into one (#227): { ids: [tag ids], into: a tag id, name?: new name }.
+// Every model with any of them gets the tag `into`, and the others are deleted. With a
+// name, the tag that is kept is renamed too. The models themselves stay as they are.
+router.post('/tags/merge', authenticate, (req, res) => {
+  if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
+  try {
+    const body = req.body || {};
+    const into = Number(body.into);
+    const ids = tagIdsOf(body.ids);
+    const target = Number.isInteger(into) ? get('SELECT * FROM tags WHERE id=?', [into]) : null;
+    if (!target) return res.status(400).json({ error: 'Pick the tag to keep' });
+    const others = ids.filter(id => id !== into);
+    if (!others.length) return res.status(400).json({ error: 'Pick at least one other tag to merge into it' });
+    const found = all(`SELECT id FROM tags WHERE id IN (${others.map(() => '?').join(',')})`, others).map(r => r.id);
+    if (found.length !== others.length) return res.status(404).json({ error: 'One of the tags was deleted. Reload the page.' });
+    const name = body.name === undefined || body.name === null ? '' : String(body.name).trim();
+    if (name && name.length > 100) return res.status(400).json({ error: 'The name is too long (100 characters at most).' });
+    if (name && get(`SELECT id FROM tags WHERE name=? COLLATE NOCASE AND id NOT IN (${[into, ...others].map(() => '?').join(',')})`, [name, into, ...others])) {
+      return res.status(409).json({ error: 'A tag with that name already exists' });
+    }
+    const placeholders = others.map(() => '?').join(',');
+    const affected = new Set(store.storedModelIdsWhere('tag', into));
+    for (const id of others) for (const m of store.storedModelIdsWhere('tag', id)) affected.add(m);
+    const moved = get(`SELECT COUNT(DISTINCT model_id) as n FROM model_tags WHERE tag_id IN (${placeholders}) AND model_id NOT IN (SELECT model_id FROM model_tags WHERE tag_id=?)`, [...others, into]);
+    run(`INSERT OR IGNORE INTO model_tags (model_id, tag_id) SELECT model_id, ? FROM model_tags WHERE tag_id IN (${placeholders})`, [into, ...others]);
+    run(`DELETE FROM model_tags WHERE tag_id IN (${placeholders})`, others);
+    run(`DELETE FROM tags WHERE id IN (${placeholders})`, others);
+    if (name && name !== target.name) run('UPDATE tags SET name=? WHERE id=?', [name, into]);
+    store.syncMetaForModels([...affected]);
+    const tag = get('SELECT t.*,(SELECT COUNT(*) FROM model_tags WHERE tag_id=t.id) as model_count FROM tags t WHERE t.id=?', [into]);
+    res.json({ tag, merged: others.length, added: Number(moved && moved.n) || 0 });
+  } catch (e) {
+    res.status(500).json({ error: 'Failed' });
+  }
+});
+
 router.post('/tags', authenticate, (req, res) => {
   if (!can(req.user, 'manageTaxonomy')) return res.status(403).json({ error: 'Forbidden' });
   try {
