@@ -65,7 +65,7 @@ test.describe('on a computer, like the mockup', () => {
     await expect(page.locator('.v-app-bar')).toHaveCount(0);
     const account = menu.locator('[data-test="nav-account"]');
     await expect(account).toContainText('admin');
-    await expect(account.locator('[data-test="nav-user"]')).toHaveAttribute('href', '/#/profile');
+    await expect(account.locator('[data-test="nav-user"]')).toHaveAttribute('href', '#/settings/profile');
     // The account is the last thing in the menu but its small print.
     const accountBox = await account.boundingBox();
     const models = await menu.getByRole('link', { name: 'Models' }).boundingBox();

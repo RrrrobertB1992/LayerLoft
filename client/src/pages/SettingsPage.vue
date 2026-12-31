@@ -18,7 +18,7 @@ const phone = computed(() => width.value < 600);
 const home = computed(() => route.name === 'settings');
 
 const mine = computed(() => [
-  { href: '/#/profile', icon: mdiAccountOutline, title: 'Profile', show: Boolean(session.user), old: true },
+  { to: '/settings/profile', icon: mdiAccountOutline, title: 'Profile', show: Boolean(session.user) },
   { to: '/settings/look', icon: mdiPaletteOutline, title: 'Look', show: Boolean(session.user) },
   { to: '/settings/printers', icon: mdiPrinter3d, title: 'My printers', show: can('addOwnPrinters') },
   { to: '/settings/ai', icon: mdiCreationOutline, title: 'My AI providers', show: can('addOwnKeys') },
