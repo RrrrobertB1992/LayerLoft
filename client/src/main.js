@@ -25,4 +25,6 @@ app.mount('#app');
 router.isReady().then(() => {
   const asked = router.resolve(window.location.hash.replace(/^#/, '') || '/');
   if (asked.fullPath !== router.currentRoute.value.fullPath) router.replace(asked.fullPath);
+  // For the browser tests: the first page has opened.
+  document.documentElement.dataset.ready = 'true';
 }).catch(() => {});
