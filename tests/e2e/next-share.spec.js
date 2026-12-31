@@ -7,8 +7,9 @@ const { PHONE, expectFitsScreen, expectInsideScreen } = require('./support/phone
 
 const viewer = page => page.locator('[data-test="model-viewer"]');
 
-async function sharedModel(page, name) {
-  const id = await createModel(page, { name, files: ['cube.stl'], variant: 'next-share' });
+// Each test's cube has its own content (variant), so LayerLoft doesn't take it for the other test's model.
+async function sharedModel(page, name, variant) {
+  const id = await createModel(page, { name, files: ['cube.stl'], variant });
   await page.goto('/next/#/settings');
   expect((await api(page, 'PUT', `/api/models/${id}`, { description: 'A **small** cube for the share test.', creator: 'E2E Designer', license: 'CC BY 4.0' })).status).toBe(200);
   const share = await api(page, 'POST', '/api/shares', { model_id: id, expires_days: 7 });
@@ -24,7 +25,7 @@ test.describe('on a computer', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test('someone not logged in sees the model in 3D with its details and downloads its files, even on a private LayerLoft', async ({ page, browser }) => {
-    const { id, slug } = await sharedModel(page, 'E2E Next Shared Cube');
+    const { id, slug } = await sharedModel(page, 'E2E Next Shared Cube', 'next-share');
     expect((await api(page, 'POST', '/api/settings/system', { require_login_to_view: 'true' })).status).toBe(200);
     const { context, guest } = await guestPage(browser);
     try {
@@ -78,7 +79,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
 
   test('the shared page fits the screen', async ({ page, browser }) => {
-    const { id, slug } = await sharedModel(page, 'E2E Next Shared Cube On A Phone With A Long Name');
+    const { id, slug } = await sharedModel(page, 'E2E Next Shared Cube On A Phone With A Long Name', 'next-share-phone');
     const { context, guest } = await guestPage(browser, { viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
     try {
       await guest.goto(`/next/#/share/${slug}`);
