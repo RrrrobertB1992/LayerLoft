@@ -4654,6 +4654,9 @@ async function runSmartCollectionTests() {
         // link doesn't open another model's file.
         assert((await open(null, `${sharedUrl}?share=nosuchshare`)) === 403, 'A wrong share link should not open a public model\'s file on a private LayerLoft');
         assert((await open(null, `${sharedUrl}?share=${share.data.slug}`)) === 403, 'One model\'s share link should not open another model\'s file');
+        // Someone logged in still opens what they may see, even with a link that ran out.
+        assert((await open('bob', `${sharedUrl}?share=nosuchshare`)) === 200, 'A logged-in person should open a file they may see, whatever its share link');
+        assert((await open('bob', `${secretUrl}?share=nosuchshare`)) === 403, 'A logged-in person should not open a private file with a wrong share link');
       } finally {
         await as('admin', '/api/settings/system', { method: 'POST', body: { require_login_to_view: 'false' } });
       }
