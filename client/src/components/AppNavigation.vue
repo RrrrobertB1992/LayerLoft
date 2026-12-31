@@ -171,10 +171,10 @@ const safeLink = url => (typeof url === 'string' && /^https:\/\/github\.com\//.t
 
       <div class="app-nav__account" data-test="nav-account">
         <template v-if="session.user">
-          <a href="/#/profile" class="app-nav__who" :aria-label="`${userName}, ${userRole}. Your profile`" data-test="nav-user">
+          <RouterLink to="/settings/profile" class="app-nav__who" :aria-label="`${userName}, ${userRole}. Your profile`" data-test="nav-user">
             <span class="app-nav__avatar" aria-hidden="true">{{ initial }}</span>
             <span v-if="!props.rail" class="app-nav__who-text"><span class="app-nav__who-name">{{ userName }}</span><span class="app-nav__who-role">{{ userRole }}</span></span>
-          </a>
+          </RouterLink>
         </template>
         <a v-else href="/" class="app-nav__who" aria-label="Log in on today's LayerLoft" data-test="nav-user">
           <v-icon :icon="mdiLogin" class="app-nav__avatar app-nav__avatar--guest" />
