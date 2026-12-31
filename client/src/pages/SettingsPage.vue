@@ -49,10 +49,10 @@ const server = computed(() => [
     { title: 'Maintenance and logs', to: '/settings/maintenance', show: anyOf(['organizeLibrary', 'viewLogs']) }
   ] },
   { title: 'Accounts and security', parts: [
-    { tab: 'users', title: 'Users and roles', show: can('manageUsers') },
-    { tab: 'security', title: 'Security', show: can('manageSettings') }
+    { title: 'Users and roles', to: '/settings/users', show: can('manageUsers') },
+    { title: 'Security', to: '/settings/security', show: can('manageSettings') }
   ] },
-  { title: 'About', parts: [{ tab: 'about', title: 'About LayerLoft', show: true }] }
+  { title: 'About', parts: [{ title: 'About LayerLoft', to: '/settings/about', show: true }] }
 ].map(g => ({ ...g, parts: g.parts.filter(p => p.show && session.user) })).filter(g => g.parts.length));
 const anyOld = computed(() => server.value.some(g => g.parts.some(p => p.tab)));
 </script>
