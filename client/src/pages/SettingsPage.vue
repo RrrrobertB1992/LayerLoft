@@ -1,8 +1,8 @@
 <!--
   Settings (issue #67), laid out like the mockup: the parts of Settings listed on the
   left, and the part you open beside them. My settings are each person's own; the
-  settings for the whole site are on today's Settings page for now, and their list
-  links there. Each part is a page of its own in pages/settings/, so a mistake in one
+  settings for the whole site are rebuilt here group by group; the ones not rebuilt
+  yet link to today's Settings page. Each part is a page of its own in pages/settings/, so a mistake in one
   can't break the others. On a phone the list is a page, and each part opens on its own.
 -->
 <script setup>
@@ -25,18 +25,36 @@ const mine = computed(() => [
   { to: '/settings/model-sites', icon: mdiLinkVariant, title: 'My model site token', show: can('addOwnKeys') }
 ].filter(p => p.show));
 
-// Today's Settings tabs, each shown to those who may open it there (public/js/components.js).
+// The settings for the whole site, in today's groups, each shown to those who may open
+// it there (public/js/components.js). Those rebuilt here open beside the list; the
+// rest still open on today's Settings page.
 const anyOf = list => list.some(p => can(p));
 const server = computed(() => [
-  ['categories', 'Categories', true], ['tags', 'Tags', true], ['materials', 'Materials', true],
-  ['ui', 'User interface', can('manageSettings')], ['printers', '3D printers', can('manageSettings')],
-  ['ai', 'AI', can('manageSettings')], ['modelSites', 'Model sites', can('manageSettings')],
-  ['mcp', 'MCP server', can('manageSettings')], ['smtp', 'Email (SMTP)', can('manageSettings')],
-  ['system', 'System and storage', can('manageSettings')], ['backup', 'Backups', can('manageBackups')],
-  ['maintenance', 'Maintenance and logs', anyOf(['organizeLibrary', 'viewLogs'])],
-  ['users', 'Users and roles', can('manageUsers')], ['security', 'Security', can('manageSettings')],
-  ['about', 'About LayerLoft', true]
-].filter(([, , show]) => show && session.user).map(([tab, title]) => ({ tab, title })));
+  { title: 'Library', parts: [
+    { title: 'Categories', to: '/settings/categories', show: true },
+    { title: 'Tags', to: '/settings/tags', show: true },
+    { title: 'Materials', to: '/settings/materials', show: true }
+  ] },
+  { title: 'Appearance', parts: [{ tab: 'ui', title: 'User interface', show: can('manageSettings') }] },
+  { title: 'Connections', parts: [
+    { tab: 'printers', title: '3D printers', show: can('manageSettings') },
+    { tab: 'ai', title: 'AI', show: can('manageSettings') },
+    { tab: 'modelSites', title: 'Model sites', show: can('manageSettings') },
+    { tab: 'mcp', title: 'MCP server', show: can('manageSettings') },
+    { tab: 'smtp', title: 'Email (SMTP)', show: can('manageSettings') }
+  ] },
+  { title: 'Storage and data', parts: [
+    { tab: 'system', title: 'System and storage', show: can('manageSettings') },
+    { tab: 'backup', title: 'Backups', show: can('manageBackups') },
+    { tab: 'maintenance', title: 'Maintenance and logs', show: anyOf(['organizeLibrary', 'viewLogs']) }
+  ] },
+  { title: 'Accounts and security', parts: [
+    { tab: 'users', title: 'Users and roles', show: can('manageUsers') },
+    { tab: 'security', title: 'Security', show: can('manageSettings') }
+  ] },
+  { title: 'About', parts: [{ tab: 'about', title: 'About LayerLoft', show: true }] }
+].map(g => ({ ...g, parts: g.parts.filter(p => p.show && session.user) })).filter(g => g.parts.length));
+const anyOld = computed(() => server.value.some(g => g.parts.some(p => p.tab)));
 </script>
 
 <template>
@@ -52,10 +70,15 @@ const server = computed(() => [
         </template>
         <template v-if="server.length">
           <div class="settings__group">SERVER SETTINGS</div>
-          <p class="settings__note">On today's Settings page for now.</p>
-          <v-list density="compact" class="settings__list" data-test="settings-server">
-            <v-list-item v-for="s in server" :key="s.tab" :href="`/#/settings?tab=${s.tab}`" :title="s.title" :append-icon="mdiOpenInNew" rounded="xl" />
-          </v-list>
+          <p v-if="anyOld" class="settings__note">Those marked <v-icon :icon="mdiOpenInNew" size="12" aria-label="opens today's page" /> are on today's Settings page for now.</p>
+          <div data-test="settings-server">
+            <template v-for="g in server" :key="g.title">
+              <div class="settings__subgroup">{{ g.title }}</div>
+              <v-list density="compact" class="settings__list">
+                <v-list-item v-for="p in g.parts" :key="p.title" :to="p.to" :href="p.tab ? `/#/settings?tab=${p.tab}` : undefined" :title="p.title" :append-icon="p.tab ? mdiOpenInNew : undefined" rounded="xl" color="primary" :data-test="`settings-part-${p.title}`" />
+              </v-list>
+            </template>
+          </div>
         </template>
       </nav>
       <section class="settings__part">
@@ -98,6 +121,11 @@ const server = computed(() => [
   font-size: var(--ll-text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+.settings__subgroup {
+  padding: var(--ll-space-2) var(--ll-space-3) 0;
+  font-size: var(--ll-text-xs);
   color: rgb(var(--v-theme-on-surface-variant));
 }
 .settings__note {
