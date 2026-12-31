@@ -50,7 +50,7 @@ test.describe('on a computer', () => {
       await page.locator('.v-overlay--active .v-list-item').filter({ hasText: 'E2E Next New Category' }).click();
       await d.locator('[data-test="new-source"] input').fill('https://www.printables.com/model/1');
       await d.locator('[data-test="new-creator"] input').fill('E2E Maker');
-      await d.locator('[data-test="new-license"] input').fill('CC BY 4.0');
+      await d.locator('[data-test="new-license"] input[type="text"]').fill('CC BY 4.0');
       await d.locator('[data-test="new-add-field"]').click();
       await d.locator('[data-test="new-custom-field"] input').nth(0).fill('Nozzle');
       await d.locator('[data-test="new-custom-field"] input').nth(1).fill('0.4');
@@ -191,7 +191,7 @@ test.describe('on a computer', () => {
       expect(after.size).toBe(before.size);
       expect(after.mtimeMs).toBe(before.mtimeMs);
       expect(fs.readdirSync(modelDir)).toEqual(['imported-cube.stl']);
-      await d.getByRole('button', { name: 'Close' }).click();
+      await d.locator('[data-test="import-close"]').click();
 
       await page.locator('[data-test="models-more-actions"]').click();
       await page.locator('[data-test="models-check"]').click();

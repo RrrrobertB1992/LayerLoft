@@ -183,7 +183,7 @@ async function copyIntoStore() {
     </div>
 
     <template #actions>
-      <v-btn variant="text" @click="emit('update:modelValue', false)">Close</v-btn>
+      <v-btn variant="text" data-test="import-close" @click="emit('update:modelValue', false)">Close</v-btn>
       <v-btn v-if="running" color="error" variant="outlined" data-test="import-stop" @click="stop">Stop import</v-btn>
       <v-btn color="primary" variant="flat" :loading="starting" :disabled="running" data-test="import-start" @click="start">Import</v-btn>
     </template>

@@ -342,7 +342,7 @@ const progressText = computed(() => {
         </div>
       </div>
 
-      <v-text-field v-model="f.name" label="Name" :rules="[v => Boolean(v && v.trim()) || 'A model needs a name']" maxlength="500" placeholder="e.g. Phone stand v2" autofocus data-test="new-name" />
+      <v-text-field v-model="f.name" label="Name" :rules="[v => Boolean(v && v.trim()) || 'A model needs a name']" maxlength="500" placeholder="e.g. Phone stand v2" :autofocus="!props.link" data-test="new-name" />
       <div v-if="aiName" class="new__suggested" data-test="new-ai-name">Suggested name: <v-btn variant="text" size="small" color="primary" data-test="new-ai-name-use" @click="useName">{{ aiName }}</v-btn></div>
       <v-select v-model="f.category_id" :items="categories" label="Category" clearable placeholder="No category" data-test="new-category" />
       <v-text-field v-model="f.source_url" label="Source address (optional)" type="url" placeholder="https://www.printables.com/..." data-test="new-source" />

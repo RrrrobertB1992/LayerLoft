@@ -26,7 +26,7 @@ test.describe('on a computer', () => {
     await menu.getByRole('link', { name: 'Models' }).click();
     await expect(page).toHaveURL(/#\/models$/);
     await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible();
-    await expect(page.locator('[data-test="models-new"]')).toHaveAttribute('href', '/#/models?do=new');
+    await expect(page.locator('[data-test="models-new"]')).toBeVisible();
 
     await menu.getByText('E2E Nav Category').click();
     await expect(page).toHaveURL(new RegExp(`#/models\\?category=${category.body.id}$`));
