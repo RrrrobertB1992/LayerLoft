@@ -4644,6 +4644,15 @@ async function runSmartCollectionTests() {
       const share = await as('alice', '/api/shares', { method: 'POST', body: { model_id: secret } });
       assert((await open(null, `${secretUrl}?share=${share.data.slug}`)) === 200, 'A share link should open the shared model\'s file');
       assert((await open(null, `${secretUrl}?share=nosuchshare`)) === 403, 'A wrong share link should not open the file');
+      // On a private LayerLoft too: the shared page's 3D viewer opens these files for a guest.
+      assert((await as('admin', '/api/settings/system', { method: 'POST', body: { require_login_to_view: 'true' } })).status === 200, 'Making LayerLoft private failed');
+      try {
+        assert((await open(null, `${secretUrl}?share=${share.data.slug}`)) === 200, 'A share link should open the shared model\'s file on a private LayerLoft');
+        assert((await open(null, `${secretUrl}?share=nosuchshare`)) !== 200, 'A wrong share link should not open the file on a private LayerLoft');
+        assert((await open(null, secretUrl)) === 401, 'A guest without a share link should be asked to log in on a private LayerLoft');
+      } finally {
+        await as('admin', '/api/settings/system', { method: 'POST', body: { require_login_to_view: 'false' } });
+      }
       // A file that belongs to no model is not served, and nothing outside the folders is.
       assert((await open('admin', '/store-files/zz/' + 'f'.repeat(64) + '/files/x.stl')) === 404, 'A path no model owns should be 404');
       assert((await open('admin', '/uploads/1700000000000-0123456789abcdef.stl')) === 404, 'An upload no model owns should be 404');
