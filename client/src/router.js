@@ -48,7 +48,10 @@ const router = createRouter({
         { path: 'site-ai', name: 'settings-site-ai', component: () => import('./pages/settings/SiteAiSettings.vue'), meta: { title: 'AI' } },
         { path: 'site-model-sites', name: 'settings-site-model-sites', component: () => import('./pages/settings/SiteModelSiteSettings.vue'), meta: { title: 'Model sites' } },
         { path: 'mcp', name: 'settings-mcp', component: () => import('./pages/settings/McpSettings.vue'), meta: { title: 'MCP server' } },
-        { path: 'email', name: 'settings-email', component: () => import('./pages/settings/SmtpSettings.vue'), meta: { title: 'Email (SMTP)' } }
+        { path: 'email', name: 'settings-email', component: () => import('./pages/settings/SmtpSettings.vue'), meta: { title: 'Email (SMTP)' } },
+        { path: 'system', name: 'settings-system', component: () => import('./pages/settings/SystemSettings.vue'), meta: { title: 'System and storage' } },
+        { path: 'backups', name: 'settings-backups', component: () => import('./pages/settings/BackupSettings.vue'), meta: { title: 'Backups' } },
+        { path: 'maintenance', name: 'settings-maintenance', component: () => import('./pages/settings/MaintenanceSettings.vue'), meta: { title: 'Maintenance and logs' } }
       ]
     },
     // Today's address for the profile.
