@@ -38,6 +38,9 @@ import BulkDialog from '../components/models/BulkDialog.vue';
 import QuickPreview from '../components/models/QuickPreview.vue';
 import CollectionsDialog from '../components/model/CollectionsDialog.vue';
 import FoldersView from '../components/folders/FoldersView.vue';
+import NewModelDialog from '../components/add/NewModelDialog.vue';
+import FolderImportDialog from '../components/add/FolderImportDialog.vue';
+import SuggestTagsDialog from '../components/add/SuggestTagsDialog.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -226,6 +229,7 @@ onMounted(async () => {
   // Back from a model: the same cards are shown at once and only read again quietly.
   await load(false, restored ? restored.page : 0);
   loadFitsNote();
+  takeStep(route.query);
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
@@ -243,13 +247,78 @@ const mayEdit = computed(() => can('editOwnModels') || can('editAnyModel'));
 const mayDelete = computed(() => can('deleteOwnModels') || can('deleteAnyModel'));
 const mayCollect = computed(() => can('createCollections') || can('manageAllCollections'));
 const maySelect = computed(() => Boolean(session.user) && (mayEdit.value || mayDelete.value || mayCollect.value));
-// The steps still on today's page, with the filters shown here.
-const oldLink = action => {
-  const q = new URLSearchParams();
-  for (const k of ['search', 'category', 'tag', 'user', 'printed', 'fits', 'format']) if (filters.value[k]) q.set(k, filters.value[k]);
-  q.set('do', action);
-  return `/#/models?${q}`;
-};
+// New model, Add from link, Import Folder, Check Library and Suggest tags open here.
+// Other pages (and today's links) ask for them with ?do=new, link, import, check or
+// suggest&ids=1,2, which the address then drops.
+const adding = ref({ open: false, link: false });
+const importing = ref(false);
+const suggesting = ref({ open: false, models: [] });
+function openNew(link = false) {
+  if (!session.user) {
+    router.push({ path: '/login', query: { next: `/models?do=${link ? 'link' : 'new'}`, why: 'add' } });
+    return;
+  }
+  adding.value = { open: true, link };
+}
+function added() {
+  load(false);
+  api('/api/tags').then(t => { tags.value = Array.isArray(t) ? t : tags.value; }).catch(() => {});
+}
+async function openSuggest(ids) {
+  const known = new Map(models.value.map(m => [m.id, m.name]));
+  const list = ids.slice(0, 100).map(id => ({ id, name: known.get(id) || `Model ${id}` }));
+  suggesting.value = { open: true, models: list };
+  // Names of models that aren't on this page (from the Tags page's Suggest tags).
+  for (const m of suggesting.value.models.filter(x => !known.has(x.id))) {
+    api(`/api/models/${Number(m.id)}`).then(r => { if (r && r.name) m.name = r.name; }).catch(() => {});
+  }
+}
+function suggested() {
+  load(false);
+  api('/api/tags').then(t => { tags.value = Array.isArray(t) ? t : tags.value; }).catch(() => {});
+}
+
+// Check Library: LayerLoft checks every model's files are still in its store.
+const checking = ref(false);
+async function checkLibrary() {
+  if (checking.value) return;
+  try {
+    await api('/api/store/check', { method: 'POST' });
+  } catch (e) {
+    if (e.status !== 409) { notify(`The library check couldn't start: ${e.message}`, 'error'); return; }
+  }
+  checking.value = true;
+  notify('Checking the library…', 'info');
+  const tick = async () => {
+    let st;
+    try { st = await api('/api/store/check'); } catch (e) { st = null; }
+    if (st && st.running) { setTimeout(tick, 1000); return; }
+    checking.value = false;
+    const r = st && st.report;
+    if (!r) return;
+    if (r.error) { notify(`The library check failed: ${r.error}`, 'error'); return; }
+    const c = r.counts || {};
+    const found = (c.missingFiles || 0) + (c.modelsMissingFolder || 0) + (c.notInLibrary || 0) + (c.strayFiles || 0) + (c.unknownEntries || 0) + (c.brokenMeta || 0);
+    notify(found ? `The library check found ${countOf(found, 'thing')} to look at. The details are in Settings, System and storage.` : `Library check: all ${countOf(r.models || 0, 'model')} are complete in the store.`, found ? 'error' : 'success');
+  };
+  setTimeout(tick, 1000);
+}
+
+function takeStep(query) {
+  const step = query.do;
+  if (!step) return;
+  const ids = String(query.ids || '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0);
+  const rest = { ...query };
+  delete rest.do;
+  delete rest.ids;
+  router.replace({ query: rest });
+  if (step === 'new' || step === 'link') openNew(step === 'link');
+  else if (step === 'import' && mayImport.value) importing.value = true;
+  else if (step === 'check' && mayCheck.value) checkLibrary();
+  else if (step === 'suggest' && ids.length && session.user) openSuggest(ids);
+}
+watch(() => route.query.do, () => takeStep(route.query));
+
 // Save search opens New collection on the Collections page, on a smart collection
 // that finds the models this search finds.
 const saveSearch = computed(() => {
@@ -361,15 +430,15 @@ async function measureNow() {
         <span v-if="storage && !(loading && !models.length)" class="models__size" data-test="models-size">{{ sizeText(storage) }}</span>
       </div>
       <div class="models__actions">
-        <v-btn v-if="mayAdd" variant="outlined" :prepend-icon="mdiLinkVariant" href="/#/models?do=link" class="models__action" data-test="models-add-link">{{ phone ? 'Link' : 'Add from link' }}</v-btn>
-        <v-btn v-if="mayAdd" color="primary" variant="flat" :prepend-icon="mdiPlus" href="/#/models?do=new" class="models__action" data-test="models-new">New model</v-btn>
+        <v-btn v-if="mayAdd" variant="outlined" :prepend-icon="mdiLinkVariant" class="models__action" data-test="models-add-link" @click="openNew(true)">{{ phone ? 'Link' : 'Add from link' }}</v-btn>
+        <v-btn v-if="mayAdd" color="primary" variant="flat" :prepend-icon="mdiPlus" class="models__action" data-test="models-new" @click="openNew(false)">New model</v-btn>
         <v-menu v-if="mayImport || mayCheck" location="bottom end">
           <template #activator="{ props: menu }">
             <v-btn v-bind="menu" icon variant="text" aria-label="More for the library" data-test="models-more-actions"><v-icon :icon="mdiDotsVertical" /></v-btn>
           </template>
           <v-list density="compact">
-            <v-list-item v-if="mayImport" :prepend-icon="mdiFolderDownloadOutline" title="Import Folder" subtitle="Copy models from a folder or USB drive" :href="oldLink('import')" data-test="models-import" />
-            <v-list-item v-if="mayCheck" :prepend-icon="mdiCheckDecagramOutline" title="Check Library" subtitle="Check every file is still in the store" :href="oldLink('check')" data-test="models-check" />
+            <v-list-item v-if="mayImport" :prepend-icon="mdiFolderDownloadOutline" title="Import Folder" subtitle="Copy models from a folder or USB drive" data-test="models-import" @click="importing = true" />
+            <v-list-item v-if="mayCheck" :prepend-icon="mdiCheckDecagramOutline" title="Check Library" subtitle="Check every file is still in the store" :disabled="checking" data-test="models-check" @click="checkLibrary" />
           </v-list>
         </v-menu>
       </div>
@@ -450,12 +519,15 @@ async function measureNow() {
       <v-btn v-if="mayEdit" variant="text" :prepend-icon="mdiTagOutline" data-test="bulk-tag" @click="openBulk('tag')">Tag</v-btn>
       <v-btn v-if="mayEdit" variant="text" :prepend-icon="mdiShapeOutline" data-test="bulk-category" @click="openBulk('category')">Category</v-btn>
       <v-btn v-if="mayCollect" variant="text" :prepend-icon="mdiFolderPlusOutline" data-test="bulk-collection" @click="openBulk('collection')">Collection</v-btn>
-      <v-btn v-if="mayEdit && aiOn" variant="text" :prepend-icon="mdiCreationOutline" :href="`/#/models?do=suggest&ids=${selected.join(',')}`" data-test="bulk-suggest">Suggest tags</v-btn>
+      <v-btn v-if="mayEdit && aiOn" variant="text" :prepend-icon="mdiCreationOutline" data-test="bulk-suggest" @click="openSuggest([...selected])">Suggest tags</v-btn>
       <v-btn v-if="mayDelete" variant="text" color="error" :prepend-icon="mdiDeleteOutline" data-test="bulk-delete" @click="openBulk('delete')">Delete</v-btn>
       <v-btn icon variant="text" size="small" aria-label="Clear the selection" data-test="bulk-clear" @click="clearSelection"><v-icon :icon="mdiClose" /></v-btn>
     </div>
 
     <BulkDialog v-model="bulk.open" :kind="bulk.kind" :ids="selected" @done="bulkDone" />
+    <NewModelDialog v-model="adding.open" :link="adding.link" @created="added" />
+    <FolderImportDialog v-if="mayImport" v-model="importing" @changed="added" />
+    <SuggestTagsDialog v-model="suggesting.open" :models="suggesting.models" @changed="suggested" />
     <QuickPreview v-model="preview.open" :model-id="preview.id" :name="preview.name" />
     <CollectionsDialog v-if="collect.model" v-model="collect.open" :model="collect.model" @saved="load(false)" />
   </div>
