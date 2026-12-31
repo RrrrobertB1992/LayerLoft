@@ -10,6 +10,9 @@ import { api } from '../../api.js';
 import { renderMarkdown, safeUrl } from '../../markdown.js';
 import SettingsSection from '../../components/SettingsSection.vue';
 
+// The logo today's pages serve (public/img), not a file of the new front end's own build.
+const LOGO = '/img/logo-icon.png?v=36';
+
 const version = ref(null);
 const support = ref('');
 const loaded = ref(false);
@@ -29,7 +32,7 @@ onMounted(async () => {
   <SettingsSection title="About LayerLoft">
     <v-card variant="flat" class="about__card">
       <div class="about__top">
-        <img src="/img/logo-icon.png?v=36" alt="LayerLoft" class="about__logo">
+        <img :src="LOGO" alt="LayerLoft" class="about__logo">
         <div class="about__text">
           <h3 class="about__name">LayerLoft</h3>
           <p class="about__hint">Self-hosted 3D model management for enthusiasts and professionals.</p>
