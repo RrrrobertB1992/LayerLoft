@@ -3,6 +3,7 @@
 // the slicer, Save; an API key with when it runs out; Log out and Sign out everywhere.
 // The changes are made on an account of its own, in a browser of its own, so the
 // admin's login every other test shares stays as it is. Checked on a phone too.
+const { request } = require('@playwright/test');
 const { test, expect, expectNoBrowserErrors, api, preparePage, BASE_URL } = require('./support/test');
 const { PHONE, expectFitsScreen, expectInsideScreen } = require('./support/phone');
 
@@ -11,6 +12,15 @@ const dialog = page => page.locator('.v-overlay--active .v-card');
 const dropStatus = (page, code) => page.browserErrors.splice(0, page.browserErrors.length, ...page.browserErrors.filter(e => !new RegExp(`status of ${code}`).test(e)));
 
 /** Makes an account, and a browser of its own logged in as it, on the new Profile. */
+/** What /api/auth/me answers to an API key alone, with no login cookie. */
+async function byKey(key) {
+  const alone = await request.newContext({ baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { Authorization: `Bearer ${key}` } });
+  try {
+    return (await alone.get('/api/auth/me')).status();
+  } finally {
+    await alone.dispose();
+  }
+}
 async function ownAccount(page, browser, account) {
   await page.goto('/next/#/settings');
   const invite = await api(page, 'POST', '/api/auth/invite', { email: account.email });
@@ -106,8 +116,7 @@ test.describe('on a computer', () => {
       await expect(notice(own)).toContainText('Your other logins and API keys stopped working');
       // This browser stays logged in; the old key and the old password don't work.
       expect((await api(own, 'GET', '/api/auth/me')).status).toBe(200);
-      const byKey = await own.request.get('/api/auth/me', { headers: { Authorization: `Bearer ${oldKey}` } });
-      expect(byKey.status()).toBe(401);
+      expect(await byKey(oldKey)).toBe(401);
 
       // Keys that run out after 30 days, and never.
       await own.locator('[data-test="profile-api-days"]').click();
@@ -119,7 +128,7 @@ test.describe('on a computer', () => {
       await own.locator('[data-test="profile-api-make"]').click();
       await expect(own.locator('[data-test="profile-api-expiry"]')).toContainText('Never runs out');
       const key = await own.locator('[data-test="profile-api-key"]').innerText();
-      expect((await own.request.get('/api/auth/me', { headers: { Authorization: `Bearer ${key}` } })).status()).toBe(200);
+      expect(await byKey(key)).toBe(200);
 
       // Log out: this browser is logged out, and today's page opens.
       await own.locator('[data-test="profile-logout"]').click();
@@ -133,7 +142,7 @@ test.describe('on a computer', () => {
       await own.locator('[data-test="profile-signout-confirm"]').click();
       await expect(own).toHaveURL(new RegExp(`^${BASE_URL}/(#.*)?$`));
       expect((await api(own, 'GET', '/api/auth/me')).status).toBe(401);
-      expect((await own.request.get('/api/auth/me', { headers: { Authorization: `Bearer ${key}` } })).status()).toBe(401);
+      expect(await byKey(key)).toBe(401);
       dropStatus(own, 401);
       expectNoBrowserErrors(own);
       expectNoBrowserErrors(page);
