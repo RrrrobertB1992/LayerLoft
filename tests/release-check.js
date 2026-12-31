@@ -8863,7 +8863,7 @@ async function runLookTests() {
 
     await check('Look: a guest and an account that chose nothing get the site\'s defaults, which follow Settings > User Interface', async () => {
       let g = await guestLook();
-      assert(JSON.stringify(g.look) === JSON.stringify({ theme: 'glass', accent: 'blue', start_page: 'dashboard', library_view: 'grid', grid_size: 'comfortable', card_format_badges: true, card_file_count: true, card_print_status: true }) && JSON.stringify(g.own) === '{}', `Defaults: ${JSON.stringify(g)}`);
+      assert(JSON.stringify(g.look) === JSON.stringify({ theme: 'glass', accent: 'blue', start_page: 'dashboard', library_view: 'grid', grid_size: 'comfortable', card_format_badges: true, card_file_count: true, card_print_status: true, menu: 'dashboard,models,collections,tags', tabs: 'dashboard,models,collections' }) && JSON.stringify(g.own) === '{}', `Defaults: ${JSON.stringify(g)}`);
       await api('/api/settings/system', { method: 'POST', body: { default_theme: 'light', default_accent: 'emerald', default_landing_page: 'models', library_view_mode: 'folder', default_grid_density: 'compact', show_card_file_count: 'false' } });
       g = await guestLook();
       assert(g.look.theme === 'light' && g.look.accent === 'emerald' && g.look.start_page === 'models' && g.look.library_view === 'folder' && g.look.grid_size === 'compact' && g.look.card_file_count === false && g.look.card_format_badges === true, `The site's choices are the defaults: ${JSON.stringify(g.look)}`);
@@ -8891,13 +8891,28 @@ async function runLookTests() {
 
     await check('Look: wrong values and guests are refused, and nothing is saved', async () => {
       const before = JSON.stringify((await lookOf(uploader)).own);
-      for (const look of [{ theme: '<b>x</b>' }, { theme: 'a'.repeat(41) }, { accent: 'javascript:1' }, { start_page: 'settings' }, { library_view: 'list' }, { grid_size: 'huge' }, { card_print_status: 'yes' }, { nope: 1 }, [], 'dark', { theme: 'light', grid_size: 'huge' }]) {
+      for (const look of [{ theme: '<b>x</b>' }, { theme: 'a'.repeat(41) }, { accent: 'javascript:1' }, { start_page: 'settings' }, { library_view: 'list' }, { grid_size: 'huge' }, { card_print_status: 'yes' }, { nope: 1 }, [], 'dark', { theme: 'light', grid_size: 'huge' }, { menu: 'models,models' }, { menu: '' }, { menu: 'settings' }, { tabs: 'dashboard,models,collections,tags,dashboard' }, { tabs: ['models'] }]) {
         const r = await put(uploader, look);
         assert(r.status === 400, `${JSON.stringify(look)} should be refused: ${r.status} ${JSON.stringify(r.data)}`);
       }
       assert(JSON.stringify((await lookOf(uploader)).own) === before, 'A refused save changed the look');
       const guest = await fetch(`${base}/api/me/look`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ look: { theme: 'light' } }) });
       assert(guest.status === 401, `A guest can't save a look: ${guest.status}`);
+    });
+
+    await check('Look: each account picks the menu\'s pages and the phone tab bar\'s, in its own order, and the site\'s pick is the default (#226)', async () => {
+      let r = await put(viewer, { menu: 'tags,models', tabs: 'models,tags,collections,dashboard', start_page: 'tags' });
+      assert(r.status === 200 && r.data.look.menu === 'tags,models' && r.data.look.tabs === 'models,tags,collections,dashboard' && r.data.look.start_page === 'tags', `Saving the viewer's menu: ${r.status} ${JSON.stringify(r.data)}`);
+      await api('/api/settings/system', { method: 'POST', body: { default_menu: 'models,tags,dashboard', default_tabs: 'models,tags' } });
+      const g = await guestLook();
+      assert(g.look.menu === 'models,tags,dashboard' && g.look.tabs === 'models,tags', `The site's menu is a guest's: ${JSON.stringify(g.look)}`);
+      assert((await lookOf(viewer)).look.menu === 'tags,models', 'The viewer keeps their own menu');
+      // A broken saved default falls back to LayerLoft's own.
+      await api('/api/settings/system', { method: 'POST', body: { default_menu: 'models,nope' } });
+      assert((await guestLook()).look.menu === 'dashboard,models,collections,tags', 'A broken default falls back');
+      r = await put(viewer, { menu: null, tabs: null, start_page: null });
+      assert(r.status === 200 && !('menu' in r.data.own) && r.data.look.tabs === 'models,tags', `null goes back to the site's: ${JSON.stringify(r.data)}`);
+      await api('/api/settings/system', { method: 'POST', body: { default_menu: 'dashboard,models,collections,tags', default_tabs: 'dashboard,models,collections' } });
     });
   } finally {
     await server.stop();

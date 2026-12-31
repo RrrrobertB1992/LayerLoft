@@ -8,6 +8,15 @@ const { get } = require('../database');
 const { getUserSetting, setUserSetting, deleteUserSetting } = require('./userSettings');
 
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+// The pages the menu can list (#226), in the sidebar and tablet rail, and in the phone
+// tab bar (which has room for four, beside More). A list is the pages shown, in order,
+// written as "models,tags,dashboard".
+const MENU_PAGES = ['dashboard', 'models', 'collections', 'tags'];
+const pageList = max => v => {
+  if (typeof v !== 'string') return false;
+  const ids = v.split(',');
+  return ids.length >= 1 && ids.length <= max && new Set(ids).size === ids.length && ids.every(id => MENU_PAGES.includes(id));
+};
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 /**
@@ -18,12 +27,14 @@ const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const LOOK = {
   theme: { site: 'default_theme', fallback: 'glass', check: v => typeof v === 'string' && NAME_RE.test(v) },
   accent: { site: 'default_accent', fallback: 'blue', check: v => typeof v === 'string' && (NAME_RE.test(v) || HEX_RE.test(v)) },
-  start_page: { site: 'default_landing_page', fallback: 'dashboard', check: v => ['dashboard', 'models', 'browse', 'collections'].includes(v) },
+  start_page: { site: 'default_landing_page', fallback: 'dashboard', check: v => ['dashboard', 'models', 'browse', 'collections', 'tags'].includes(v) },
   library_view: { site: 'library_view_mode', fallback: 'grid', check: v => ['grid', 'folder'].includes(v) },
   grid_size: { site: 'default_grid_density', fallback: 'comfortable', check: v => ['compact', 'comfortable', 'large'].includes(v) },
   card_format_badges: { site: 'show_card_format_badges', fallback: true, bool: true },
   card_file_count: { site: 'show_card_file_count', fallback: true, bool: true },
-  card_print_status: { site: 'show_card_print_status', fallback: true, bool: true }
+  card_print_status: { site: 'show_card_print_status', fallback: true, bool: true },
+  menu: { site: 'default_menu', fallback: 'dashboard,models,collections,tags', check: pageList(MENU_PAGES.length) },
+  tabs: { site: 'default_tabs', fallback: 'dashboard,models,collections', check: pageList(4) }
 };
 const LOOK_KEYS = Object.keys(LOOK);
 
@@ -87,4 +98,4 @@ function saveLook(userId, patch) {
   return lookFor(userId);
 }
 
-module.exports = { LOOK_KEYS, siteLook, ownLook, lookFor, saveLook };
+module.exports = { LOOK_KEYS, MENU_PAGES, siteLook, ownLook, lookFor, saveLook };

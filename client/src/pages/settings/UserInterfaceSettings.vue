@@ -1,8 +1,8 @@
 <!--
   Settings, Appearance, User interface (issue #67): the site's own choices, as today's
   User Interface tab (public/js/components.js, uiSettingsForm). The look here (theme,
-  accent, the page that opens first, the Models view, the grid size and what the cards
-  show) is the site's default: guests get it, and so does everyone for each choice they
+  accent, the page that opens first, the Models view, the grid size, what the cards
+  show, and the pages in the menu and the phone tab bar, #226) is the site's default: guests get it, and so does everyone for each choice they
   haven't made in their own Look. The feature switches and the support link are the
   site's alone. Unsaved changes are kept apart from what is saved, with Discard, and
   leaving the part asks first, as today's.
@@ -18,6 +18,8 @@ import SettingsSection from '../../components/SettingsSection.vue';
 import AccentSwatch from '../../components/AccentSwatch.vue';
 import SaveBar from '../../components/settings/SaveBar.vue';
 import LeaveDialog from '../../components/settings/LeaveDialog.vue';
+import MenuPicker from '../../components/settings/MenuPicker.vue';
+import { DEFAULT_MENU, DEFAULT_TABS, MAX_TABS, MENU_PAGES } from '../../navigation.js';
 
 const ACCENT_ALIASES = { cyan: 'blue', green: 'emerald', orange: 'amber', red: 'rose', purple: 'violet' };
 const VIEWS = [
@@ -46,6 +48,12 @@ const CARDS = [
   { key: 'show_card_print_status', title: 'Printed or not', text: 'Whether each model was printed.' }
 ];
 const FLAGS = [...FEATURES, ...CARDS].map(f => f.key);
+// A saved list of menu pages, as the server checks it (server/utils/userLook.js).
+const listOk = (v, max) => {
+  if (typeof v !== 'string' || !v) return false;
+  const ids = v.split(',');
+  return ids.length <= max && new Set(ids).size === ids.length && ids.every(id => MENU_PAGES.some(p => p.id === id));
+};
 
 const loaded = ref(false);
 const loadError = ref('');
@@ -63,6 +71,8 @@ function fromConfig(c) {
     default_landing_page: START_PAGES.some(p => p.id === c.default_landing_page) ? c.default_landing_page : 'dashboard',
     library_view_mode: c.library_view_mode === 'folder' ? 'folder' : 'grid',
     default_grid_density: SIZES.some(s => s.id === c.default_grid_density) ? c.default_grid_density : 'comfortable',
+    default_menu: listOk(c.default_menu, MENU_PAGES.length) ? c.default_menu : DEFAULT_MENU,
+    default_tabs: listOk(c.default_tabs, MAX_TABS) ? c.default_tabs : DEFAULT_TABS,
     support_url: c.support_url || ''
   };
   for (const k of FLAGS) out[k] = on(c[k]);
@@ -157,6 +167,19 @@ async function save() {
           <v-switch v-for="c in CARDS" :key="c.key" v-model="form[c.key]" color="primary" inset hide-details :data-test="`ui-${c.key}`">
             <template #label><span class="ui__switch"><strong>{{ c.title }}</strong><span class="ui__hint">{{ c.text }}</span></span></template>
           </v-switch>
+        </div>
+      </v-card>
+
+      <v-card variant="flat" class="ui__card" data-test="ui-menus">
+        <h3 class="ui__heading">The menu</h3>
+        <p class="ui__text">The pages in the menu and in the phone tab bar, and their order. Guests see these, and so does everyone who hasn't picked their own in Look. A page turned off in Features isn't shown.</p>
+        <div class="ui__field">
+          <span class="ui__label">On a computer and a tablet</span>
+          <MenuPicker v-model="form.default_menu" label="The menu's pages" :config="form" test="ui-menu" />
+        </div>
+        <div class="ui__field">
+          <span class="ui__label">The phone tab bar</span>
+          <MenuPicker v-model="form.default_tabs" label="The phone tab bar's pages" :max="MAX_TABS" :config="form" test="ui-tabs" />
         </div>
       </v-card>
 
