@@ -50,6 +50,8 @@ const router = createRouter({
     { path: '/register', name: 'register', component: () => import('./pages/RegisterPage.vue'), meta: { title: 'Register', bare: true, guest: true } },
     { path: '/forgot-password', name: 'forgot-password', component: () => import('./pages/ForgotPasswordPage.vue'), meta: { title: 'Forgot password', bare: true, guest: true } },
     { path: '/reset-password', name: 'reset-password', component: () => import('./pages/ResetPasswordPage.vue'), meta: { title: 'Choose a new password', bare: true, guest: true } },
+    // A model shared with a public link, for anyone: no menu, and no login asked for.
+    { path: '/share/:slug', name: 'share', component: () => import('./pages/SharePage.vue'), meta: { title: 'Shared model', bare: true, guest: true } },
     // Today's address for the profile.
     { path: '/profile', redirect: '/settings/profile' },
     { path: '/:rest(.*)*', name: 'not-found', component: () => import('./pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }
