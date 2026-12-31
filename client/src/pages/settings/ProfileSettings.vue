@@ -6,11 +6,13 @@
 -->
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { mdiContentCopy, mdiKeyOutline, mdiLogout, mdiPaletteOutline } from '@mdi/js';
 import { api } from '../../api.js';
 import { notify } from '../../notice.js';
 import { loadSession, session, sessionReady } from '../../session.js';
 import { useUnsaved } from '../../unsaved.js';
+import { logOut as logOutHere, PASSWORD_RULE, passwordOk } from '../../auth.js';
 import SettingsSection from '../../components/SettingsSection.vue';
 import SaveBar from '../../components/settings/SaveBar.vue';
 import LeaveDialog from '../../components/settings/LeaveDialog.vue';
@@ -25,6 +27,7 @@ const SLICERS = [
   { id: 'bambustudio', title: 'Bambu Studio' }
 ];
 
+const router = useRouter();
 const loaded = ref(false);
 const saved = ref(null);
 const form = reactive({ username: '', email: '', password: '', current_password: '', preferred_slicer: '' });
@@ -49,14 +52,13 @@ function discard() {
   fill({ ...saved.value });
   saveError.value = '';
 }
-const PASSWORD_RULE = 'At least 8 characters, with letters and numbers.';
 async function save() {
   saveError.value = '';
   const username = form.username.trim();
   const email = form.email.trim();
   if (!username) return (saveError.value = 'Give your account a user name.');
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) return (saveError.value = 'Enter an email address, like name@example.com.');
-  if (form.password && (form.password.length < 8 || !/[a-zA-Z]/.test(form.password) || !/[0-9]/.test(form.password))) {
+  if (form.password && !passwordOk(form.password)) {
     return (saveError.value = `The new password is too simple. ${PASSWORD_RULE}`);
   }
   const body = { username, email, preferred_slicer: form.preferred_slicer };
@@ -82,19 +84,13 @@ async function save() {
 // ── Sign out everywhere ──
 const signingOut = ref(false);
 const askSignOut = ref(false);
-function afterSignOut(text) {
-  localStorage.removeItem('pv_csrf_token');
-  localStorage.removeItem('pv_user');
-  notify(text);
-  // Logging in is still on today's page.
-  window.location.href = '/';
-}
 async function signOutEverywhere() {
   signingOut.value = true;
   try {
-    await api('/api/auth/logout-all', { method: 'POST' });
+    await logOutHere(true);
     askSignOut.value = false;
-    afterSignOut('Signed out everywhere');
+    notify('Signed out everywhere');
+    router.replace({ path: '/login', query: { why: 'signedout' } });
   } catch (e) {
     notify(e.message || 'Could not sign out', 'error');
   } finally {
@@ -102,10 +98,9 @@ async function signOutEverywhere() {
   }
 }
 async function logOut() {
-  try {
-    await api('/api/auth/logout', { method: 'POST' });
-  } catch (e) { /* signed out here either way */ }
-  afterSignOut('Logged out');
+  await logOutHere(false);
+  notify('Logged out');
+  router.replace({ path: '/login', query: { why: 'signedout' } });
 }
 
 // ── API key ──
@@ -141,7 +136,10 @@ async function copyKey() {
 <template>
   <SettingsSection title="Profile" text="Your account: its name, email and password, the slicer files open in, and keys for other tools.">
     <v-progress-linear v-if="!loaded" indeterminate color="primary" data-test="page-loading" />
-    <v-alert v-if="loaded && !session.user" type="info" variant="tonal" data-test="profile-guest">Log in to see your profile. <a href="/">Log in</a></v-alert>
+    <v-alert v-if="loaded && !session.user" type="info" variant="tonal" data-test="profile-guest">
+      Log in to see your profile.
+      <template #append><v-btn variant="text" :to="{ path: '/login', query: { next: '/settings/profile' } }" data-test="profile-login">Log in</v-btn></template>
+    </v-alert>
 
     <template v-if="loaded && session.user && saved">
       <v-card variant="flat" class="profile__card" data-test="profile-account">

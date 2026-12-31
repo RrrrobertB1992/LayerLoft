@@ -67,31 +67,41 @@ watch(() => session.user && session.user.id, id => { if (id) loadPrinters(); els
 
 <template>
   <v-app>
-    <v-navigation-drawer
-      v-model="drawerOpen"
-      :rail="rail"
-      :permanent="size !== 'phone'"
-      :temporary="size === 'phone' || (size === 'tablet' && tabletOpen)"
-      :width="264"
-      :rail-width="72"
-      class="app-drawer"
-      :class="`app-drawer--${size}`"
-      data-test="app-drawer"
-    >
-      <AppNavigation :rail="rail" :can-fold="size !== 'phone'" @fold="fold" />
-    </v-navigation-drawer>
-
-    <v-main>
+    <!-- Log in, Register and a new password have no menu. -->
+    <v-main v-if="route.meta.bare">
       <RouterView v-slot="{ Component, route: current }">
-        <!-- A new page starts fresh, but a page whose address only changes its search or
-             filters (like Models), or a part of Settings, stays, so it doesn't flash. -->
-        <PageBoundary :key="pageKey(current)">
+        <PageBoundary :key="current.path">
           <component :is="Component" />
         </PageBoundary>
       </RouterView>
     </v-main>
+    <template v-else>
+      <v-navigation-drawer
+        v-model="drawerOpen"
+        :rail="rail"
+        :permanent="size !== 'phone'"
+        :temporary="size === 'phone' || (size === 'tablet' && tabletOpen)"
+        :width="264"
+        :rail-width="72"
+        class="app-drawer"
+        :class="`app-drawer--${size}`"
+        data-test="app-drawer"
+      >
+        <AppNavigation :rail="rail" :can-fold="size !== 'phone'" @fold="fold" />
+      </v-navigation-drawer>
 
-    <PhoneTabBar v-if="size === 'phone'" @more="phoneOpen = true" />
+      <v-main>
+        <RouterView v-slot="{ Component, route: current }">
+          <!-- A new page starts fresh, but a page whose address only changes its search or
+               filters (like Models), or a part of Settings, stays, so it doesn't flash. -->
+          <PageBoundary :key="pageKey(current)">
+            <component :is="Component" />
+          </PageBoundary>
+        </RouterView>
+      </v-main>
+
+      <PhoneTabBar v-if="size === 'phone'" @more="phoneOpen = true" />
+    </template>
     <v-snackbar v-model="notice.shown" :color="notice.color" :timeout="notice.color === 'error' ? 6000 : 3000" location="bottom" data-test="notice">{{ notice.text }}</v-snackbar>
   </v-app>
 </template>

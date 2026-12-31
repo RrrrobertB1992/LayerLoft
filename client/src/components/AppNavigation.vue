@@ -176,10 +176,10 @@ const safeLink = url => (typeof url === 'string' && /^https:\/\/github\.com\//.t
             <span v-if="!props.rail" class="app-nav__who-text"><span class="app-nav__who-name">{{ userName }}</span><span class="app-nav__who-role">{{ userRole }}</span></span>
           </RouterLink>
         </template>
-        <a v-else href="/" class="app-nav__who" aria-label="Log in on today's LayerLoft" data-test="nav-user">
+        <RouterLink v-else :to="{ path: '/login', query: { next: route.fullPath } }" class="app-nav__who" aria-label="Log in" data-test="nav-user">
           <v-icon :icon="mdiLogin" class="app-nav__avatar app-nav__avatar--guest" />
-          <span v-if="!props.rail" class="app-nav__who-text"><span class="app-nav__who-name">Log in</span><span class="app-nav__who-role">on today's LayerLoft</span></span>
-        </a>
+          <span v-if="!props.rail" class="app-nav__who-text"><span class="app-nav__who-name">Log in</span><span class="app-nav__who-role">Not logged in</span></span>
+        </RouterLink>
         <div v-if="!props.rail" class="app-nav__account-tools">
           <v-btn v-if="session.user" icon variant="text" size="small" :aria-label="dark ? 'Switch to the Light theme' : 'Switch to the Dark theme'" :title="dark ? 'Light theme' : 'Dark theme'" data-test="nav-theme" @click="switchTheme"><v-icon :icon="dark ? mdiWhiteBalanceSunny : mdiWeatherNight" /></v-btn>
           <v-btn icon variant="text" size="small" :to="settingsLink.to" aria-label="Settings" title="Settings" data-test="nav-settings"><v-icon :icon="mdiCogOutline" /></v-btn>

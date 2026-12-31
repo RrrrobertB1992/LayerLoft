@@ -45,6 +45,11 @@ const router = createRouter({
         { path: 'user-interface', name: 'settings-ui', component: () => import('./pages/settings/UserInterfaceSettings.vue'), meta: { title: 'User interface' } }
       ]
     },
+    // Logging in, registering and a new password: pages of their own, with no menu.
+    { path: '/login', name: 'login', component: () => import('./pages/LoginPage.vue'), meta: { title: 'Log in', bare: true, guest: true } },
+    { path: '/register', name: 'register', component: () => import('./pages/RegisterPage.vue'), meta: { title: 'Register', bare: true, guest: true } },
+    { path: '/forgot-password', name: 'forgot-password', component: () => import('./pages/ForgotPasswordPage.vue'), meta: { title: 'Forgot password', bare: true, guest: true } },
+    { path: '/reset-password', name: 'reset-password', component: () => import('./pages/ResetPasswordPage.vue'), meta: { title: 'Choose a new password', bare: true, guest: true } },
     // Today's address for the profile.
     { path: '/profile', redirect: '/settings/profile' },
     { path: '/:rest(.*)*', name: 'not-found', component: () => import('./pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }
@@ -52,6 +57,15 @@ const router = createRouter({
 });
 
 router.beforeEach(() => { pageLoadError.value = null; });
+// A private LayerLoft (Settings, Security: require a login to view) shows a guest only
+// the pages for logging in; anything else opens Log in, then the page asked for.
+router.beforeEach(async to => {
+  if (to.meta.guest) return true;
+  await sessionReady();
+  const config = session.config || {};
+  if (config.require_login_to_view && !session.user) return { path: '/login', query: { next: to.fullPath, why: 'private' } };
+  return true;
+});
 router.afterEach(to => { document.title = to.meta.title ? `${to.meta.title} · LayerLoft` : 'LayerLoft'; });
 // A page's file that couldn't be downloaded (offline, or a newer version was installed).
 router.onError((error, to) => {
