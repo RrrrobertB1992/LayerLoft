@@ -217,7 +217,7 @@ test.describe('on a computer', () => {
       await expect(dialog(page)).toContainText('Automatic sorting rules that name the old name keep using it');
       await dialog(page).locator('[data-test="taxonomy-edit-name"] input').fill('e2e-next-findtag-1');
       await dialog(page).locator('[data-test="taxonomy-save"]').click();
-      await expect(dialog(page).locator('[data-test="taxonomy-edit-error"]')).toContainText('already exists');
+      await expect(dialog(page).locator('[data-test="taxonomy-edit-error"]')).toContainText('There is already a tag called "e2e-next-findtag-1".');
       await dialog(page).locator('[data-test="taxonomy-edit-name"] input').fill('e2e-next-renamedtag');
       await dialog(page).locator('[data-test="taxonomy-save"]').click();
       await expect(notice(page)).toContainText('Tag saved');
