@@ -40,7 +40,8 @@ const router = createRouter({
         // The site's settings, as today's Settings tabs.
         { path: 'categories', name: 'settings-categories', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'categories' }, meta: { title: 'Categories' } },
         { path: 'tags', name: 'settings-tags', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'tags' }, meta: { title: 'Tags' } },
-        { path: 'materials', name: 'settings-materials', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'materials' }, meta: { title: 'Materials' } }
+        { path: 'materials', name: 'settings-materials', component: () => import('./pages/settings/TaxonomySettings.vue'), props: { kind: 'materials' }, meta: { title: 'Materials' } },
+        { path: 'user-interface', name: 'settings-ui', component: () => import('./pages/settings/UserInterfaceSettings.vue'), meta: { title: 'User interface' } }
       ]
     },
     { path: '/:rest(.*)*', name: 'not-found', component: () => import('./pages/NotFoundPage.vue'), meta: { title: 'Page not found' } }
