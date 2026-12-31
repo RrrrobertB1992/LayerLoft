@@ -1,5 +1,6 @@
 // Logging in and out for the new pages (#67), with the same login as today's pages:
 // the pv_token cookie the server sets, and the CSRF token kept in localStorage.
+import { nextTick } from 'vue';
 import { api } from './api.js';
 import { loadSession } from './session.js';
 
@@ -29,4 +30,16 @@ export async function logOut(everywhere = false) {
   localStorage.removeItem('pv_csrf_token');
   localStorage.removeItem('pv_user');
   await loadSession();
+}
+
+/**
+ * Puts the cursor in a page's first box once it shows, unless the person (or their
+ * password manager) is already typing in another box, so a late focus never moves
+ * what they type into the wrong box.
+ */
+export function focusIfIdle(field) {
+  nextTick(() => {
+    const active = document.activeElement;
+    if (field.value && (!active || active === document.body)) field.value.focus();
+  });
 }

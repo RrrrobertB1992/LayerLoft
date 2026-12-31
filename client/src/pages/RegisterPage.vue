@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
-import { PASSWORD_RULE, passwordOk } from '../auth.js';
+import { PASSWORD_RULE, focusIfIdle, passwordOk } from '../auth.js';
 import { notify } from '../notice.js';
 import { session, sessionReady } from '../session.js';
 import AuthCard from '../components/auth/AuthCard.vue';
@@ -17,9 +17,11 @@ const route = useRoute();
 const router = useRouter();
 const token = computed(() => String(route.query.token || route.query.invite || ''));
 const ready = ref(false);
+const firstBox = ref(null);
 onMounted(async () => {
   await sessionReady();
   ready.value = true;
+  focusIfIdle(firstBox);
 });
 const open = computed(() => session.config && session.config.open_registration === true);
 const allowed = computed(() => Boolean(token.value) || open.value);
@@ -59,7 +61,7 @@ async function submit() {
     </template>
     <template v-else-if="ready">
       <v-form class="register__form" data-test="register-form" @submit.prevent="submit">
-        <v-text-field v-model="username" label="User name" autocomplete="username" maxlength="100" autofocus data-test="register-username" />
+        <v-text-field ref="firstBox" v-model="username" label="User name" autocomplete="username" maxlength="100" data-test="register-username" />
         <v-text-field v-model="email" type="email" label="Email address" autocomplete="email" :hint="token ? 'The address the invite was sent to.' : ''" persistent-hint data-test="register-email" />
         <v-text-field v-model="password" type="password" label="Password" autocomplete="new-password" :hint="PASSWORD_RULE" persistent-hint data-test="register-password" />
         <v-alert v-if="error" type="error" variant="tonal" data-test="register-error">{{ error }}</v-alert>

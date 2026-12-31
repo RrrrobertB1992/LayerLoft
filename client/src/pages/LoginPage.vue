@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { mdiEyeOutline, mdiEyeOffOutline, mdiLockOutline } from '@mdi/js';
-import { logIn, safeNext } from '../auth.js';
+import { focusIfIdle, logIn, safeNext } from '../auth.js';
 import { notify } from '../notice.js';
 import { session, sessionReady } from '../session.js';
 import AuthCard from '../components/auth/AuthCard.vue';
@@ -30,6 +30,7 @@ const showPassword = ref(false);
 const busy = ref(false);
 const error = ref('');
 const ready = ref(false);
+const firstBox = ref(null);
 const config = computed(() => session.config || {});
 const sso = computed(() => config.value.oidc_enabled === true || config.value.oidc_enabled === 'true');
 const ssoLabel = computed(() => config.value.oidc_button_label || 'Single Sign-On');
@@ -38,6 +39,7 @@ const canRegister = computed(() => config.value.open_registration === true);
 onMounted(async () => {
   await sessionReady();
   ready.value = true;
+  focusIfIdle(firstBox);
 });
 
 async function submit() {
@@ -68,7 +70,7 @@ async function submit() {
         <div class="login__or" aria-hidden="true"><span /><small>or with a password</small><span /></div>
       </template>
       <v-form class="login__form" data-test="login-form" @submit.prevent="submit">
-        <v-text-field v-model="username" label="User name or email" autocomplete="username" autofocus data-test="login-username" />
+        <v-text-field ref="firstBox" v-model="username" label="User name or email" autocomplete="username" data-test="login-username" />
         <v-text-field v-model="password" :type="showPassword ? 'text' : 'password'" label="Password" autocomplete="current-password" data-test="login-password">
           <template #append-inner>
             <v-btn icon variant="text" size="small" :aria-label="showPassword ? 'Hide the password' : 'Show the password'" data-test="login-show" @click="showPassword = !showPassword"><v-icon :icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline" /></v-btn>
