@@ -25,6 +25,7 @@ const router = createRouter({
     { path: '/models', name: 'models', component: () => import('./pages/ModelsPage.vue'), meta: { title: 'Models' } },
     { path: '/models/:id(\\d+)', name: 'model', component: () => import('./pages/ModelPage.vue'), meta: { title: 'Model' } },
     { path: '/collections', name: 'collections', component: () => import('./pages/CollectionsPage.vue'), meta: { title: 'Collections' } },
+    { path: '/tags', name: 'tags', component: () => import('./pages/TagsPage.vue'), meta: { title: 'Tags' } },
     { path: '/collections/:id', name: 'collection', component: () => import('./pages/CollectionPage.vue'), meta: { title: 'Collection' } },
     // Settings is one page with its parts listed on the left (the mockup); each part is
     // a page of its own (#67), shown beside the list, or on its own on a phone.
